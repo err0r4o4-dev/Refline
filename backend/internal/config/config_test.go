@@ -62,6 +62,24 @@ func TestLoadRejectsInvalidConfigurationWithoutEchoingValues(t *testing.T) {
 	}
 }
 
+func TestGitHubAppConfigReportsNamesOnly(t *testing.T) {
+	values := map[string]string{"GITHUB_APP_SLUG": "refline-dev", "GITHUB_WEBHOOK_SECRET": strings.Repeat("w", 32), "TOKEN_ENCRYPTION_KEY": strings.Repeat("ab", 32)}
+	cfg, err := LoadGitHubApp(lookup(values))
+	if err != nil || cfg.Slug != "refline-dev" || len(cfg.TokenKey) != 32 {
+		t.Fatal("valid App settings rejected")
+	}
+	for name, value := range map[string]string{"GITHUB_APP_SLUG": "../evil", "GITHUB_WEBHOOK_SECRET": "short-value", "TOKEN_ENCRYPTION_KEY": strings.Repeat("zz", 32)} {
+		changed := map[string]string{}
+		for key, original := range values {
+			changed[key] = original
+		}
+		changed[name] = value
+		if _, err := LoadGitHubApp(lookup(changed)); err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), value) {
+			t.Errorf("invalid %s must report only its name", name)
+		}
+	}
+}
+
 func TestAuthConfigRequiresCanonicalCallbackAndStrongSecret(t *testing.T) {
 	secret := strings.Repeat("x", 32)
 	values := map[string]string{"GITHUB_CLIENT_ID": "fixture-client", "GITHUB_CLIENT_SECRET": secret, "SESSION_SECRET": secret, "GITHUB_CALLBACK_URL": "http://localhost:3100/api/v1/auth/github/callback"}

@@ -1,0 +1,25 @@
+'use client';
+
+import { useEffect,useRef,type ReactNode } from 'react';
+import { RequestError } from './request-error';
+
+// Mount to open and unmount to close. The browser keeps focus inside and returns it to the opener.
+export function Dialog({title,busy=false,onDismiss,children}:{title:string;busy?:boolean;onDismiss:()=>void;children:ReactNode}) {
+  const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{const element=dialog.current;element?.showModal();return ()=>element?.close();},[]);
+  return <dialog ref={dialog} className="workspace-dialog" aria-label={title} onCancel={event=>{event.preventDefault();if(!busy)onDismiss();}}>
+    <h2>{title}</h2>
+    {children}
+  </dialog>;
+}
+
+export function ConfirmDialog({title,message,action,busy,error,onConfirm,onDismiss}:{title:string;message:string;action:string;busy:boolean;error?:Error|null;onConfirm:()=>void;onDismiss:()=>void}) {
+  return <Dialog title={title} busy={busy} onDismiss={onDismiss}>
+    <p>{message}</p>
+    <RequestError error={error}/>
+    <div className="dialog-actions">
+      <button type="button" className="secondary-button" disabled={busy} autoFocus onClick={onDismiss}>Cancel</button>
+      <button type="button" className="danger-button" disabled={busy} onClick={onConfirm}>{busy?'Working…':action}</button>
+    </div>
+  </Dialog>;
+}

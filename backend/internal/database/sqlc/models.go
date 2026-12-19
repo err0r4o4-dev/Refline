@@ -11,11 +11,88 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type ActivityLog struct {
+	ID           uuid.UUID
+	WorkspaceID  uuid.UUID
+	ActorID      pgtype.UUID
+	Action       string
+	ResourceType string
+	ResourceID   pgtype.UUID
+	RepositoryID pgtype.UUID
+	Outcome      string
+	Metadata     []byte
+	CreatedAt    time.Time
+}
+
+type GithubInstallation struct {
+	ID                   uuid.UUID
+	WorkspaceID          uuid.UUID
+	GithubInstallationID int64
+	State                string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+}
+
+type GithubUserToken struct {
+	UserID           uuid.UUID
+	AccessToken      []byte
+	AccessExpiresAt  pgtype.Timestamptz
+	RefreshToken     []byte
+	RefreshExpiresAt pgtype.Timestamptz
+	UpdatedAt        time.Time
+}
+
+type GithubWebhookDelivery struct {
+	ID          uuid.UUID
+	DeliveryID  string
+	EventType   string
+	ProcessedAt time.Time
+}
+
+type Invitation struct {
+	ID                 uuid.UUID
+	WorkspaceID        uuid.UUID
+	GithubUserID       int64
+	GithubUsername     string
+	Role               string
+	InvitedBy          uuid.UUID
+	Status             string
+	IdempotencyKey     uuid.UUID
+	RequestFingerprint []byte
+	ExpiresAt          time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+type InvitationRepository struct {
+	WorkspaceID          uuid.UUID
+	InvitationID         uuid.UUID
+	RepositoryID         uuid.UUID
+	RequestedPermission  string
+	ProviderInvitationID pgtype.Int8
+	State                string
+	AttemptedAt          pgtype.Timestamptz
+	UpdatedAt            time.Time
+}
+
 type OauthState struct {
 	StateHash   []byte
 	BrowserHash []byte
 	ReturnPath  string
 	ExpiresAt   time.Time
+}
+
+type Repository struct {
+	ID             uuid.UUID
+	WorkspaceID    uuid.UUID
+	InstallationID uuid.UUID
+	GithubRepoID   int64
+	OwnerName      string
+	RepoName       string
+	DefaultBranch  pgtype.Text
+	State          string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 type Session struct {

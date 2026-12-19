@@ -32,9 +32,11 @@ Phase 03 local verification with a fake OAuth provider is recorded in [PHASE_03_
 
 ## Phase 04 — Repositories and members
 
-- [ ] GitHub App connection and repo access
-- [ ] Member invitations and role management
-- [ ] Webhook verification and activity history
+- [x] GitHub App connection and repo access (local fake-provider verification)
+- [x] Member invitations and role management (local fake-provider verification)
+- [x] Webhook verification and activity history (local signed fixtures)
+
+Phase 04 local verification and scoped independent review are recorded in [PHASE_04_REVIEW.md](docs/PHASE_04_REVIEW.md). Live GitHub App installation, repository mutation and webhook delivery require an authorized test repository and provider configuration. Live verification remains pending.
 
 ## Phase 05 — Task management and UI
 

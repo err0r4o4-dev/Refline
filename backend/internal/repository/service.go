@@ -1,0 +1,557 @@
+// Package repository connects GitHub repositories to workspaces and checks access to them.
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/errgroup"
+	"refline/backend/internal/activity"
+	"refline/backend/internal/apperr"
+	"refline/backend/internal/database/sqlc"
+	"refline/backend/internal/middleware"
+)
+
+const (
+	// maxScanPages bounds the provider requests made for one API request.
+	maxScanPages = 10
+	parallel     = 8
+)
+
+var errNotConnected = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not connected"}
+
+type Repository struct {
+	ID            uuid.UUID `json:"id"`
+	WorkspaceID   uuid.UUID `json:"workspace_id"`
+	GitHubRepoID  string    `json:"github_repo_id"`
+	OwnerName     string    `json:"owner_name"`
+	RepoName      string    `json:"repo_name"`
+	DefaultBranch *string   `json:"default_branch"`
+	State         string    `json:"state"`
+	HTMLURL       string    `json:"html_url"`
+}
+
+type Candidate struct {
+	GitHubRepoID         string  `json:"github_repo_id"`
+	GitHubInstallationID string  `json:"github_installation_id"`
+	OwnerName            string  `json:"owner_name"`
+	RepoName             string  `json:"repo_name"`
+	HTMLURL              string  `json:"html_url"`
+	DefaultBranch        *string `json:"default_branch"`
+}
+
+type Page[T any] struct {
+	Items      []T     `json:"items"`
+	NextCursor *string `json:"next_cursor"`
+}
+
+type Service struct {
+	pool     *pgxpool.Pool
+	queries  *sqlc.Queries
+	provider Provider
+	tokens   TokenSource
+	slug     string
+	logger   *slog.Logger
+	limit    middleware.UserLimit
+}
+
+func NewService(pool *pgxpool.Pool, provider Provider, tokens TokenSource, slug string, logger *slog.Logger) *Service {
+	return &Service{pool: pool, queries: sqlc.New(pool), provider: provider, tokens: tokens, slug: slug, logger: logger, limit: middleware.UserLimit{Max: 120}}
+}
+
+func htmlURL(owner, name string) string {
+	return "https://github.com/" + url.PathEscape(owner) + "/" + url.PathEscape(name)
+}
+
+func optionalText(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+
+func merge(id, workspace uuid.UUID, state string, remote Remote) Repository {
+	return Repository{ID: id, WorkspaceID: workspace, GitHubRepoID: strconv.FormatInt(remote.ID, 10), OwnerName: remote.Owner, RepoName: remote.Name,
+		DefaultBranch: optionalText(remote.DefaultBranch), State: state, HTMLURL: htmlURL(remote.Owner, remote.Name)}
+}
+
+func canManage(role string) bool { return role == "owner" || role == "admin" }
+
+func memberRole(ctx context.Context, q *sqlc.Queries, actor, workspace uuid.UUID) (string, error) {
+	role, err := q.GetActiveRole(ctx, sqlc.GetActiveRoleParams{WorkspaceID: workspace, UserID: actor})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", apperr.ErrNotFound
+	}
+	return role, err
+}
+
+func requireManager(ctx context.Context, q *sqlc.Queries, actor, workspace uuid.UUID) error {
+	role, err := memberRole(ctx, q, actor, workspace)
+	if err != nil {
+		return err
+	}
+	if !canManage(role) {
+		return apperr.ErrForbidden
+	}
+	return nil
+}
+
+// Lookup returns the repository only when GitHub confirms that the same repository is readable by the token's user.
+// The numeric ID detects a different repository that took over the name.
+func Lookup(ctx context.Context, provider Provider, token string, githubID int64, owner, name string) (Remote, error) {
+	remote, err := provider.Repository(ctx, token, owner, name)
+	if apperr.NoAccess(err) || (err == nil && (remote.ID != githubID || remote.Permission < Pull)) {
+		return Remote{}, apperr.ErrNotFound
+	}
+	return remote, err
+}
+
+type reference struct {
+	id          uuid.UUID
+	githubID    int64
+	owner, name string
+}
+
+func (s *Service) readable(ctx context.Context, actor uuid.UUID, references []reference) (map[uuid.UUID]Remote, error) {
+	found := make(map[uuid.UUID]Remote, len(references))
+	if len(references) == 0 {
+		return found, nil
+	}
+	token, err := s.tokens.GitHubToken(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	var mutex sync.Mutex
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(parallel)
+	for _, ref := range references {
+		group.Go(func() error {
+			remote, err := Lookup(ctx, s.provider, token, ref.githubID, ref.owner, ref.name)
+			if errors.Is(err, apperr.ErrNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			mutex.Lock()
+			defer mutex.Unlock()
+			found[ref.id] = remote
+			return nil
+		})
+	}
+	err = group.Wait()
+	return found, err
+}
+
+// Readable implements activity.Access.
+func (s *Service) Readable(ctx context.Context, actor, workspace uuid.UUID, repositories []uuid.UUID) (map[uuid.UUID]bool, error) {
+	rows, err := s.queries.ListRepositoriesByID(ctx, sqlc.ListRepositoriesByIDParams{WorkspaceID: workspace, RepositoryIds: repositories})
+	if err != nil {
+		return nil, err
+	}
+	references := make([]reference, 0, len(rows))
+	for _, row := range rows {
+		references = append(references, reference{row.ID, row.GithubRepoID, row.OwnerName, row.RepoName})
+	}
+	remotes, err := s.readable(ctx, actor, references)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[uuid.UUID]bool, len(remotes))
+	for id := range remotes {
+		result[id] = true
+	}
+	return result, nil
+}
+
+func (s *Service) InstallationURL(ctx context.Context, actor, workspace uuid.UUID) (string, error) {
+	if err := requireManager(ctx, s.queries, actor, workspace); err != nil {
+		return "", err
+	}
+	return "https://github.com/apps/" + s.slug + "/installations/new", nil
+}
+
+// position addresses an item inside a provider page. Installation is zero for branch listings.
+type position struct {
+	installation int64
+	page, offset int
+}
+
+func parsePosition(cursor string) (position, error) {
+	if cursor == "" {
+		return position{page: 1}, nil
+	}
+	var p position
+	if _, err := fmt.Sscanf(cursor, "%d.%d.%d", &p.installation, &p.page, &p.offset); err != nil || p.String() != cursor ||
+		p.installation < 0 || p.page < 1 || p.page > 100000 || p.offset < 0 || p.offset >= PageSize {
+		return position{}, apperr.ErrInvalid
+	}
+	return p, nil
+}
+
+func (p position) String() string {
+	return fmt.Sprintf("%d.%d.%d", p.installation, p.page, p.offset)
+}
+
+// Available lists repositories from every installation the actor can access, excluding those already connected.
+// A page can be short or empty while a cursor is returned.
+func (s *Service) Available(ctx context.Context, actor, workspace uuid.UUID, limit int, cursor string) (Page[Candidate], error) {
+	at, err := parsePosition(cursor)
+	if err != nil {
+		return Page[Candidate]{}, err
+	}
+	if err := requireManager(ctx, s.queries, actor, workspace); err != nil {
+		return Page[Candidate]{}, err
+	}
+	connected, err := s.queries.ListUsableGitHubRepositoryIDs(ctx, workspace)
+	if err != nil {
+		return Page[Candidate]{}, err
+	}
+	token, err := s.tokens.GitHubToken(ctx, actor)
+	if err != nil {
+		return Page[Candidate]{}, err
+	}
+	installations, err := s.provider.Installations(ctx, token)
+	if err != nil {
+		return Page[Candidate]{}, err
+	}
+	slices.Sort(installations)
+	page := Page[Candidate]{Items: []Candidate{}}
+	finish := func() (Page[Candidate], error) {
+		if err := requireManager(ctx, s.queries, actor, workspace); err != nil {
+			return Page[Candidate]{}, err
+		}
+		return page, nil
+	}
+	index, exact := slices.BinarySearch(installations, at.installation)
+	if !exact {
+		at.page, at.offset = 1, 0
+	}
+	for scanned := 0; index < len(installations); scanned++ {
+		at.installation = installations[index]
+		if scanned == maxScanPages {
+			next := at.String()
+			page.NextCursor = &next
+			return finish()
+		}
+		remotes, more, err := s.provider.InstallationRepositories(ctx, token, at.installation, at.page)
+		if err != nil && !apperr.NoAccess(err) {
+			return Page[Candidate]{}, err
+		}
+		for ; at.offset < len(remotes); at.offset++ {
+			remote := remotes[at.offset]
+			if remote.Permission < Pull || slices.Contains(connected, remote.ID) {
+				continue
+			}
+			if len(page.Items) == limit {
+				next := at.String()
+				page.NextCursor = &next
+				return finish()
+			}
+			page.Items = append(page.Items, Candidate{
+				GitHubRepoID: strconv.FormatInt(remote.ID, 10), GitHubInstallationID: strconv.FormatInt(at.installation, 10),
+				OwnerName: remote.Owner, RepoName: remote.Name, HTMLURL: htmlURL(remote.Owner, remote.Name), DefaultBranch: optionalText(remote.DefaultBranch),
+			})
+		}
+		at.offset = 0
+		if more {
+			at.page++
+		} else {
+			at.page = 1
+			index++
+		}
+	}
+	return finish()
+}
+
+// LookupInstallation proves with the actor's own token that an unsuspended installation still contains the repository.
+func LookupInstallation(ctx context.Context, provider Provider, token string, installation, githubID int64) (Remote, error) {
+	installations, err := provider.Installations(ctx, token)
+	if err != nil {
+		return Remote{}, err
+	}
+	if !slices.Contains(installations, installation) {
+		return Remote{}, apperr.ErrNotFound
+	}
+	for page := 1; page <= maxScanPages; page++ {
+		remotes, more, err := provider.InstallationRepositories(ctx, token, installation, page)
+		if apperr.NoAccess(err) {
+			return Remote{}, apperr.ErrNotFound
+		}
+		if err != nil {
+			return Remote{}, err
+		}
+		for _, remote := range remotes {
+			if remote.ID == githubID && remote.Permission >= Pull {
+				return remote, nil
+			}
+		}
+		if !more {
+			return Remote{}, apperr.ErrNotFound
+		}
+	}
+	return Remote{}, &apperr.Conflict{Code: "installation_too_large", Message: "Limit the GitHub App installation to selected repositories and try again"}
+}
+
+// LookupInstalled checks both the stable repository identity and current App installation access.
+func LookupInstalled(ctx context.Context, provider Provider, token string, installation, githubID int64, owner, name string) (Remote, error) {
+	remote, err := Lookup(ctx, provider, token, githubID, owner, name)
+	if err != nil {
+		return Remote{}, err
+	}
+	installed, err := LookupInstallation(ctx, provider, token, installation, githubID)
+	if err != nil {
+		return Remote{}, err
+	}
+	installed.Permission = min(installed.Permission, remote.Permission)
+	return installed, nil
+}
+
+func (s *Service) Connect(ctx context.Context, actor, workspace uuid.UUID, installation, githubID int64) (Repository, error) {
+	if err := requireManager(ctx, s.queries, actor, workspace); err != nil {
+		return Repository{}, err
+	}
+	token, err := s.tokens.GitHubToken(ctx, actor)
+	if err != nil {
+		return Repository{}, err
+	}
+	remote, err := LookupInstallation(ctx, s.provider, token, installation, githubID)
+	if err != nil {
+		return Repository{}, err
+	}
+	installationID, err := uuid.NewV7()
+	if err != nil {
+		return Repository{}, err
+	}
+	repositoryID, err := uuid.NewV7()
+	if err != nil {
+		return Repository{}, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Repository{}, err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	q := s.queries.WithTx(tx)
+	if _, err := q.LockWorkspace(ctx, workspace); errors.Is(err, pgx.ErrNoRows) {
+		return Repository{}, apperr.ErrNotFound
+	} else if err != nil {
+		return Repository{}, err
+	}
+	// The role can change while GitHub responds.
+	if err := requireManager(ctx, q, actor, workspace); err != nil {
+		return Repository{}, err
+	}
+	if _, err := q.GetUsableRepositoryID(ctx, sqlc.GetUsableRepositoryIDParams{WorkspaceID: workspace, GithubRepoID: githubID}); err == nil {
+		return Repository{}, &apperr.Conflict{Code: "already_connected", Message: "Repository is already connected"}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return Repository{}, err
+	}
+	installationID, err = q.UpsertInstallation(ctx, sqlc.UpsertInstallationParams{ID: installationID, WorkspaceID: workspace, GithubInstallationID: installation})
+	if err != nil {
+		return Repository{}, err
+	}
+	row, err := q.UpsertRepository(ctx, sqlc.UpsertRepositoryParams{ID: repositoryID, WorkspaceID: workspace, InstallationID: installationID, GithubRepoID: githubID,
+		OwnerName: remote.Owner, RepoName: remote.Name, DefaultBranch: pgtype.Text{String: remote.DefaultBranch, Valid: remote.DefaultBranch != ""}})
+	if err != nil {
+		return Repository{}, err
+	}
+	if err := record(ctx, q, actor, workspace, row.ID, "repository.connected", remote); err != nil {
+		return Repository{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Repository{}, err
+	}
+	return merge(row.ID, workspace, row.State, remote), nil
+}
+
+func record(ctx context.Context, q *sqlc.Queries, actor, workspace, id uuid.UUID, action string, remote Remote) error {
+	return activity.Record(ctx, q, activity.Entry{Workspace: workspace, Actor: actor, Action: action, ResourceType: "repository",
+		Resource: id, Repository: id, Outcome: "success", Metadata: map[string]string{"repository": remote.Owner + "/" + remote.Name}})
+}
+
+// List returns connected repositories that the actor can read on GitHub. A page can be short while a cursor is returned.
+func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit int, after pgtype.UUID) (Page[Repository], error) {
+	if _, err := memberRole(ctx, s.queries, actor, workspace); err != nil {
+		return Page[Repository]{}, err
+	}
+	rows, err := s.queries.ListMemberRepositories(ctx, sqlc.ListMemberRepositoriesParams{WorkspaceID: workspace, ActorID: actor, AfterID: after, PageLimit: int32(limit + 1)})
+	if err != nil {
+		return Page[Repository]{}, err
+	}
+	page := Page[Repository]{Items: []Repository{}}
+	if len(rows) > limit {
+		rows = rows[:limit]
+		next := rows[limit-1].ID.String()
+		page.NextCursor = &next
+	}
+	references := make([]reference, 0, len(rows))
+	for _, row := range rows {
+		references = append(references, reference{row.ID, row.GithubRepoID, row.OwnerName, row.RepoName})
+	}
+	remotes, err := s.readable(ctx, actor, references)
+	if err != nil {
+		return Page[Repository]{}, err
+	}
+	if _, err := memberRole(ctx, s.queries, actor, workspace); err != nil {
+		return Page[Repository]{}, err
+	}
+	for _, row := range rows {
+		if remote, ok := remotes[row.ID]; ok {
+			page.Items = append(page.Items, merge(row.ID, row.WorkspaceID, row.State, remote))
+		}
+	}
+	return page, nil
+}
+
+// access is a connected repository that the actor may use through both workspace membership and GitHub.
+type access struct {
+	row    sqlc.GetMemberRepositoryRow
+	remote Remote
+	token  string
+}
+
+func (s *Service) memberRepository(ctx context.Context, actor, id uuid.UUID, manage bool) (sqlc.GetMemberRepositoryRow, error) {
+	row, err := s.queries.GetMemberRepository(ctx, sqlc.GetMemberRepositoryParams{RepositoryID: id, ActorID: actor})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row, apperr.ErrNotFound
+	}
+	if err != nil {
+		return row, err
+	}
+	if manage && !canManage(row.Role) {
+		return row, apperr.ErrForbidden
+	}
+	return row, nil
+}
+
+func (s *Service) authorize(ctx context.Context, actor, id uuid.UUID, manage bool) (access, error) {
+	row, err := s.memberRepository(ctx, actor, id, manage)
+	if err != nil {
+		return access{}, err
+	}
+	token, err := s.tokens.GitHubToken(ctx, actor)
+	if err != nil {
+		return access{}, err
+	}
+	remote, err := Lookup(ctx, s.provider, token, row.GithubRepoID, row.OwnerName, row.RepoName)
+	if err != nil {
+		return access{}, err
+	}
+	row, err = s.memberRepository(ctx, actor, id, manage)
+	if err != nil {
+		return access{}, err
+	}
+	return access{row: row, remote: remote, token: token}, nil
+}
+
+func (s *Service) Get(ctx context.Context, actor, id uuid.UUID) (Repository, error) {
+	current, err := s.authorize(ctx, actor, id, false)
+	if err != nil {
+		return Repository{}, err
+	}
+	return merge(id, current.row.WorkspaceID, current.row.State, current.remote), nil
+}
+
+func (s *Service) Disconnect(ctx context.Context, actor, id uuid.UUID) (Repository, error) {
+	current, err := s.authorize(ctx, actor, id, true)
+	if err != nil {
+		return Repository{}, err
+	}
+	workspace := current.row.WorkspaceID
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Repository{}, err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	q := s.queries.WithTx(tx)
+	if _, err := q.LockWorkspace(ctx, workspace); err != nil {
+		return Repository{}, err
+	}
+	if err := requireManager(ctx, q, actor, workspace); err != nil {
+		return Repository{}, err
+	}
+	result := merge(id, workspace, "disconnected", current.remote)
+	if _, err := q.DisconnectRepository(ctx, sqlc.DisconnectRepositoryParams{ID: id, WorkspaceID: workspace}); errors.Is(err, pgx.ErrNoRows) {
+		return result, nil
+	} else if err != nil {
+		return Repository{}, err
+	}
+	if err := record(ctx, q, actor, workspace, id, "repository.disconnected", current.remote); err != nil {
+		return Repository{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Repository{}, err
+	}
+	return result, nil
+}
+
+// Branches lists existing branches whose name contains the query. GitHub has no substring search, so pages are scanned
+// and a page can be short while a cursor is returned.
+func (s *Service) Branches(ctx context.Context, actor, id uuid.UUID, limit int, cursor, query string) (Page[RemoteBranch], error) {
+	at, err := parsePosition(cursor)
+	if err != nil || at.installation != 0 {
+		return Page[RemoteBranch]{}, apperr.ErrInvalid
+	}
+	current, err := s.authorize(ctx, actor, id, false)
+	if err != nil {
+		return Page[RemoteBranch]{}, err
+	}
+	if current.row.State != "active" {
+		return Page[RemoteBranch]{}, errNotConnected
+	}
+	remote, err := LookupInstallation(ctx, s.provider, current.token, current.row.GithubInstallationID, current.row.GithubRepoID)
+	if err != nil {
+		return Page[RemoteBranch]{}, err
+	}
+	query = strings.ToLower(query)
+	page := Page[RemoteBranch]{Items: []RemoteBranch{}}
+	finish := func() (Page[RemoteBranch], error) {
+		row, err := s.memberRepository(ctx, actor, id, false)
+		if err != nil {
+			return Page[RemoteBranch]{}, err
+		}
+		if row.State != "active" || row.GithubInstallationID != current.row.GithubInstallationID {
+			return Page[RemoteBranch]{}, errNotConnected
+		}
+		return page, nil
+	}
+	for range maxScanPages {
+		branches, more, err := s.provider.Branches(ctx, current.token, remote.Owner, remote.Name, at.page)
+		if apperr.NoAccess(err) {
+			return Page[RemoteBranch]{}, apperr.ErrNotFound
+		}
+		if err != nil {
+			return Page[RemoteBranch]{}, err
+		}
+		for ; at.offset < len(branches); at.offset++ {
+			if !strings.Contains(strings.ToLower(branches[at.offset].Name), query) {
+				continue
+			}
+			if len(page.Items) == limit {
+				next := at.String()
+				page.NextCursor = &next
+				return finish()
+			}
+			page.Items = append(page.Items, branches[at.offset])
+		}
+		if !more {
+			return finish()
+		}
+		at.page, at.offset = at.page+1, 0
+	}
+	next := at.String()
+	page.NextCursor = &next
+	return finish()
+}

@@ -1,0 +1,6 @@
+./auth.sql.go
+./db.go
+./member.sql.go
+./models.go
+./repository.sql.go
+./workspace.sql.go

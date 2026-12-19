@@ -8,11 +8,18 @@ import { join,resolve } from 'node:path';
 
 const chrome=process.argv[2];
 assert(chrome,'Provide local Chrome path');
-const origin='http://127.0.0.1:3100';
+const frontendPort=Number(process.env.REFLINE_VISUAL_FRONTEND_PORT??3100);
+const apiPort=Number(process.env.REFLINE_VISUAL_API_PORT??8100);
+const origin=`http://127.0.0.1:${frontendPort}`;
 const token=randomBytes(32).toString('base64url');
 const csrf=randomBytes(32).toString('base64url');
 const profile={user:{id:'019abc00-0000-7000-8000-000000000001',github_id:'123',username:'Title',avatar_url:null},csrf_token:csrf,theme:'system'};
 const items=[];
+const repositories=[];
+const invitations=[];
+const activity=[];
+let availableRequests=0, invitationKey;
+const candidate={github_repo_id:'42',github_installation_id:'12',owner_name:'refline-fixture',repo_name:'long-repository-name-for-responsive-layout-verification',default_branch:'main',html_url:'https://github.com/refline-fixture/example'};
 const fixture=createServer(async (req,res)=>{
   const reply=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'private, no-store'});res.end(JSON.stringify(data));};
   if (!req.headers.cookie?.split(';').some(cookie=>cookie.trim()===`refline_session=${token}`)) return reply(401,{code:'authentication_required',message:'Authentication required',request_id:'fixture'});
@@ -20,10 +27,35 @@ const fixture=createServer(async (req,res)=>{
   if (req.method==='GET' && path==='/api/v1/me') return reply(200,profile);
   if (req.method==='GET' && path==='/api/v1/workspaces') return reply(200,{items,next_cursor:null});
   if (req.method==='GET' && path===`/api/v1/workspaces/${items[0]?.id}`) return reply(200,items[0]);
+  if (req.method==='GET' && path==='/api/v1/invitations') return reply(200,{items:[],next_cursor:null});
+  const workspacePath=`/api/v1/workspaces/${items[0]?.id}`;
+  if (req.method==='GET' && path===`${workspacePath}/repositories`) return reply(200,{items:repositories,next_cursor:null});
+  if (req.method==='GET' && path===`${workspacePath}/repositories/available`) {
+    if(availableRequests++===0){await new Promise(resolve=>setTimeout(resolve,350));return reply(502,{message:'GitHub is unavailable. Try again later'});}
+    return reply(200,{items:repositories.length?[]:[candidate],next_cursor:null});
+  }
+  if (req.method==='GET' && path===`${workspacePath}/github/installation-url`) return reply(200,{url:'https://github.com/apps/refline-fixture/installations/new'});
+  if (req.method==='GET' && path===`${workspacePath}/members`) return reply(200,{items:[{workspace_id:items[0].id,role:'owner',user:profile.user,joined_at:'2026-12-20T00:00:00Z'}],next_cursor:null});
+  if (req.method==='GET' && path===`${workspacePath}/invitations`) return reply(200,{items:invitations,next_cursor:null});
+  if (req.method==='GET' && path===`${workspacePath}/activity`) return reply(200,{items:activity,next_cursor:null});
   if (req.headers.origin!==origin || req.headers['x-csrf-token']!==csrf) return reply(403,{message:'Invalid CSRF'});
   let body='';for await(const chunk of req)body+=chunk;
   const input=JSON.parse(body||'{}');
   if (req.method==='POST' && path==='/api/v1/workspaces') {const item={...input,id:'019abc00-0000-7000-8000-000000000002',role:'owner',branch_template:'{type}/{task_number}-{slug}',created_at:'2026-12-20T00:00:00Z'};items.push(item);return reply(201,item);}
+  if (req.method==='POST' && path===`${workspacePath}/repositories`) {
+    assert.equal(input.github_repo_id,candidate.github_repo_id);assert.equal(input.github_installation_id,candidate.github_installation_id);
+    const item={...candidate,id:'019abc00-0000-7000-8000-000000000003',workspace_id:items[0].id,state:'active'};
+    repositories.push(item);
+    activity.push({id:'019abc00-0000-7000-8000-000000000004',workspace_id:items[0].id,actor_id:profile.user.id,action:'repository.connected',resource_type:'repository',resource_id:item.id,outcome:'success',metadata:{repository:`${item.owner_name}/${item.repo_name}`},created_at:'2026-12-20T00:00:00Z'});
+    return reply(201,item);
+  }
+  if (req.method==='POST' && path===`${workspacePath}/invitations`) {
+    assert(req.headers['idempotency-key']);assert.equal(input.repositories[0].permission,'pull');
+    if(invitationKey){assert.equal(req.headers['idempotency-key'],invitationKey);invitations[0].repositories[0].state='granted';return reply(201,invitations[0]);}
+    invitationKey=req.headers['idempotency-key'];
+    const item={id:'019abc00-0000-7000-8000-000000000005',workspace_id:items[0].id,github_username:input.github_username,role:input.role,status:'pending',repositories:input.repositories.map(item=>({repository_id:item.repository_id,requested_permission:item.permission,state:'pending'})),created_at:'2026-12-20T00:00:00Z',expires_at:'2026-12-27T00:00:00Z'};
+    invitations.push(item);return reply(201,item);
+  }
   if (req.method==='PATCH' && path==='/api/v1/me') {profile.theme=input.theme;return reply(200,profile);}
   return reply(404,{message:'Not found'});
 });
@@ -32,20 +64,42 @@ const output=await mkdtemp(join(tmpdir(),'refline-auth-visual-'));
 let next,browser,socket;
 let id=0;
 const requests=new Map();
-const send=(method,params={})=>new Promise((resolve,reject)=>{const requestId=++id;requests.set(requestId,{resolve,reject});socket.send(JSON.stringify({id:requestId,method,params}));});
+const receive=message=>{const entry=requests.get(message.id);if(!entry)return;requests.delete(message.id);message.error?entry.reject(Error(message.error.message)):entry.resolve(message.result);};
+const send=(method,params={})=>new Promise((resolve,reject)=>{
+  const requestId=++id;
+  const timeout=setTimeout(()=>{requests.delete(requestId);reject(Error(`Browser command timed out: ${method}`));},10000);
+  requests.set(requestId,{resolve:value=>{clearTimeout(timeout);resolve(value);},reject:error=>{clearTimeout(timeout);reject(error);}});
+  socket.send(JSON.stringify({id:requestId,method,params}));
+});
 const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});assert(!result.exceptionDetails,'Browser evaluation failed');return result.result.value;};
 const waitFor=async expression=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await delay(100);}throw Error('Browser condition timed out: '+expression);};
 const screenshot=async name=>{const image=await send('Page.captureScreenshot',{format:'png'});await writeFile(join(output,name+'.png'),Buffer.from(image.data,'base64'));};
-const size=async width=>{await send('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');};
+const size=async width=>{await send('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});await send('Emulation.setTouchEmulationEnabled',{enabled:width<=390,maxTouchPoints:1});await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');};
+const checkDialogSizes=async name=>{
+  assert(await evaluate('getComputedStyle(document.body).overflowY==="hidden"'));
+  for(const theme of ['light','dark']){
+    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
+    await waitFor(`getComputedStyle(document.documentElement).colorScheme===${JSON.stringify(theme)}`);
+    for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector("dialog").scrollWidth<=document.querySelector("dialog").clientWidth+1'));await screenshot(`${name}-${width}-${theme}`);}
+  }
+  await evaluate('document.documentElement.style.zoom="2";true');
+  const zoomed=await evaluate(`(()=>{const dialog=document.querySelector('dialog');return {width:innerWidth,scroll:document.documentElement.scrollWidth,dialogWidth:dialog.clientWidth,dialogScroll:dialog.scrollWidth,overflow:[...dialog.querySelectorAll('*')].filter(item=>item.scrollWidth>item.clientWidth+1).map(item=>({tag:item.tagName,className:item.className,width:item.clientWidth,scroll:item.scrollWidth}))}})()`);
+  assert(zoomed.scroll<=zoomed.width+1 && zoomed.dialogScroll<=zoomed.dialogWidth+1,JSON.stringify(zoomed));
+  await screenshot(`${name}-zoom-360`);
+  await evaluate('document.documentElement.style.zoom="1";true');
+};
 const deadline=setTimeout(()=>{next?.kill();browser?.kill();fixture.close();process.exit(1);},180000);
 try {
-  await new Promise((done,fail)=>{fixture.once('error',fail);fixture.listen(8100,'127.0.0.1',done);});
-  next=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3100'],{cwd:resolve('frontend'),env:{...process.env,APP_ORIGIN:origin,API_INTERNAL_URL:'http://127.0.0.1:8100',NEXT_TELEMETRY_DISABLED:'1'},windowsHide:true,stdio:'ignore'});
-  for(let i=0;i<100;i++){try{if((await fetch(origin+'/login')).ok)break;}catch{}if(next.exitCode!==null)throw Error('Next exited');await delay(200);}
-  browser=spawn(chrome,['--headless','--disable-background-networking','--disable-extensions','--no-first-run','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1',`--user-data-dir=${output}`,'about:blank'],{windowsHide:true,stdio:'ignore'});
-  let port;for(let i=0;i<100&&!port;i++){try{port=Number((await readFile(join(output,'DevToolsActivePort'),'utf8')).split('\n')[0]);}catch{await delay(100);}}
-  assert(port,'Chrome did not start');const tabs=await(await fetch(`http://127.0.0.1:${port}/json/list`)).json();socket=new WebSocket(tabs.find(tab=>tab.type==='page').webSocketDebuggerUrl);
-  await new Promise((done,fail)=>{socket.onopen=done;socket.onerror=fail;});socket.onmessage=event=>{const msg=JSON.parse(event.data);const entry=requests.get(msg.id);if(!entry)return;requests.delete(msg.id);msg.error?entry.reject(Error(msg.error.message)):entry.resolve(msg.result);};
+  await new Promise((done,fail)=>{fixture.once('error',fail);fixture.listen(apiPort,'127.0.0.1',done);});
+  next=spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port',String(frontendPort)],{cwd:resolve('frontend'),env:{...process.env,APP_ORIGIN:origin,API_INTERNAL_URL:`http://127.0.0.1:${apiPort}`,NEXT_TELEMETRY_DISABLED:'1'},windowsHide:true,stdio:'ignore'});
+  let ready=false;
+  for(let i=0;i<100&&!ready;i++){try{ready=(await fetch(origin+'/login',{signal:AbortSignal.timeout(1000)})).ok;}catch{}if(next.exitCode!==null)throw Error('Next exited');if(!ready)await delay(200);}
+  assert(ready,'Next did not start');
+  const browserArgs=['--headless','--disable-background-networking','--disable-extensions','--no-first-run',`--user-data-dir=${output}`,'about:blank'];
+  browser=spawn(chrome,[...browserArgs,'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1'],{windowsHide:true,stdio:'ignore'});
+  let port;for(let i=0;i<100&&!port;i++){if(browser.exitCode!==null)throw Error(`Browser exited (${browser.exitCode})`);try{port=Number((await readFile(join(output,'DevToolsActivePort'),'utf8')).split('\n')[0]);}catch{await delay(100);}}
+  assert(port,'Chrome did not start');const tabs=await(await fetch(`http://127.0.0.1:${port}/json/list`,{signal:AbortSignal.timeout(3000)})).json();socket=new WebSocket(tabs.find(tab=>tab.type==='page').webSocketDebuggerUrl);
+  await new Promise((done,fail)=>{socket.onopen=done;socket.onerror=fail;});socket.onmessage=event=>receive(JSON.parse(event.data));
   await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
   await send('Page.navigate',{url:origin+'/workspaces'});await waitFor('location.pathname==="/login" && !!document.querySelector("#login-title")');
   for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`login-${width}`);}
@@ -70,5 +124,43 @@ try {
   await evaluate(`(()=>{document.querySelector('.workspace-card h2').textContent='Workspace '+ 'รายละเอียดภาษาไทย'.repeat(5);document.documentElement.style.zoom='2';return true})()`);
   const overflow=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>({tag:e.tagName,className:e.className,right:e.getBoundingClientRect().right}))})`);
   assert(overflow.scroll<=overflow.width+1,JSON.stringify(overflow));console.log('PASS 200% CSS zoom narrow width');
+  await evaluate('document.documentElement.style.zoom="1";true');
+  await evaluate(`(()=>{const theme=document.querySelector('select[aria-label="Theme"]');theme.value='system';theme.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  await waitFor('document.querySelector(\'select[aria-label="Theme"]\').value==="system"');
+  assert.equal(profile.theme,'system');
+  const sectionPath=`${origin}/workspaces/${items[0].id}`;
+  await send('Page.navigate',{url:sectionPath+'/repositories'});
+  await waitFor('document.body.innerText.includes("No repositories to show")');
+  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Connect repository").click();true');
+  await waitFor('document.querySelector("dialog")?.textContent.includes("Loading repositories")');
+  await waitFor('document.querySelector("dialog")?.textContent.includes("GitHub is unavailable")');
+  await screenshot('connect-error-360');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Retry").click();true');
+  await waitFor('document.querySelector("dialog")?.open && !!document.querySelector("dialog button[aria-label^=Connect]")');
+  await checkDialogSizes('connect');
+  await evaluate('document.querySelector("dialog button[aria-label^=Connect]").click();true');
+  await waitFor('document.body.innerText.includes("Connected") && document.body.innerText.includes("No repositories are available")');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Done").click();true');
+  assert.equal(repositories.length,1);
+  await send('Page.navigate',{url:sectionPath+'/members'});
+  await waitFor('document.body.innerText.includes("No invitations yet")');
+  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Invite member").click();true');
+  await waitFor('document.querySelector("dialog")?.open && !!document.querySelector("select[id^=access-]")');
+  await checkDialogSizes('invite');
+  await evaluate('document.querySelector("#invite-username").focus();true');
+  await send('Input.insertText',{text:'fixture-dev'});
+  await evaluate('(()=>{const select=document.querySelector("select[id^=access-]");select.value="pull";select.dispatchEvent(new Event("change",{bubbles:true}));return true})()');
+  await evaluate('document.querySelector("dialog button[type=submit]").click();true');
+  await waitFor('document.querySelector("dialog")?.textContent.includes("Invitation created") && document.querySelector("dialog")?.textContent.includes("Waiting for GitHub")');
+  assert.equal(invitations.length,1);
+  await screenshot('invitation-result-360');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Refresh invitation").click();true');
+  await waitFor('document.querySelector("dialog")?.textContent.includes("Access confirmed")');
+  assert.equal(invitations.length,1);
+  await send('Page.navigate',{url:sectionPath+'/activity'});
+  await waitFor('document.body.innerText.includes("Repository connected")');
+  assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
+  await screenshot('activity-360');
+  console.log('PASS repository and invitation dialogs, loading/error/recovery, light/dark, 200% zoom and activity (1280/390/360 CSS pixels)');
   console.log(`Screenshots: ${output}`);
 } finally {clearTimeout(deadline);socket?.close();browser?.kill();next?.kill();fixture.close();}

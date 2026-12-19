@@ -42,7 +42,7 @@ func (o *OAuth) Exchange(ctx context.Context, code, verifier string) (auth.Ident
 	if err != nil || user == nil {
 		return auth.Identity{}, &auth.ProviderError{Stage: "identity"}
 	}
-	return auth.Identity{GitHubID: user.GetID(), Username: user.GetLogin(), AvatarURL: user.GetAvatarURL()}, nil
+	return auth.Identity{GitHubID: user.GetID(), Username: user.GetLogin(), AvatarURL: user.GetAvatarURL(), Token: userToken(token)}, nil
 }
 
 // exchangeStage names only known GitHub error codes so provider text never reaches the logs.
@@ -55,4 +55,26 @@ func exchangeStage(err error) string {
 		}
 	}
 	return "token_exchange"
+}
+
+// Refresh exchanges a single-use refresh token for a new token pair.
+func (o *OAuth) Refresh(ctx context.Context, refresh string) (auth.Token, error) {
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, o.client)
+	token, err := o.config.TokenSource(ctx, &oauth2.Token{RefreshToken: refresh}).Token()
+	if err != nil {
+		var failure *oauth2.RetrieveError
+		if errors.As(err, &failure) && failure.ErrorCode == "bad_refresh_token" {
+			return auth.Token{}, auth.ErrGitHubAuthorization
+		}
+		return auth.Token{}, &auth.ProviderError{Stage: "token_refresh"}
+	}
+	return userToken(token), nil
+}
+
+func userToken(token *oauth2.Token) auth.Token {
+	result := auth.Token{Access: token.AccessToken, AccessExpiresAt: token.Expiry, Refresh: token.RefreshToken}
+	if seconds, ok := token.Extra("refresh_token_expires_in").(float64); ok && seconds > 0 {
+		result.RefreshExpiresAt = time.Now().Add(time.Duration(seconds) * time.Second)
+	}
+	return result
 }

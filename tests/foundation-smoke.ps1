@@ -1,7 +1,10 @@
 param(
     [string]$DockerPath = 'docker',
     [string]$GoPath = 'go',
-    [string]$DockerContext = ''
+    [string]$DockerContext = '',
+    [ValidateRange(1024,65535)][int]$FrontendPort = 3100,
+    [ValidateRange(1024,65535)][int]$ApiPort = 8100,
+    [ValidateRange(1024,65535)][int]$DatabasePort = 5433
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,10 +46,14 @@ $endpoint = Invoke-Docker context inspect $DockerContext --format '{{.Endpoints.
 if ($endpoint -notin @('unix:///var/run/docker.sock', 'npipe:////./pipe/dockerDesktopLinuxEngine')) {
     throw 'Foundation smoke requires a local Docker Linux engine.'
 }
-3100, 8100, 5433 | ForEach-Object { Assert-FreePort $_ }
+if (@($FrontendPort, $ApiPort, $DatabasePort | Select-Object -Unique).Count -ne 3) { throw 'Smoke ports must be distinct.' }
+$FrontendPort, $ApiPort, $DatabasePort | ForEach-Object { Assert-FreePort $_ }
+$frontendOrigin = "http://127.0.0.1:$FrontendPort"
+$apiOrigin = "http://127.0.0.1:$ApiPort"
 
-$fixtureVariables = 'REFLINE_TEST_DB', 'POSTGRES_PASSWORD', 'DATABASE_URL', 'REFLINE_TEST_DATABASE_URL', 'REFLINE_AUTH_TEST_DATABASE_URL',
-    'APP_ORIGIN', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'SESSION_SECRET', 'GITHUB_CALLBACK_URL'
+$fixtureVariables = 'REFLINE_TEST_DB', 'POSTGRES_PASSWORD', 'DATABASE_URL', 'REFLINE_TEST_DATABASE_URL', 'REFLINE_AUTH_TEST_DATABASE_URL', 'REFLINE_GITHUB_TEST_DATABASE_URL',
+    'APP_ORIGIN', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'SESSION_SECRET', 'GITHUB_CALLBACK_URL', 'GITHUB_APP_SLUG', 'GITHUB_WEBHOOK_SECRET', 'TOKEN_ENCRYPTION_KEY',
+    'REFLINE_SMOKE_FRONTEND_PORT', 'REFLINE_SMOKE_API_PORT', 'REFLINE_TEST_DATABASE_PORT'
 $callerEnvironment = @{}
 $fixtureVariables | ForEach-Object { $callerEnvironment[$_] = [Environment]::GetEnvironmentVariable($_) }
 $runId = [Guid]::NewGuid().ToString('N')
@@ -54,12 +61,18 @@ $projectName = "refline-smoke-$runId"
 $env:REFLINE_TEST_DB = "refline_test_$runId"
 $env:POSTGRES_PASSWORD = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
 $env:DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@postgres:5432/$($env:REFLINE_TEST_DB)?sslmode=disable"
-$env:REFLINE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:5433/$($env:REFLINE_TEST_DB)?sslmode=disable"
-$env:APP_ORIGIN = 'http://localhost:3100'
+$env:REFLINE_SMOKE_FRONTEND_PORT = "$FrontendPort"
+$env:REFLINE_SMOKE_API_PORT = "$ApiPort"
+$env:REFLINE_TEST_DATABASE_PORT = "$DatabasePort"
+$env:REFLINE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/$($env:REFLINE_TEST_DB)?sslmode=disable"
+$env:APP_ORIGIN = "http://localhost:$FrontendPort"
 $env:GITHUB_CLIENT_ID = "fixture-$runId"
 $env:GITHUB_CLIENT_SECRET = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 $env:SESSION_SECRET = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-$env:GITHUB_CALLBACK_URL = 'http://localhost:3100/api/v1/auth/github/callback'
+$env:GITHUB_CALLBACK_URL = "$env:APP_ORIGIN/api/v1/auth/github/callback"
+$env:GITHUB_APP_SLUG = "fixture-$runId"
+$env:GITHUB_WEBHOOK_SECRET = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$env:TOKEN_ENCRYPTION_KEY = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 $emptyEnvFile = [IO.Path]::GetTempFileName()
 $composeArgs = @('compose', '--env-file', $emptyEnvFile, '--project-directory', $repoRoot,
     '--project-name', $projectName, '-f', (Join-Path $repoRoot 'compose.yaml'),
@@ -77,17 +90,17 @@ try {
     $attemptedUp = $true
     Invoke-Docker @composeArgs up --build --detach
 
-    Wait-Health 'http://127.0.0.1:8100/api/v1/health/live' 200 'ok'
-    Wait-Health 'http://127.0.0.1:8100/api/v1/health/ready' 200 'ok'
-    Wait-Health 'http://127.0.0.1:3100/api/v1/health/live' 200 'ok'
-    Wait-Health 'http://127.0.0.1:3100/api/v1/health/ready' 200 'ok'
-    $page = Invoke-WebRequest -Uri 'http://127.0.0.1:3100/' -TimeoutSec 30 -NoProxy
+    Wait-Health "$apiOrigin/api/v1/health/live" 200 'ok'
+    Wait-Health "$apiOrigin/api/v1/health/ready" 200 'ok'
+    Wait-Health "$frontendOrigin/api/v1/health/live" 200 'ok'
+    Wait-Health "$frontendOrigin/api/v1/health/ready" 200 'ok'
+    $page = Invoke-WebRequest -Uri "$frontendOrigin/" -TimeoutSec 30 -NoProxy
     if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'Refline') { throw 'Foundation page is unavailable.' }
     Write-Host 'PASS frontend page (200)'
-    $unknown = Invoke-WebRequest -Uri 'http://127.0.0.1:3100/api/v1/health/unknown' -TimeoutSec 10 -SkipHttpErrorCheck -NoProxy
+    $unknown = Invoke-WebRequest -Uri "$frontendOrigin/api/v1/health/unknown" -TimeoutSec 10 -SkipHttpErrorCheck -NoProxy
     if ($unknown.StatusCode -ne 404) { throw 'Unknown health route must return 404.' }
     Write-Host 'PASS unknown health route (404)'
-    foreach ($url in @('http://127.0.0.1:8100/api/v1/me', 'http://127.0.0.1:3100/api/v1/me', 'http://127.0.0.1:3100/api/v1/workspaces')) {
+    foreach ($url in @("$apiOrigin/api/v1/me", "$frontendOrigin/api/v1/me", "$frontendOrigin/api/v1/workspaces")) {
         $unauthenticated = Invoke-WebRequest -Uri $url -TimeoutSec 10 -SkipHttpErrorCheck -NoProxy
         if ($unauthenticated.StatusCode -ne 401) { throw "Unauthenticated route must return 401 ($url)." }
         Write-Host "PASS unauthenticated route $url (401)"
@@ -98,12 +111,12 @@ try {
     $client = [Net.Http.HttpClient]::new($handler)
     $client.Timeout = [TimeSpan]::FromSeconds(10)
     try {
-        $login = $client.GetAsync('http://127.0.0.1:3100/api/v1/auth/github').GetAwaiter().GetResult()
+        $login = $client.GetAsync("$frontendOrigin/api/v1/auth/github").GetAwaiter().GetResult()
         $location = $login.Headers.Location
         if ([int]$login.StatusCode -ne 302 -or $location.Scheme -ne 'https' -or $location.Host -ne 'github.com' -or $location.AbsolutePath -ne '/login/oauth/authorize' -or $location.Query -notmatch 'code_challenge_method=S256' -or -not $login.Headers.Contains('Set-Cookie')) {
             throw 'Same-origin OAuth start must preserve PKCE redirect and browser cookie.'
         }
-        $protectedPage = $client.GetAsync('http://127.0.0.1:3100/workspaces').GetAwaiter().GetResult()
+        $protectedPage = $client.GetAsync("$frontendOrigin/workspaces").GetAwaiter().GetResult()
         if ([int]$protectedPage.StatusCode -ne 307 -or $protectedPage.Headers.Location.OriginalString -ne '/login') { throw 'Protected page must redirect to login.' }
     } finally { $client.Dispose() }
     Write-Host 'PASS same-origin OAuth start (302, PKCE, cookie; redirect not followed)'
@@ -117,7 +130,7 @@ try {
     function Invoke-Session([string]$Method, [string]$Path, [int]$Status, [string]$Csrf, [string]$Body) {
         $headers = @{ Cookie = "refline_session=$session"; Origin = $env:APP_ORIGIN }
         if ($Csrf) { $headers['X-CSRF-Token'] = $Csrf }
-        $request = @{ Uri = "http://127.0.0.1:3100/api/v1/$Path"; Method = $Method; Headers = $headers; TimeoutSec = 15; SkipHttpErrorCheck = $true; NoProxy = $true }
+        $request = @{ Uri = "$frontendOrigin/api/v1/$Path"; Method = $Method; Headers = $headers; TimeoutSec = 15; SkipHttpErrorCheck = $true; NoProxy = $true }
         if ($Body) { $request.Body = $Body; $request.ContentType = 'application/json' }
         $response = Invoke-WebRequest @request
         if ($response.StatusCode -ne $Status) { throw "Session flow $Method $($Path.Split('/')[0]) returned $($response.StatusCode), expected $Status." }
@@ -134,10 +147,13 @@ try {
 
     $fixtureDb = "refline_test_fixture_$runId"
     $authDb = "refline_test_auth_$runId"
+    $githubDb = "refline_test_github_$runId"
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $fixtureDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $authDb
-    $env:REFLINE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:5433/${fixtureDb}?sslmode=disable"
-    $env:REFLINE_AUTH_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:5433/${authDb}?sslmode=disable"
+    Invoke-Docker @composeArgs exec -T postgres createdb -U refline $githubDb
+    $env:REFLINE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${fixtureDb}?sslmode=disable"
+    $env:REFLINE_AUTH_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${authDb}?sslmode=disable"
+    $env:REFLINE_GITHUB_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${githubDb}?sslmode=disable"
 
     Push-Location (Join-Path $repoRoot 'backend')
     try {
@@ -146,13 +162,13 @@ try {
     } finally { Pop-Location }
 
     Invoke-Docker @composeArgs stop postgres
-    Wait-Health 'http://127.0.0.1:8100/api/v1/health/ready' 503 'unavailable'
-    Wait-Health 'http://127.0.0.1:3100/api/v1/health/ready' 503 'unavailable'
-    Wait-Health 'http://127.0.0.1:8100/api/v1/health/live' 200 'ok'
-    Wait-Health 'http://127.0.0.1:3100/api/v1/health/live' 200 'ok'
+    Wait-Health "$apiOrigin/api/v1/health/ready" 503 'unavailable'
+    Wait-Health "$frontendOrigin/api/v1/health/ready" 503 'unavailable'
+    Wait-Health "$apiOrigin/api/v1/health/live" 200 'ok'
+    Wait-Health "$frontendOrigin/api/v1/health/live" 200 'ok'
 } finally {
     try {
-        if ($attemptedUp) { Invoke-Docker @composeArgs down }
+        if ($attemptedUp) { Invoke-Docker @composeArgs down --rmi local }
     } finally {
         Remove-Item -LiteralPath $emptyEnvFile
         # Fixture values would otherwise override .env in later Compose commands from this shell.

@@ -5,5 +5,13 @@ services:
     volumes: !reset []
     tmpfs:
       - /var/lib/postgresql
+    ports: !override
+      - '127.0.0.1:${REFLINE_TEST_DATABASE_PORT:-5433}:5432'
+  api:
+    ports: !override
+      - '127.0.0.1:${REFLINE_SMOKE_API_PORT:-8100}:8080'
+  frontend:
+    ports: !override
+      - '127.0.0.1:${REFLINE_SMOKE_FRONTEND_PORT:-3100}:3000'
 
 volumes: !reset {}

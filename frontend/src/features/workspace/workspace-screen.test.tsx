@@ -10,6 +10,8 @@ vi.mock('next-themes',()=>({useTheme:()=>({setTheme:vi.fn()})}));
 const profile:Profile={user:{id:'019abc00-0000-7000-8000-000000000001',github_id:'123',username:'title',avatar_url:null},csrf_token:'fixture-csrf',theme:'system'};
 const workspace:Workspace={id:'019abc00-0000-7000-8000-000000000002',name:'CodeEnd Studio',slug:'codeend-studio',task_prefix:'REF',branch_template:'{type}/{task_number}-{slug}',role:'owner',created_at:'2026-12-20T00:00:00Z'};
 function mount(){const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});return render(<QueryClientProvider client={client}><WorkspaceScreen initialProfile={profile}/></QueryClientProvider>);}
+// The screen also loads the user's own invitations. These tests cover workspaces, so that request is answered here.
+function stubFetch(fetcher:(path:RequestInfo|URL,options?:RequestInit)=>Promise<Response>){vi.stubGlobal('fetch',(path:RequestInfo|URL,options?:RequestInit)=>path==='/api/v1/invitations'?Promise.resolve(Response.json({items:[],next_cursor:null})):fetcher(path,options));}
 // jsdom does not implement native modal methods. Real focus and modal behavior
 // are covered by the Chrome integration test.
 beforeEach(()=>{
@@ -24,7 +26,7 @@ it('creates a workspace through the modal and refreshes the list',async()=>{
     if(options?.method==='POST') {expect(new Headers(options.headers).get('x-csrf-token')).toBe(profile.csrf_token);items=[workspace];return Response.json(workspace,{status:201});}
     return Response.json({items,next_cursor:null});
   });
-  vi.stubGlobal('fetch',fetcher);mount();
+  stubFetch(fetcher);mount();
   expect(await screen.findByText('No workspaces yet')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'New workspace'}));
   expect(screen.getByRole('dialog',{name:'Create workspace'})).toBeTruthy();
@@ -39,7 +41,7 @@ it('creates a workspace through the modal and refreshes the list',async()=>{
 
 it('shows an actionable retry for an unavailable list and session expiry',async()=>{
   const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({message:'Unavailable'},{status:503})).mockResolvedValueOnce(Response.json({message:'Authentication required'},{status:401}));
-  vi.stubGlobal('fetch',fetcher);mount();
+  stubFetch(fetcher);mount();
   expect(await screen.findByText('Unable to load workspaces.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Retry'}));
   expect(await screen.findByText('Session expired')).toBeTruthy();
@@ -47,7 +49,7 @@ it('shows an actionable retry for an unavailable list and session expiry',async(
 
 it('offers sign in when the session expires while viewing a workspace',async()=>{
   const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({items:[workspace],next_cursor:null})).mockResolvedValueOnce(Response.json({message:'Authentication required'},{status:401}));
-  vi.stubGlobal('fetch',fetcher);mount();
+  stubFetch(fetcher);mount();
   fireEvent.click(await screen.findByRole('button',{name:'View workspace'}));
   expect((await screen.findByRole('link',{name:'Sign in'})).getAttribute('href')).toBe('/login');
   expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
@@ -55,7 +57,7 @@ it('offers sign in when the session expires while viewing a workspace',async()=>
 
 it('offers sign in when the session expires while saving a workspace',async()=>{
   const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({items:[workspace],next_cursor:null})).mockResolvedValueOnce(Response.json(workspace)).mockResolvedValueOnce(Response.json({message:'Authentication required'},{status:401}));
-  vi.stubGlobal('fetch',fetcher);mount();
+  stubFetch(fetcher);mount();
   fireEvent.click(await screen.findByRole('button',{name:'View workspace'}));
   fireEvent.change(await screen.findByDisplayValue(workspace.name),{target:{value:'Renamed'}});
   fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
@@ -69,7 +71,7 @@ function route(handlers:Record<string,(options?:RequestInit)=>Response>) {
     if(!handler) throw new Error(`Unexpected request ${key}`);
     return handler(options);
   });
-  vi.stubGlobal('fetch',fetcher);
+  stubFetch(fetcher);
   return fetcher;
 }
 const listed=()=>Response.json({items:[workspace],next_cursor:null});

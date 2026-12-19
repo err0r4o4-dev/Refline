@@ -79,9 +79,9 @@ Mutating browser endpoints require CSRF tokens and authenticated sessions. Exter
 
 ## Authentication and invitations
 
-GitHub OAuth authenticates the person. GitHub App installation scopes repository availability. Workspace membership grants application roles independently from GitHub repository access. The server must establish both where required.
+GitHub App web authorization authenticates the person and yields their user access token. App installation scopes repository availability. Workspace membership grants application roles independently from GitHub repository access. The server checks the current user, workspace membership and App installation before protected repository operations. The server encrypts access and refresh tokens at rest and serializes refresh-token rotation in PostgreSQL.
 
-The invitation targets a GitHub identity and selected workspace repositories, each with an independent requested pull or push permission. Record the invitation with a seven-day expiry before attempting external repository access changes, track results individually and make retries safe. Accept only as the matching verified GitHub account, with sufficient effective access for the requested permissions confirmed. Reject unsupported permission changes without granting broader permissions. Organization-specific and personal-repository invitation behavior remains a compatibility check during implementation.
+The invitation targets a GitHub identity and selected workspace repositories, each with an independent requested pull or push permission. Record the invitation with a seven-day expiry before attempting external repository access changes, track results individually and make retries safe. Authorize each provider attempt in a workspace transaction that checks the inviter's current role, invitation status and connected repository state. The committed reservation starts an in-flight operation. A subsequent role change blocks new reservations and acceptance; a pending GitHub invitation can be withdrawn through invitation revocation. Accept only as the matching verified GitHub account, with sufficient effective access for the requested permissions confirmed and repository availability checked again under transaction locks. Reject unsupported permission changes without granting broader permissions. Organization-specific and personal-repository invitation behavior remains a compatibility check during implementation.
 
 Sessions use a fixed seven-day absolute lifetime and a 24-hour idle timeout, with server-side activity tracking and revocation.
 
@@ -113,11 +113,11 @@ Planned environment variable names (values supplied through local environment or
 | --- | --- |
 | Frontend server | API_INTERNAL_URL, APP_ORIGIN |
 | Go | PORT, APP_ORIGIN, API_PUBLIC_URL, DATABASE_URL, SESSION_SECRET |
-| GitHub OAuth | GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_CALLBACK_URL |
-| GitHub App | GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_WEBHOOK_SECRET |
+| GitHub App web authorization | GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_CALLBACK_URL |
+| GitHub App integration | GITHUB_APP_SLUG, GITHUB_WEBHOOK_SECRET, TOKEN_ENCRYPTION_KEY |
 | 9Router | AI_BASE_URL, AI_API_KEY, AI_MODEL, AI_TIMEOUT, AI_DAILY_LIMIT |
 
-Variable names are the design contract. The user selected `LLM-Model` as the 9Router model identifier for `AI_MODEL`. Configure it through the environment and verify the user's instance compatibility before live use. Resolve exact mandatory values and compatible service endpoints during configuration implementation. Validate settings on startup and report missing variable names safely. Production secrets must remain server-side.
+Phase 04 uses the GitHub App client ID and secret to obtain and refresh user access tokens for all provider operations. The user selected `LLM-Model` as the 9Router model identifier for `AI_MODEL`. Configure it through the environment and verify the user's instance compatibility before live use. Validate settings on startup and report missing variable names safely. Production secrets must remain server-side.
 
 ## Reliability and observations
 

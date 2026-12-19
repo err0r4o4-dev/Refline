@@ -39,3 +39,35 @@ RETURNING return_path;
 
 -- name: DeleteStaleSessions :exec
 DELETE FROM sessions WHERE expires_at <= statement_timestamp() - INTERVAL '30 days';
+
+-- name: LockSessionUser :one
+SELECT users.id FROM users JOIN sessions ON sessions.user_id = users.id
+WHERE sessions.token_hash = $1 FOR UPDATE OF users;
+
+-- name: UpsertGitHubToken :exec
+INSERT INTO github_user_tokens (user_id, access_token, access_expires_at, refresh_token, refresh_expires_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (user_id) DO UPDATE SET access_token = EXCLUDED.access_token, access_expires_at = EXCLUDED.access_expires_at,
+    refresh_token = EXCLUDED.refresh_token, refresh_expires_at = EXCLUDED.refresh_expires_at, updated_at = now();
+
+-- name: GetGitHubToken :one
+SELECT * FROM github_user_tokens WHERE user_id = $1;
+
+-- name: LockGitHubToken :one
+SELECT * FROM github_user_tokens WHERE user_id = $1 FOR UPDATE;
+
+-- name: DeleteGitHubToken :exec
+DELETE FROM github_user_tokens WHERE user_id = $1;
+
+-- name: DeleteGitHubTokenByGitHubID :exec
+DELETE FROM github_user_tokens USING users WHERE users.id = github_user_tokens.user_id AND users.github_id = $1;
+
+-- name: DeleteUnusedGitHubToken :exec
+DELETE FROM github_user_tokens t WHERE t.user_id = $1 AND NOT EXISTS (
+    SELECT 1 FROM sessions s WHERE s.user_id = t.user_id AND s.revoked_at IS NULL
+      AND s.expires_at > statement_timestamp() AND s.last_seen_at > statement_timestamp() - INTERVAL '24 hours');
+
+-- name: DeleteUnusedGitHubTokens :exec
+DELETE FROM github_user_tokens t WHERE t.updated_at < statement_timestamp() - INTERVAL '5 minutes' AND NOT EXISTS (
+    SELECT 1 FROM sessions s WHERE s.user_id = t.user_id AND s.revoked_at IS NULL
+      AND s.expires_at > statement_timestamp() AND s.last_seen_at > statement_timestamp() - INTERVAL '24 hours');

@@ -32,11 +32,14 @@ type Identity struct {
 	GitHubID  int64
 	Username  string
 	AvatarURL string
+	Token     Token
 }
 
 type OAuthProvider interface {
 	AuthorizeURL(state, verifier string) string
 	Exchange(context.Context, string, string) (Identity, error)
+	// Refresh returns ErrGitHubAuthorization when GitHub no longer accepts the refresh token.
+	Refresh(context.Context, string) (Token, error)
 }
 
 type User struct {
@@ -58,10 +61,11 @@ type Service struct {
 	provider OAuthProvider
 	secret   []byte
 	origin   string
+	cipher   *TokenCipher
 }
 
-func NewService(pool *pgxpool.Pool, provider OAuthProvider, secret []byte, origin string) *Service {
-	return &Service{pool: pool, queries: sqlc.New(pool), provider: provider, secret: secret, origin: origin}
+func NewService(pool *pgxpool.Pool, provider OAuthProvider, secret []byte, origin string, cipher *TokenCipher) *Service {
+	return &Service{pool: pool, queries: sqlc.New(pool), provider: provider, secret: secret, origin: origin, cipher: cipher}
 }
 
 func (s *Service) Begin(ctx context.Context, destination string) (location, browserToken string, err error) {
@@ -74,6 +78,9 @@ func (s *Service) Begin(ctx context.Context, destination string) (location, brow
 		return "", "", err
 	}
 	if err := s.queries.DeleteStaleSessions(ctx); err != nil {
+		return "", "", err
+	}
+	if err := s.queries.DeleteUnusedGitHubTokens(ctx); err != nil {
 		return "", "", err
 	}
 	err = s.queries.InsertOAuthState(ctx, sqlc.InsertOAuthStateParams{
@@ -105,6 +112,9 @@ func (s *Service) Complete(ctx context.Context, state, browserToken, code, previ
 	if identity.GitHubID <= 0 || identity.Username == "" || !utf8.ValidString(identity.Username) || utf8.RuneCountInString(identity.Username) > 100 {
 		return "", "", &ProviderError{Stage: "invalid_identity"}
 	}
+	if identity.Token.Access == "" {
+		return "", "", &ProviderError{Stage: "invalid_token"}
+	}
 	userID, err := uuid.NewV7()
 	if err != nil {
 		return "", "", err
@@ -122,6 +132,9 @@ func (s *Service) Complete(ctx context.Context, state, browserToken, code, previ
 	q := s.queries.WithTx(tx)
 	user, err := q.UpsertUser(ctx, sqlc.UpsertUserParams{ID: userID, GithubID: identity.GitHubID, Username: identity.Username, AvatarUrl: safeAvatar(identity.AvatarURL)})
 	if err != nil {
+		return "", "", err
+	}
+	if err := s.saveToken(ctx, q, user.ID, identity.Token); err != nil {
 		return "", "", err
 	}
 	if validToken(previousSession) {
@@ -165,7 +178,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Profile, erro
 	if !sessionValid(time.Now().UTC(), row.ExpiresAt, row.LastSeenAt, false) {
 		return Profile{}, ErrUnauthenticated
 	}
-	return Profile{User: profileUser(row.ID, row.GithubID, row.Username, row.AvatarUrl), CSRFToken: csrfToken(s.secret, token), Theme: row.Theme}, nil
+	return Profile{User: NewUser(row.ID, row.GithubID, row.Username, row.AvatarUrl), CSRFToken: csrfToken(s.secret, token), Theme: row.Theme}, nil
 }
 
 func (s *Service) CheckCSRF(token, csrf, origin string) bool {
@@ -173,7 +186,27 @@ func (s *Service) CheckCSRF(token, csrf, origin string) bool {
 }
 
 func (s *Service) Logout(ctx context.Context, token string) error {
-	return s.queries.RevokeSession(ctx, tokenHash(token))
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	q := s.queries.WithTx(tx)
+	// A sign-in also locks the user row, so its new token cannot be deleted by a concurrent sign-out.
+	user, err := q.LockSessionUser(ctx, tokenHash(token))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := q.RevokeSession(ctx, tokenHash(token)); err != nil {
+		return err
+	}
+	if err := q.DeleteUnusedGitHubToken(ctx, user); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Service) UpdateTheme(ctx context.Context, profile Profile, theme string) (Profile, error) {
@@ -184,12 +217,13 @@ func (s *Service) UpdateTheme(ctx context.Context, profile Profile, theme string
 	if err != nil {
 		return Profile{}, err
 	}
-	profile.User = profileUser(row.ID, row.GithubID, row.Username, row.AvatarUrl)
+	profile.User = NewUser(row.ID, row.GithubID, row.Username, row.AvatarUrl)
 	profile.Theme = row.Theme
 	return profile, nil
 }
 
-func profileUser(id uuid.UUID, githubID int64, username string, avatar pgtype.Text) User {
+// NewUser maps a stored user to its contract representation.
+func NewUser(id uuid.UUID, githubID int64, username string, avatar pgtype.Text) User {
 	var avatarURL *string
 	if avatar.Valid {
 		avatarURL = &avatar.String

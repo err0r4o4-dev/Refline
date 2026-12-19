@@ -26,7 +26,7 @@ func TestLoginFailureLocation(t *testing.T) {
 }
 
 func TestCallbackFailuresRedirectToLogin(t *testing.T) {
-	handler := NewHandler(NewService(nil, nil, make([]byte, 32), "http://localhost:3100"), false, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := NewHandler(NewService(nil, nil, make([]byte, 32), "http://localhost:3100", nil), false, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	call := func(query string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		handler.callback(w, httptest.NewRequest("GET", "/api/v1/auth/github/callback"+query, nil))
@@ -77,7 +77,7 @@ func TestSecureCookies(t *testing.T) {
 }
 
 func TestLoginStartFailuresRedirectToLogin(t *testing.T) {
-	handler := NewHandler(NewService(nil, nil, make([]byte, 32), "http://localhost:3100"), false, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := NewHandler(NewService(nil, nil, make([]byte, 32), "http://localhost:3100", nil), false, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	check := func(query, want string) {
 		t.Helper()
 		w := httptest.NewRecorder()
