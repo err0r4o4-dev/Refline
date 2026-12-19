@@ -47,4 +47,3 @@ The future browser API base is same-origin `/api/v1`, forwarded to Go. See the [
 ## Project scope
 
 The MVP includes GitHub authentication, workspaces, repository access, invitations, task management, branch naming through 9Router, branch creation, activity history and accessible light/dark interfaces. See the PRD for exclusions and acceptance criteria.
-
