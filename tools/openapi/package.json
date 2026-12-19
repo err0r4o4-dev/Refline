@@ -1,0 +1,11 @@
+{
+  "name": "refline-openapi-tools",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "validate": "redocly lint --extends=spec ../../docs/openapi.yaml"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.97.0"
+  }
+}
