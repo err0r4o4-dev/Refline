@@ -1,0 +1,111 @@
+# Refline Database Design
+
+Status — logical schema for PostgreSQL. SQL migrations, indexes and integration tests will be created in the foundation and domain phases.
+
+## Conventions
+
+Use PostgreSQL `uuid` for internal entity identifiers. Generate UUID v7 in Go through an approved UUID library. External GitHub numeric identifiers remain numeric (encode identifiers as strings if exposed in JSON to avoid JavaScript precision loss). Join tables use composite primary keys. Use `timestamptz` for timestamps and UTC at API boundaries. Use `date` for due dates.
+
+## Entity relationships
+
+```mermaid
+erDiagram
+    users ||--o{ sessions : has
+    users ||--o{ workspace_members : joins
+    workspaces ||--o{ workspace_members : contains
+    workspaces ||--o{ github_installations : configures
+    github_installations ||--o{ repositories : makes_available
+    workspaces ||--o{ invitations : issues
+    invitations ||--o{ invitation_repositories : requests
+    repositories ||--o{ invitation_repositories : targets
+    repositories ||--o{ tasks : owns
+    tasks ||--o{ task_assignees : assigns
+    workspace_members ||--o{ task_assignees : receives
+    workspaces ||--o{ labels : defines
+    tasks ||--o{ task_labels : tags
+    labels ||--o{ task_labels : applies
+    tasks ||--o{ branch_suggestions : generates
+    tasks ||--o{ branches : links
+    repositories ||--o{ branches : contains
+    workspaces ||--o{ activity_logs : records
+```
+
+## Tables
+
+All entity `id` fields below are UUID v7 primary keys unless noted. Tenant tables include `workspace_id` where necessary for scoped queries and composite foreign keys.
+
+| Table | Key fields | Constraints and lifecycle |
+| --- | --- | --- |
+| users | id, github_id bigint, username, avatar_url, theme, created_at, updated_at | Unique github_id; username can change; theme is light, dark or system. |
+| sessions | id, user_id, token_hash, expires_at, revoked_at, created_at | Unique token hash; store hash of opaque token; expiry/revocation checked on every request. |
+| workspaces | id, name, slug, task_prefix, next_task_number, branch_template, created_at, updated_at, archived_at | Unique slug; next task number positive; use an owner membership as the authoritative owner role. |
+| workspace_members | workspace_id, user_id, role, joined_at, removed_at | PK (workspace_id, user_id); exactly one active owner per workspace in MVP; keep removed membership for historical references. |
+| github_installations | id, workspace_id, github_installation_id bigint, state, created_at, updated_at | Unique (workspace_id, github_installation_id); sharing an installation never grants cross-workspace authorization. |
+| repositories | id, workspace_id, installation_id, github_repo_id bigint, owner_name, repo_name, default_branch, state, created_at, updated_at | Unique (workspace_id, github_repo_id); installation must belong to the same workspace. |
+| invitations | id, workspace_id, github_user_id bigint, github_username, role, invited_by, status, idempotency_key, request_fingerprint, expires_at, created_at, updated_at | Target stable verified identity; one active pending invite per workspace and GitHub user; unique (workspace_id, idempotency_key). Role cannot be owner. |
+| invitation_repositories | workspace_id, invitation_id, repository_id, provider_invitation_id bigint nullable, state, updated_at | Composite PK (invitation_id, repository_id); both resources belong to workspace. States pending, granted, failed, unknown, revoked. |
+| tasks | id, workspace_id, repository_id, task_number bigint, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at | Unique (workspace_id, task_number); primary repo in workspace; version optimistic concurrency. Position is a bigint sort key scoped to board/status. |
+| task_assignees | workspace_id, task_id, user_id, assigned_at | Composite PK (task_id, user_id); same-workspace active membership required when assigning. |
+| labels | id, workspace_id, name, color, created_at | Unique (workspace_id, normalized name); color validated against allowed token/palette. |
+| task_labels | workspace_id, task_id, label_id | Composite PK (task_id, label_id); same-workspace task and label. |
+| branch_suggestions | id, workspace_id, task_id, repository_id, base_branch, branch_name, model, created_by, created_at | Validated suggested name; no raw AI response or credentials. Repository is in task workspace. |
+| branches | id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, remote_sha, error_code, created_at, updated_at | Unique (repository_id, branch_name); unique (workspace_id, idempotency_key); evidence of remote result and safe error code. |
+| activity_logs | id, workspace_id, actor_id nullable, action, resource_type, resource_id, outcome, metadata jsonb, created_at | Append-only application records; actor may be null for verified system events; redacted allowlisted metadata. |
+| ai_requests | id, workspace_id, task_id, actor_id, model, quota_date, status, started_at, completed_at | Durable quota reservation and safe outcome (reserved, success, failed, unknown). Enforce workspace/day limits with a transaction-locked counter or equivalent atomic reservation. No prompt/credential storage. |
+| github_webhook_deliveries | id, delivery_id, event_type, status, received_at, processed_at | Unique delivery_id; persist verified event processing state to support replay protection. Provider delivery IDs are external strings. |
+
+## Enum values
+
+| Domain | Values |
+| --- | --- |
+| role | owner, admin, member, viewer |
+| status (task) | todo, in_progress, done |
+| priority | urgent, high, medium, low |
+| invitation.status | pending, accepted, expired, revoked |
+| repository.state / installation.state | active, unavailable, disconnected |
+| branch.status | pending, created, failed, conflict, unknown |
+| activity.outcome | success, failure, pending |
+
+Use explicit check constraints or PostgreSQL enum types consistently. Invalid values must fail database writes.
+
+## Database invariants
+
+- Every tenant-owned entity references its workspace. Add unique (workspace_id, id) on entities referenced by composite foreign keys.
+- Enforce matching workspace IDs through composite foreign keys for task/repository, branch/task/repository, suggestion/task/repository, member/assignee, invitation/repository and task/label relationships.
+- Validate active membership, active repository and permission at service boundaries before writes. Preserve historical rows when membership or repository access is revoked.
+- Allocate task_number atomically from the workspace counter within the creation transaction. Prefix stays stable after tasks exist unless a separately approved migration changes this policy.
+- One task can link to multiple branches in a workspace, including repositories other than its primary repository.
+- Use a unique branch reservation to serialize competing create requests. Reuse an idempotency key for the same payload and reject mismatched payloads with that key. Safe retries of a failed reservation require proof that no remote branch was created; unknown states reconcile first.
+- GitHub is authoritative for remote ref uniqueness, including a GitHub repository connected independently in several workspaces. Handle provider conflicts without inferring operation ownership from a matching name.
+- Use a transaction for local related writes such as task plus labels/assignees, membership acceptance and local activity updates. External GitHub operations cannot be atomic with PostgreSQL; persist operation state and reconcile.
+- Enforce the last-owner rule transactionally. Use a partial unique index for at most one active owner. A transfer mechanism, if added later, must maintain exactly one owner with a locked workspace transaction.
+- Archive tasks and disconnect repositories rather than dropping referenced history. No workspace hard-delete operation in the MVP.
+
+## Initial indexes
+
+| Table | Index keys |
+| --- | --- |
+| sessions | token_hash unique; expires_at |
+| workspace_members | user_id, removed_at; workspace_id, role, removed_at |
+| repositories | workspace_id, state; github_repo_id |
+| invitations | workspace_id, status, expires_at; github_user_id, status |
+| tasks | workspace_id, repository_id, status, position; workspace_id, updated_at; workspace_id, due_date |
+| task_assignees | user_id, workspace_id |
+| task_labels | label_id, workspace_id |
+| branches | repository_id, branch_name unique; task_id, created_at; workspace_id, status, updated_at |
+| activity_logs | workspace_id, created_at DESC, id DESC |
+
+Measure search before adding text search indexes. Start with bounded, parameterized title search appropriate to the MVP. Cursors must be deterministic and scoped to filters.
+
+## Migration plan
+
+1. Foundation — users, sessions, workspaces and memberships.
+2. GitHub — installations, repositories, invitations, invitation repositories, activity records and webhook delivery deduplication.
+3. Tasks — tasks, labels and join tables, counters and indexes.
+4. AI and branches — suggestions, AI quota reservations and branch reservations.
+
+Use Goose up/down migrations and sqlc queries with pgx. Verify migration application, rollback and reapplication on a disposable PostgreSQL instance. No destructive changes against persistent data without authorization. Test UUID round trips, uniqueness, concurrent task numbers, tenant-inconsistent foreign keys, rollback of a multi-row operation and concurrent branch reservation.
+
+## Open decisions
+
+Choose PostgreSQL/runtime versions, UUID library, session retention, invite expiry and any organization-specific provider metadata in the foundation phase. The proposed API uses a 7-day invitation expiry and a 7-day session absolute lifetime, subject to review before implementation.

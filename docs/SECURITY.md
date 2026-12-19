@@ -1,0 +1,88 @@
+# Refline Security Design
+
+Status — planned security requirements. Provider permissions and deployment configuration require implementation-time verification and independent authorized review before release.
+
+## Trust boundaries
+
+The browser is untrusted. Next.js forwards requests to Go; Go authenticates, validates and authorizes every protected operation. PostgreSQL and credentials remain private. GitHub and 9Router are external integrations with constrained, validated inputs and timeouts.
+
+## Role matrix
+
+All repository-scoped operations also require the necessary GitHub access.
+
+| Action | Owner | Admin | Member | Viewer |
+| --- | --- | --- | --- | --- |
+| View authorized tasks and branches | Yes | Yes | Yes | Yes |
+| Create/edit/archive tasks and labels | Yes | Yes | Yes | No |
+| Generate/manual-edit branch names | Yes | Yes | Yes | No |
+| Create branch | Yes | Yes | Yes | No |
+| Invite/revoke pending invitations | Yes | Yes | No | No |
+| Manage members | Yes | Yes* | No | No |
+| Connect/disconnect repositories | Yes | Yes | No | No |
+| Update workspace settings | Yes | Yes | No | No |
+
+*Admins manage Member and Viewer roles only. Owners manage Admin, Member and Viewer roles. No endpoint can remove or promote an owner by ordinary role editing. Workspace hard deletion and owner transfer are deferred pending separate designs.
+
+## Authentication
+
+- Validate OAuth state, exact registered callback and the verified GitHub identity. Use PKCE when supported by the selected flow. Restrict post-login redirect destinations.
+- Generate cryptographically random opaque session tokens, persist only token hashes and rotate the session on login. Use Secure, HttpOnly cookies in HTTPS environments and appropriate SameSite settings.
+- Validate idle/absolute session behavior and revocation. The draft absolute lifetime is seven days; finalize duration before coding.
+- Return a fresh CSRF token through the authenticated session API, validate it on browser mutations, and check allowed Origin for unsafe requests.
+- Logout revokes the server session and expires the browser cookie.
+
+## Authorization and tenant isolation
+
+- Resolve the authenticated user from the session and verify membership per request.
+- Use resource-specific queries scoped to workspace ID. Validate related task, repository, assignee, invitation and label UUIDs against the same workspace.
+- Treat a connected GitHub App installation as a workspace capability that still requires user-level authorization. Do not let installation tokens bypass a member's necessary repository rights.
+- Validate effective GitHub access when reading private repository-scoped information and immediately before remote mutations. Select the least-privileged provider credential compatible with the operation.
+- Return an authorization-safe error for cross-tenant lookups, without leaking resource existence.
+- Recheck membership and relevant permissions after external waits where local state may have changed.
+- Redact repository/task metadata from activity or workspace lists for actors without access to the related repository.
+
+## GitHub
+
+Validate app installation identity and repository identity with GitHub, bind each connected repository to its authorized workspace, and use the API permissions necessary for selected operations. Recheck permissions when connecting, inviting or creating a branch. Document the exact token type, permissions and provider behavior during integration against official documentation. Organizations may require additional policy or administrator approval.
+
+Verify webhook signatures over the raw body, enforce size limits, deduplicate delivery IDs in durable storage and process only supported event types. Invalid signatures or unsupported payloads must not modify data.
+
+## 9Router
+
+The user's own 9Router is the AI gateway. Verify the configured endpoint, authentication scheme, API compatibility and selected model before live calls. Only the server reads AI configuration. Requests include bounded task title, description where needed, task number, task type and allowed template. Do not send repository contents, credentials, session information or other users' private data.
+
+Treat output as untrusted data. Parse the expected structured response and validate the branch name against the same server rules used by manual input. Never execute model output. Reserve quota atomically to bound concurrent AI use. Provide manual input when the provider is unavailable. Unknown call outcomes retain usage evidence.
+
+## Secure request and branch handling
+
+Use bounded JSON bodies, strict UUID/enum validation, standardized errors and per-user/workspace throttling for sensitive operations. Use parameterized SQL. Render user input as text; sanitize any future rich text. Do not interpolate unchecked user text into shell commands. The copyable branch-switch command uses only a validated safe branch name. Native Git operations, repositories and credentials are never exposed by executing commands on the server.
+
+Require reviewed input and explicit confirmation before remote branch creation. Persist an idempotent reservation and reconcile unknown outcomes. Avoid blindly retrying invitations or branch creates after an ambiguous timeout.
+
+## Secrets and logs
+
+- Keep OAuth secrets, GitHub App private keys, webhook secrets, session secrets, database URLs and 9Router credentials server-side.
+- Store local secrets in ignored files or credential stores. Only variable names and empty examples belong in tracked examples.
+- Reject missing required configuration with safe variable-name errors.
+- Do not log tokens, session cookies, invite secrets, raw provider output or sensitive task descriptions.
+- Audit membership, permission-sensitive actions, repository connection, task mutation and branch attempts with safe identifiers, outcome and timestamps.
+
+## Operational protection
+
+Use TLS and suitable cookie configuration. Configure Cloudflare DNS initially and verify proxy behavior, cache rules and security features before enabling them. Mark authenticated API responses private/no-store and prevent shared CDN caching of user or workspace data. Limit production database ingress to authorized services. Test backup restoration and configure application health checks. Separate local, test and production environments.
+
+## Required security verification
+
+| Test area | Cases |
+| --- | --- |
+| Login/session | Invalid OAuth state, unauthenticated requests, expired/revoked session, login rotation |
+| CSRF/CORS | Missing or incorrect token, disallowed origin, legitimate same-origin mutation |
+| RBAC | Owner/Admin/Member/Viewer positive and negative cases, role escalation and last owner |
+| Tenant isolation | Cross-tenant task, branch, member, repo, label and activity ID attempts |
+| GitHub | Revoked access, invalid webhook signature, repeated delivery, invitation partial success |
+| Branches | Duplicate, simultaneous request, idempotency payload mismatch, timeout reconciliation |
+| AI | Malformed output, invalid branch name, timeout, quota enforcement and manual fallback |
+| Logs | No credential/session/token exposure, safe error envelopes |
+| Database | Transaction rollback, composite FK isolation, migration rollback and restore test |
+
+Use fake providers in routine tests. Real external integration checks need user approval, configured test repository and bounded cost. Production readiness requires an independent review with explicit authorization.

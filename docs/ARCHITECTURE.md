@@ -1,0 +1,126 @@
+# Refline Architecture
+
+Status — proposed implementation architecture based on the approved Next.js + Go + PostgreSQL stack.
+
+## System
+
+```mermaid
+flowchart TD
+    Browser["Browser"] --> UI["Next.js frontend :3100"]
+    UI --> API["Go REST API :8100"]
+    API --> DB["PostgreSQL :5433 host"]
+    API --> GH["GitHub OAuth / GitHub App"]
+    API --> Router["User-owned 9Router"]
+    GH -->|Signed webhooks| API
+```
+
+Go is the sole authority for business rules, sessions, authorization, database operations and external integration. Next.js renders the app and provides a same-origin API forwarding boundary. Use a modular monolith, a single PostgreSQL database and domain packages.
+
+## Layout
+
+```text
+frontend/
+  src/app/                     pages and route layouts
+  src/components/ui/           shared shadcn/ui primitives
+  src/components/layout/       app shell, navigation, detail surfaces
+  src/features/                auth, workspaces, tasks, branches, members
+  src/lib/                     API client, theme and shared utilities
+backend/
+  cmd/api/                     startup, dependency wiring
+  internal/config/             typed server configuration
+  internal/auth/               GitHub login and session lifecycle
+  internal/workspace/          workspace, settings and policies
+  internal/member/             member and invitation workflows
+  internal/repository/         repository access and installation mapping
+  internal/task/               task and label operations
+  internal/branch/             suggestions, create and reconciliation
+  internal/activity/           activity queries and recording
+  internal/github/             GitHub adapter
+  internal/ai/                 9Router adapter
+  internal/middleware/         HTTP errors, identity, CSRF, logging
+  internal/database/           pool, transactions, generated sqlc
+  migrations/                  Goose schema changes
+  queries/                     sqlc SQL sources
+docs/                          planning contract and architecture records
+compose.yaml                   local services
+.github/workflows/             CI
+```
+
+The layout is planned. Version-specific tool configuration will be added during foundation work.
+
+## Boundaries
+
+| Component | Responsibility |
+| --- | --- |
+| Next.js | Page composition, accessible input, query cache, theme, API calls |
+| Go HTTP handlers | Parse and validate requests, map errors, return contract responses |
+| Domain services | Authorize operations, enforce invariants, coordinate dependencies |
+| Database | Constrain tenant relationships, record durable state, provide transactions |
+| GitHub adapter | OAuth, installation access, repository/branch operations and invitations |
+| AI adapter | Bounded naming request, parse and validate provider response |
+| Activity | Actor, action, resource and safe outcome metadata |
+
+Domain packages depend on interfaces for external integrations. Adapters handle provider-specific protocol details. Generated SQL belongs in the database package and is regenerated from migrations/queries.
+
+## Local networking and deployment
+
+- Host ports are 3100 for Next.js, 8100 for Go and 5433 for PostgreSQL. Service-to-service connections use Compose service names and internal ports 3000, 8080 and 5432.
+- The browser accesses `/api/v1` on the Next.js origin. Next.js forwards requests to the configured private Go origin, preserving approved cookies, methods and origin context. Use an explicit allowlist of forwarded headers and paths.
+- OAuth redirects and session cookies must target the canonical browser origin. Validate callback, cookie and CSRF behavior end-to-end.
+- GitHub webhooks may target a dedicated Go HTTPS ingress with signed requests.
+- Production proposal uses Vercel for Next.js, Railway for Go and PostgreSQL, Cloudflare for DNS. Configure DNS/proxy choices according to verified provider compatibility. Keep PostgreSQL private.
+- Use GitHub Actions for local-style checks in CI. Actual deployment requires a separately approved target and rollback plan.
+
+## HTTP contract
+
+See [OpenAPI](openapi.yaml). JSON fields use snake_case; resource IDs are UUID strings. Date-time values use ISO 8601 UTC and due dates use calendar dates. Response collections use `items` and `next_cursor` with bounded pagination limits. Errors use a stable code, message and request_id. Use HTTP status codes for malformed inputs, login, authorization, conflict, rate limiting and dependency failures.
+
+Mutating browser endpoints require CSRF tokens and authenticated sessions. External webhook endpoints use their provider signatures.
+
+## Authentication and invitations
+
+GitHub OAuth authenticates the person. GitHub App installation scopes repository availability. Workspace membership grants application roles independently from GitHub repository access. The server must establish both where required.
+
+The invitation targets a GitHub identity and selected workspace repositories. Record the invitation before attempting external repository access changes, track results individually and make retries safe. Accept only as the matching verified GitHub account, with required repository access confirmed. Organization-specific invitation permissions and APIs are a compatibility check during implementation.
+
+## Branch creation and consistency
+
+1. Validate session, workspace role, repository access and task/repository relationship.
+2. Validate base ref and target name and check naming policy.
+3. Create or reuse a durable operation reservation under a unique repository/name key and idempotency key.
+4. Resolve the base branch to a commit SHA and record it before the external create attempt.
+5. Attempt the remote ref creation through an authorized GitHub adapter.
+6. Record the confirmed outcome and activity in a database transaction.
+7. For timeout or ambiguous responses, keep the operation pending reconciliation. An existing ref does not by itself prove that this operation created it. Verify evidence and surface conflict or unresolved status rather than inventing success.
+
+Use bounded provider requests. Persist operation state across restart. Retry only when safe and reconcile unknown outcomes before replay. A durable worker is a future implementation choice within Go if needed. The MVP does not require Redis, microservices or a code-execution sandbox.
+
+## Naming policy
+
+Default template `{type}/{task_number}-{slug}`. A workspace may configure a template using only these placeholders, each at most once, separated by permitted literal characters. Require `{task_number}` and `{slug}`, and preserve a predictable machine-safe output. Default display padding is three digits minimum. Type values are feature, fix, hotfix, refactor, docs, test and chore.
+
+Proposed MVP validation supports lowercase ASCII target branch names built from alphanumeric segments, hyphens, underscores and slash separators. Require a leading alphanumeric character, prevent empty segments, leading/trailing separators, reserved refs, and provider-invalid names. Apply the Git ref validation and repository policy in addition to this conservative grammar. Limit to 128 characters. Existing base branch names are selected from the authorized repository and are validated separately as Git refs.
+
+Treat AI output as a proposal. Parse a bounded response with one branch_name field and revalidate it. Display validation errors and a manual input path. Do not send repository contents or secrets.
+
+## Configuration
+
+Planned environment variable names (values supplied through local environment or provider secret stores):
+
+| Service | Variable names |
+| --- | --- |
+| Frontend server | API_INTERNAL_URL, APP_ORIGIN |
+| Go | PORT, APP_ORIGIN, API_PUBLIC_URL, DATABASE_URL, SESSION_SECRET |
+| GitHub OAuth | GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_CALLBACK_URL |
+| GitHub App | GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_WEBHOOK_SECRET |
+| 9Router | AI_BASE_URL, AI_API_KEY, AI_MODEL, AI_TIMEOUT, AI_DAILY_LIMIT |
+
+Variable names are the design contract. Resolve exact mandatory values and compatible service endpoints during configuration implementation. Validate settings on startup and report missing variable names safely. Production secrets must remain server-side.
+
+## Reliability and observations
+
+Use structured `slog` logs with request IDs and safe identifiers. Provide liveness and readiness checks. Track integration failure and latency without leaking provider responses. Store activity events with tenant context. Use timeouts, bounded request bodies, graceful shutdown, database pool limits and backup/restore validation before deployment.
+
+## Architecture decisions
+
+See [ADR 0001](adr/0001-record-architecture-decisions.md). The initial service decomposition, managed hosting options and integration endpoints need validation as the foundation and provider modules are implemented.

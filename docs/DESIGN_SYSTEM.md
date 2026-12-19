@@ -1,0 +1,111 @@
+# Refline Design System
+
+Status — visual and interaction specification. The user approved the Refline name, orange identity and supplied dark board and logo references in conversation. Exact logo source files and rendered mockups will be created in the UI design phase.
+
+## Direction
+
+Modern Developer + Minimal SaaS. The app should feel clean, premium, compact and practical for daily development. Use the reference layout with a distinct orange branch-shaped logo, neutral backgrounds, restrained borders, readable typography and clear primary actions.
+
+## Brand
+
+- Product name is Refline. Use lowercase `refline` for the wordmark.
+- Logo combines a lowercase r-like stem and two Git branch nodes in orange.
+- Use a light wordmark on dark surfaces and a dark wordmark on light surfaces.
+- Create a standalone branch mark for the favicon and collapsed sidebar.
+- Use the logo concept supplied by the user as the visual source.
+
+## Semantic design tokens
+
+These are proposed production token values based on the agreed palette. Verify contrast on rendered components before release.
+
+| Token | Light | Dark |
+| --- | --- | --- |
+| canvas | #F7F8FA | #121315 |
+| surface | #FFFFFF | #1B1C1E |
+| surface-muted | #F0F2F5 | #25262A |
+| text | #18181B | #FAFAFA |
+| text-muted | #5E6571 | #A1A1AA |
+| border | #E4E4E7 | #303033 |
+| control-border | #8A8D95 | #777A82 |
+| accent | #FF6B35 | #FF783D |
+| accent-foreground | #21140E | #21140E |
+| accent-text | #AC350B | #FF9865 |
+| focus | #2563EB | #93B4FF |
+| todo | #5E6571 | #B2B5BE |
+| in-progress | #1D60BC | #70B9FF |
+| done | #08754B | #62D99C |
+| danger | #B42318 | #FF897E |
+| warning | #8C5100 | #FFC269 |
+
+Use dark foreground on orange primary controls. Use a contrast-safe accent-text tone for inline text. Status indicators combine visible text with icons or shapes. Thin decorative separators can use border tokens; essential control boundaries use control-border or another verified 3:1 treatment.
+
+## Type, spacing and surfaces
+
+| Element | Specification |
+| --- | --- |
+| UI font | Geist Sans with IBM Plex Sans Thai and system fallbacks |
+| Branch and ID font | Geist Mono, system monospace fallback |
+| Page title | 28–32px, medium/semibold |
+| Section title | 16–20px, semibold |
+| Body | 14–16px, comfortable line height |
+| Metadata | 12–14px, readable contrast |
+| Spacing | 4px increments, common values 8/12/16/24/32 |
+| Radius | 8px controls, 10–12px cards and dialogs |
+| Icons | Lucide, consistent 16–20px default |
+| Motion | 150–200ms subtle state and dialog transitions |
+
+Avoid decorative gradients, heavy shadows, excessive badges and redundant text. Use shadows for dialogs or meaningful separation only.
+
+## App shell and board
+
+Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with search and theme switch, a board/list toolbar, three Kanban columns and an optional right detail panel. The sidebar contains Overview, My tasks, Project board, Repositories, Branches, Members, Activity and Settings. Keep the project board the primary work surface.
+
+- Desktop sidebar approximately 232–260px. Detail panel approximately 360–440px where space permits.
+- Keep selected task clearly outlined with the brand accent.
+- Task cards show ID, title, priority, branch state/name when relevant and assignees.
+- Branch suggestions use an explicit pending or suggested label until creation is verified.
+- The Git Branch section presents base selection, proposed name, optional simple branch diagram, regenerate and create actions.
+- Board/List switch, filters and New task remain discoverable.
+- Use a repository selector for project context and preserve relevant filters during modal edits.
+
+## Popup input rules
+
+| Action | Surface |
+| --- | --- |
+| Create/Edit Workspace | Centered dialog |
+| Connect Repository | Searchable dialog |
+| Invite/Edit Member | Dialog |
+| Create/Edit Task | Dialog with labeled inputs |
+| Manage Labels/Settings | Dialog or focused form dialog |
+| Review task | Desktop right detail panel, mobile detail surface |
+| Generate/Edit/Create Branch | Dialog launched from detail surface |
+| Destructive action | Alert dialog |
+| Success/Failure | Toast and persistent inline error where needed |
+
+Dialogs should have titles, focus management, Escape handling, background scroll locking, sensible width, visible labels, keyboard-accessible controls, inline validation and a pending state. Prevent duplicate submits. Closing with unsaved changes requires a friendly confirmation. On mobile, use bottom sheets or full-screen dialogs depending on input length. Avoid nested modal stacks.
+
+Keep the user on the current context after success and update the board via cache invalidation. Offer retry for safe failures. Preserve unsaved inputs on validation and retryable failures.
+
+## Responsive behavior
+
+| Width | Design |
+| --- | --- |
+| 1280px and above | Sidebar + board, optional detail panel based on available width |
+| 768–1279px | Collapsible navigation; detail as overlay when board would become cramped |
+| 360–767px | Mobile navigation; status tabs or list-style board; full-width cards and detail/dialog surface |
+
+On small screens, support 44px touch controls where practical. Keep long branch names wrappable or copyable. Provide ordinary status selection as an alternative to drag/drop. Preserve all actions at 200% text zoom and prevent unintended horizontal overflow.
+
+## States and accessibility
+
+- Theme preference supports Light, Dark and System with no avoidable flash.
+- Keyboard order follows the visual reading order and dialogs restore focus.
+- Use semantic landmarks, labels and accessible names for icon buttons.
+- Meet WCAG AA contrast targets (4.5:1 for normal text, 3:1 for large text and meaningful UI boundaries).
+- Include loading, empty, offline/dependency failure, permissions error, conflict, pending and success states.
+- Respect reduced-motion preferences and announce important async status changes.
+- Test 360, 390 and 1280px with short and long task titles/branch names in both themes; include keyboard, 200% zoom and mobile emulation.
+
+## Mockup deliverables
+
+Create desktop board and task detail in Light and Dark modes, a mobile board/detail view, Create Task, Invite Member and Create Branch dialogs. Use representative sample data and the user-provided Refline logo concept. These are future design deliverables; this document defines their requirements.

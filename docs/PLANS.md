@@ -1,0 +1,170 @@
+# Refline Implementation Plan
+
+**Goal** — Ship an MVP for teams to manage GitHub-connected tasks and create reviewed branches with 9Router naming assistance.
+
+**Architecture** — Next.js communicates with a Go modular monolith using the OpenAPI REST contract. PostgreSQL stores durable data and operation state. GitHub and 9Router are called through scoped, testable adapters.
+
+**Tech stack** — Next.js, TypeScript, Tailwind, shadcn/ui, Go, Chi, pgx, sqlc, Goose, PostgreSQL, Docker Compose, GitHub Actions.
+
+**Specifications** — [PRD](PRD.md), [Architecture](ARCHITECTURE.md), [Database](DATABASE.md), [Design system](DESIGN_SYSTEM.md), [Security](SECURITY.md), [OpenAPI](openapi.yaml). Track progress in [TODO](../TODO.md).
+
+## Global constraints
+
+- Use UUID v7 for internal entity IDs and visible task identifiers such as REF-024.
+- Use host ports 3100, 8100 and 5433.
+- Preserve the Refline brand and Light/Dark/System themes. Use modal forms and responsive task detail.
+- Handle permissions and tenant isolation in the backend.
+- Use 9Router for naming proposals only and allow manual input. Verify provider configuration and model before live integration.
+- Allow multiple branches per task and explicit confirmation before GitHub mutations.
+- Execute tasks in reviewable increments. Follow applicable user authorization for Git operations, deployments, external calls and independent review.
+
+## Phase 01 — Final planning and design
+
+**Outputs** — all planning documents, draft API contract, review decisions and approved visual mockups.
+
+- [ ] Review PRD acceptance criteria, API paths, database invariants and permissions together.
+- [ ] Confirm exact package/runtime versions and integration feasibility from official documentation.
+- [ ] Create board, mobile, branch and modal prototypes in both themes using the supplied Refline reference.
+- [ ] Resolve permission, branch recovery, session lifetime and provider compatibility questions before implementing sensitive flows.
+
+## Phase 02 — Foundation
+
+**Create** `frontend/package.json`, `frontend/src/app/`, `backend/go.mod`, `backend/cmd/api/main.go`, `backend/internal/config/`, `backend/internal/database/`, `compose.yaml`, `.gitignore`, empty environment example files, `backend/sqlc.yaml`, initial workflows and test fixtures.
+
+**Interfaces** — Go serves `GET /api/v1/health/live` and `GET /api/v1/health/ready`. Next.js forwards the API route to Go at the configured internal URL. Database readiness requires a successful bounded database check.
+
+- [ ] Scaffold and pin compatible versions. Create a minimal route and verify host ports.
+- [ ] Write Go configuration and health endpoint tests covering missing configuration, valid config and database unavailable state.
+- [ ] Implement typed configuration, structured errors, health endpoints, pgx connection pool, graceful shutdown and forwarding.
+- [ ] Define frontend lint/typecheck/unit/build scripts, backend build/test commands and a CI workflow running local fake-provider checks.
+- [ ] Test the Compose configuration locally and verify a disposable database migration smoke test.
+
+**Acceptance** — correct service ports; health reports unavailable database accurately; no required secrets in client bundle or tracked files; baseline build and lint pass.
+
+## Phase 03 — Authentication and workspace
+
+**Create** `backend/internal/auth/`, `backend/internal/workspace/`, `backend/internal/middleware/`, `backend/migrations/` and `backend/queries/` for identity, session and membership; `frontend/src/features/auth/`, `frontend/src/features/workspace/` and relevant pages.
+
+**Interfaces** — OAuth begin/callback, session profile/logout, workspace list/create/detail/settings in the contract. Session middleware exposes verified identity. Every workspace service receives actor and workspace UUID.
+
+- [ ] Test invalid OAuth state, expired/revoked token, session rotation and CSRF failure with fake OAuth provider.
+- [ ] Implement session and identity schema using UUID v7, constrained workspace membership, OAuth adapter and cookie handling.
+- [ ] Test workspace creation transaction, role matrix, cross-tenant UUID lookup and last-owner rules.
+- [ ] Implement workspace APIs and login/onboarding modal flows with error recovery.
+- [ ] Verify frontend request handling, protected routes, keyboard operation and theme preference.
+
+**Acceptance** — same-origin session workflow works, unauthorized requests fail, owner membership and workspace creation are atomic.
+
+## Phase 04 — Repository and invitation integration
+
+**Create** `backend/internal/github/`, `backend/internal/repository/`, `backend/internal/member/`, migration/query files, activity schema and `frontend/src/features/repository/`, `frontend/src/features/members/`.
+
+**Interfaces** — repository discovery/connect/disconnect, remote base branch listing, member role changes, invitations and signed webhooks per OpenAPI. GitHub adapter resolves identity/installation/repo, checks effective access and executes minimal authorized operations.
+
+- [ ] Confirm GitHub OAuth/App token sources, installation flow, applicable permissions, invitation API and organization limitations.
+- [ ] Test invalid repo/installation mapping, revoked permissions, cross-workspace access and read-only roles.
+- [ ] Implement scoped repository connection and discovery. Store installation identity and connection state.
+- [ ] Test invitations with matching/mismatched GitHub identities, partial success, expiry and repeated requests. Implement durable per-repository outcomes and membership transitions.
+- [ ] Test webhook signature, raw body size and duplicate delivery. Implement only supported events and durable deduplication.
+- [ ] Build repository and member dialog experiences, pending states and actionable errors.
+- [ ] Verify local mock integration and permission regression coverage. Live GitHub tests require an authorized test repository and explicit approval.
+
+**Acceptance** — invite acceptance cannot grant an unauthorized member access; repo disconnect or revoked provider access blocks future protected operations; audit history remains available to eligible actors.
+
+## Phase 05 — Tasks, board and design system implementation
+
+**Create** `backend/internal/task/`, task/label migration and query files, `frontend/src/components/ui/`, `frontend/src/components/layout/`, `frontend/src/features/tasks/` and board/list pages.
+
+**Interfaces** — task CRUD/archive, labels, status, position and version; list filters and cursor pagination. A task contains display_id and scoped assignee/label UUIDs.
+
+- [ ] Write tests for concurrent task numbers, cross-workspace associations, invalid statuses/fields, stale versions and transaction rollback.
+- [ ] Implement task persistence, workspace counter and validation, then task/label APIs.
+- [ ] Implement semantic design tokens, theme switch, shell, cards, board/list and popup forms.
+- [ ] Implement status updates through drag/drop and accessible status control. Handle stale versions by refreshing and presenting conflict feedback.
+- [ ] Add search, filters, assignee selection, priority, due date, labels and My tasks.
+- [ ] Verify 360/390/1280px, Light/Dark/System, 200% zoom and long content, loading/empty/error and recovery.
+
+**Acceptance** — no task number collision, no cross-tenant assignment, and board/list state matches committed API results.
+
+## Phase 06 — AI branch suggestions
+
+**Create** `backend/internal/ai/`, relevant `backend/internal/branch/` naming service and tests, suggestion migration/query files, `frontend/src/features/branches/`.
+
+**Interfaces** — naming adapter receives bounded task fields, task number, selected type and validated template and returns a candidate string or typed error. POST branch-suggestions returns a validated suggestion resource.
+
+- [ ] Verify 9Router protocol and selected model configuration. Decide whether the planned Go OpenAI-compatible client is appropriate.
+- [ ] Test default/custom naming grammar, invalid template, invalid provider output, quota races, timeout and manual entry.
+- [ ] Implement template validation, bounded request construction, structured response parsing, quota reservations and safe logging.
+- [ ] Implement suggestion endpoint and modal with regenerate, editing and manual input.
+- [ ] Test with fake 9Router responses; live use requires explicit approval and configured usage limits.
+
+**Acceptance** — the API returns only a validated branch proposal, unknown requests preserve usage evidence and manual input remains usable.
+
+## Phase 07 — GitHub branch creation and activity
+
+**Create/extend** `backend/internal/branch/`, `backend/internal/github/`, branch operation migration/query files, `backend/internal/activity/`, `frontend/src/features/branches/` and activity views.
+
+**Interfaces** — POST task branch with Idempotency-Key, selected repo, base branch and target name; returns confirmed resource or pending operation. GET branch detail returns persisted status. Repository remote refs and task-linked branch list are distinct APIs.
+
+- [ ] Write tests for same-name concurrency, idempotency mismatch, permission revocation, invalid base, remote conflict, timeout after remote creation and restart reconciliation.
+- [ ] Implement durable reservations, base SHA capture, bounded remote ref creation and safe outcome reconciliation.
+- [ ] Record activity with confirmed actor/outcome and no secrets. Scope activity visibility to actor permissions and repository access.
+- [ ] Build a confirmation modal with base selection, name and branch preview. Disable duplicate submission and show pending/unknown/conflict status.
+- [ ] Render a validated switch command and GitHub link only for confirmed created branches. Verify multiple branches per task and cross-repo choice within workspace.
+- [ ] Verify all fake-provider tests and reconcile simulated lost response without assuming success.
+
+**Acceptance** — no silent duplicate creation, unresolved operations remain visible, and only confirmed created branches show checkout guidance.
+
+## Phase 08 — System validation
+
+**Create/extend** Vitest and React Testing Library suites, Playwright E2E fixtures, Go integration tests, contract checks and migration validation.
+
+- [ ] Validate the OpenAPI contract with an installed validator and generated client types. Detect request/response drift.
+- [ ] Run Go unit, integration, build and vet checks. Run frontend unit, component, lint, type and build checks.
+- [ ] Test database up/down/up on an isolated instance and rollback after simulated multi-row failure.
+- [ ] Test end-to-end login fixture, invitation fixture, task CRUD, branch suggestion, branch creation, denied role, duplicate click and uncertain provider outcomes.
+- [ ] Verify theme, mobile emulation, keyboard, focus, zoom and accessible status updates.
+- [ ] Obtain authorized independent architecture/security review and address verified findings before release.
+
+**Acceptance** — checks pass with recorded actual output. Document any unavailable required verification as blocked.
+
+## Phase 09 — Deployment readiness and release
+
+**Create/extend** Dockerfiles, provider deployment configurations, health checks, CI and operational instructions only within authorized scope.
+
+- [ ] Confirm Vercel, Railway and Cloudflare configuration, allowed origins, HTTPS, callback URLs, secret stores and private database connectivity.
+- [ ] Verify backups and restore on disposable infrastructure; document rollback and migration sequencing.
+- [ ] Verify authenticated API responses cannot be shared-cached.
+- [ ] Obtain authorization for live provider checks, deployment target, version, impact and rollback.
+- [ ] Run approved smoke checks and document observed results.
+
+**Acceptance** — Refline meets MVP release criteria and has a tested recovery path before public use.
+
+## Review focus
+
+| Risk | Owning phase and test |
+| --- | --- |
+| Stale repository access allows remote mutation | 04/07 permission revocation and effective access checks |
+| Timeout occurs after provider created a branch | 07 unknown outcome and restart reconciliation |
+| Concurrent task/branch creation violates uniqueness | 05/07 task counter and branch reservation races |
+| Cross-tenant UUID in payload bypasses membership | 03–07 positive/negative tenant and related-entity tests |
+| Dialog or long branch name blocks mobile use | 05/07 360px, 390px and 200% zoom interaction coverage |
+
+## Planned quality commands
+
+Confirm the actual scripts when they are implemented. The project has no executable application scripts at the planning stage.
+
+```powershell
+pnpm --dir frontend lint
+pnpm --dir frontend typecheck
+pnpm --dir frontend test
+pnpm --dir frontend build
+Push-Location backend
+go test ./...
+go vet ./...
+go build ./cmd/api
+Pop-Location
+docker compose config --quiet
+```
+
+Add project-defined Playwright, API contract validation and migration checks during their owning phases. Run checks before marking the tracker items complete.

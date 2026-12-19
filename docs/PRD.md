@@ -1,0 +1,108 @@
+# Refline Product Requirements
+
+Status — MVP planning specification. Product choices below reflect the conversations to date. Detailed implementation choices remain subject to compatibility and validation during development.
+
+## Product vision
+
+Refline gives development teams one place to organize work and create consistent Git branches linked to tasks. A member can move from a task description to a reviewed branch name and create that branch without leaving the workspace.
+
+## Users and roles
+
+- **Owner** manages a workspace, membership, settings and repository connections.
+- **Admin** manages the team, invitations and repositories.
+- **Member** creates and updates tasks, generates branch names and creates authorized branches.
+- **Viewer** reads permitted workspace and repository data.
+
+The role matrix and GitHub access requirements are defined in [Security](SECURITY.md).
+
+## Core requirements
+
+| ID | Requirement | Acceptance criteria |
+| --- | --- | --- |
+| R01 | GitHub login | User signs in and lands in their accessible workspaces. Logout invalidates the session. |
+| R02 | Workspace and onboarding | Owner can create a workspace via a modal. A user can participate in multiple workspaces. |
+| R03 | Repository connection | Authorized Owner/Admin can connect available public or private repositories through GitHub App installation. Repository access is validated. |
+| R04 | Invitations and members | Owner/Admin selects GitHub username, desired repository access and workspace role. Refline tracks pending, accepted, expired and revoked invitations. Acceptance verifies the authenticated GitHub identity and necessary access. |
+| R05 | Task CRUD | Authorized members create and edit title, description, status, priority, labels, assignees, due date and repository. Archive is the MVP deletion behavior. |
+| R06 | Task views | Kanban and list display consistent task state. Search, filters, drag/drop and a status control support navigation and updates. |
+| R07 | Branch suggestions | 9Router generates proposed branch names from task details, type and naming convention. User can regenerate or edit a proposal and enter a branch name manually. |
+| R08 | Branch creation | User chooses an authorized repository and base branch, reviews the name and explicitly creates it. Backend handles duplicates, access denied and uncertain outcomes. Multiple branches may link to one task. |
+| R09 | Branch navigation | Branch history and GitHub links display relevant created branches. Created branches offer a copyable switch command for the selected repository. |
+| R10 | Activity | Workspace users see authorized task, membership, repository and branch events. Failed or pending external operations remain identifiable. |
+| R11 | Themes and responsive UX | Light, Dark and System themes apply to all surfaces. Input actions open modals; desktop task details use the reference right panel. |
+| R12 | Settings | Authorized users manage workspace details and allowed naming convention. Personal profile can change theme preference. |
+
+## Tasks
+
+| Field | Definition |
+| --- | --- |
+| id | Internal UUID v7 |
+| display_id | Workspace-visible key, e.g. REF-024 |
+| title | Required, 1–160 characters |
+| description | Optional, maximum 6,000 characters |
+| status | todo, in_progress, done |
+| priority | urgent, high, medium, low |
+| assignee_ids | Zero or more eligible workspace members |
+| label_ids | Zero or more workspace labels |
+| due_date | Optional calendar date |
+| repository_id | Primary repository of the task |
+
+Task numbers are allocated within a workspace and are stable. The default visible workspace prefix is REF; owners can set an alternate prefix when creating the workspace. Archived tasks are hidden from the active board and retain branch and activity history.
+
+## Branch workflow
+
+1. Open the task detail surface.
+2. Select a connected repository in the same workspace and an existing base branch. A task may involve other connected repositories.
+3. Generate a name using 9Router or type one manually.
+4. Review and edit repository, base branch and name.
+5. Select Create branch and confirm the action in the modal.
+6. Show created, pending, conflict or failed status.
+7. On success, offer the command for a newly checked-out remote branch, assuming the correct local repository and remote named origin.
+
+Example for `feature/024-google-login`:
+
+```sh
+git fetch origin
+git switch --track origin/feature/024-google-login
+```
+
+If the local branch already exists, use `git switch feature/024-google-login`. Use the repository context and validated branch name when displaying commands.
+
+Default format is `<type>/<task-number>-<slug>`. Types are feature, fix, hotfix, refactor, docs, test and chore. The visible UI task number can be zero-padded without changing the stored number.
+
+The MVP supports a workspace-level naming template with a validated limited placeholder set. The allowed grammar and replacement rules are specified in [Architecture](ARCHITECTURE.md).
+
+## Key pages
+
+| Surface | Function |
+| --- | --- |
+| Sign in | GitHub sign-in and errors |
+| Onboarding | Create workspace and connect repository |
+| Overview | Task summaries and recent activity |
+| My tasks | Assigned tasks across authorized repositories |
+| Project board | Kanban and list, filter, search, task detail |
+| Repositories | Connection state and availability |
+| Branches | Created and pending branch operations |
+| Members | Membership, invitations, roles |
+| Activity | Workspace activity feed |
+| Settings | Workspace naming settings and profile theme |
+
+## Interaction requirements
+
+Popup forms are the standard for all create/edit actions. Use centered dialogs on desktop and accessible sheets or full-screen dialogs on mobile. Quick read-only task detail can use the right panel. Destructive actions use confirmation dialogs. Show inline errors, pending state, retry when safe and completion feedback.
+
+## Excluded from MVP
+
+AI code generation, commit message generation, automated commit, push commands, automated push, pull request management and AI code review are outside the agreed scope. Realtime collaboration, comments, sprint management, calendar and analytics are future candidates.
+
+## MVP release acceptance
+
+A team can authenticate, connect a repository, invite a colleague, create and assign a task, change its status, generate a valid branch name, create an authorized branch and copy the switch command. A user without the necessary rights cannot alter another workspace or bypass repository access. Both themes and mobile workflows function. Local and integration tests, security review and deployment checks meet the requirements in [Plans](PLANS.md).
+
+## Open implementation decisions
+
+- Confirm exact package and runtime versions.
+- Confirm 9Router endpoint protocol and model identifier without exposing credentials.
+- Verify GitHub App permissions and invitation behavior against repository ownership and organization policy.
+- Finalize hosting plan and budget before production deployment.
+- Confirm final logo asset and typography license/availability. The user supplied the visual reference in conversation.
