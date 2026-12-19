@@ -1,6 +1,6 @@
 # Refline Design System
 
-Status — visual and interaction specification. The user approved the Refline name, orange identity and supplied dark board and logo references in conversation. Exact logo source files and rendered mockups will be created in the UI design phase.
+Status — visual and interaction specification. The user approved the Refline name, orange identity and supplied the preferred dark board and logo reference on December 20, 2026. The [interactive mockup](mockups/index.html) and [branch mark](mockups/refline-mark.svg) implement that direction for review.
 
 ## Direction
 
@@ -45,7 +45,7 @@ Use dark foreground on orange primary controls. Use a contrast-safe accent-text 
 | --- | --- |
 | UI font | Inter for Latin text, IBM Plex Sans Thai for Thai text, with system fallbacks |
 | Branch and ID font | Geist Mono, system monospace fallback |
-| Page title | 28–32px, medium/semibold |
+| Page title | 28–38px depending on viewport, semibold/bold |
 | Section title | 16–20px, semibold |
 | Body | 14–16px, comfortable line height |
 | Metadata | 12–14px, readable contrast |
@@ -61,12 +61,17 @@ Avoid decorative gradients, heavy shadows, excessive badges and redundant text. 
 Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with search and theme switch, a board/list toolbar, three Kanban columns and an optional right detail panel. The sidebar contains Overview, My tasks, Project board, Repositories, Branches, Members, Activity and Settings. Keep the project board the primary work surface.
 
 - Desktop sidebar approximately 232–260px. Detail panel approximately 360–440px where space permits.
+- Group navigation into Workspace (Overview, My tasks, Project board, Activity) and Development (Repositories, Branches, Members). Anchor Settings and the profile at the bottom of the sidebar.
+- Keep the topbar above both the board and the detail panel. Place repository context at the left and global task search and theme controls at the right. Put Board/List, Filter and Sort above the three status columns.
+- Show the selected task and its detail panel alongside the board when viewport width permits. Put task properties first, followed by a dotted branch diagram, base branch and branch-name previews, and the primary branch creation action.
 - Keep selected task clearly outlined with the brand accent.
 - Task cards show ID, title, priority, branch state/name when relevant and assignees.
+- Use compact priority bars, label pills, assignee avatars, status counts and a per-column Add task action. Use the validated default branch naming format and show suggested versus confirmed branch state. Comment counts belong to a future comments feature outside MVP scope.
 - Branch suggestions use an explicit pending or suggested label until creation is verified.
 - The Git Branch section presents base selection, proposed name, optional simple branch diagram, regenerate and create actions.
 - Board/List switch, filters and New task remain discoverable.
 - Use a repository selector for project context and preserve relevant filters during modal edits.
+- Offer a curated label color palette in the UI, accept six-digit hexadecimal colors and calculate a contrast-safe label text color for the selected background.
 
 ## Popup input rules
 
@@ -108,4 +113,4 @@ On small screens, support 44px touch controls where practical. Keep long branch 
 
 ## Mockup deliverables
 
-Create desktop board and task detail in Light and Dark modes, a mobile board/detail view, Create Task, Invite Member and Create Branch dialogs. Use representative sample data and the user-provided Refline logo concept. These are future design deliverables; this document defines their requirements.
+Create desktop board and task detail in Light and Dark modes, a mobile board/detail view, Create Task, Invite Member and Create Branch dialogs. Use representative sample data and the user-provided Refline logo concept. The board prototype uses initials for sample avatars until GitHub user images are available during implementation. Desktop previews use the supplied dark reference by default and also support Light and System.

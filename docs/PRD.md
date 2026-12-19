@@ -22,7 +22,7 @@ The role matrix and GitHub access requirements are defined in [Security](SECURIT
 | R01 | GitHub login | User signs in and lands in their accessible workspaces. Logout invalidates the session. |
 | R02 | Workspace and onboarding | Owner can create a workspace via a modal. A user can participate in multiple workspaces. |
 | R03 | Repository connection | Authorized Owner/Admin can connect available public or private repositories through GitHub App installation. Repository access is validated. |
-| R04 | Invitations and members | Owner/Admin selects GitHub username, desired repository access and workspace role. Refline tracks pending, accepted, expired and revoked invitations. Acceptance verifies the authenticated GitHub identity and necessary access. |
+| R04 | Invitations and members | Owner/Admin selects GitHub username, read (pull) or write (push) access per repository and a separate workspace role. Refline tracks pending, accepted, expired and revoked invitations. Acceptance verifies the authenticated GitHub identity and necessary access. |
 | R05 | Task CRUD | Authorized members create and edit title, description, status, priority, labels, assignees, due date and repository. Archive is the MVP deletion behavior. |
 | R06 | Task views | Kanban and list display consistent task state. Search, filters, drag/drop and a status control support navigation and updates. |
 | R07 | Branch suggestions | 9Router generates proposed branch names from task details, type and naming convention. User can regenerate or edit a proposal and enter a branch name manually. |
@@ -102,7 +102,7 @@ A team can authenticate, connect a repository, invite a colleague, create and as
 ## Open implementation decisions
 
 - Confirm exact package and runtime versions.
-- Confirm 9Router endpoint protocol and model identifier without exposing credentials.
+- The selected 9Router model identifier is `LLM-Model`. Confirm actual instance endpoint compatibility without exposing credentials before live integration.
 - Verify GitHub App permissions and invitation behavior against repository ownership and organization policy.
 - Finalize hosting plan and budget before production deployment.
 - Confirm final logo asset and typography license/availability. The user supplied the visual reference in conversation.

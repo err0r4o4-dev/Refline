@@ -6,7 +6,7 @@ Track project milestones here. Mark only verified implementation outcomes comple
 
 - [ ] Review and approve PRD, architecture, database, security and API draft
 - [ ] Confirm provider permissions, 9Router compatibility and model choice
-- [ ] Finalize logo assets and visual mockups in Light/Dark/Mobile
+- [x] Finalize logo assets and visual mockups in Light/Dark/Mobile
 - [ ] Resolve package versions and implementation decisions
 
 ## Phase 02 — Foundation

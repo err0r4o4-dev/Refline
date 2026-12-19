@@ -81,7 +81,9 @@ Mutating browser endpoints require CSRF tokens and authenticated sessions. Exter
 
 GitHub OAuth authenticates the person. GitHub App installation scopes repository availability. Workspace membership grants application roles independently from GitHub repository access. The server must establish both where required.
 
-The invitation targets a GitHub identity and selected workspace repositories. Record the invitation before attempting external repository access changes, track results individually and make retries safe. Accept only as the matching verified GitHub account, with required repository access confirmed. Organization-specific invitation permissions and APIs are a compatibility check during implementation.
+The invitation targets a GitHub identity and selected workspace repositories, each with an independent requested pull or push permission. Record the invitation with a seven-day expiry before attempting external repository access changes, track results individually and make retries safe. Accept only as the matching verified GitHub account, with sufficient effective access for the requested permissions confirmed. Reject unsupported permission changes without granting broader permissions. Organization-specific and personal-repository invitation behavior remains a compatibility check during implementation.
+
+Sessions use a fixed seven-day absolute lifetime and a 24-hour idle timeout, with server-side activity tracking and revocation.
 
 ## Branch creation and consistency
 
@@ -115,7 +117,7 @@ Planned environment variable names (values supplied through local environment or
 | GitHub App | GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_WEBHOOK_SECRET |
 | 9Router | AI_BASE_URL, AI_API_KEY, AI_MODEL, AI_TIMEOUT, AI_DAILY_LIMIT |
 
-Variable names are the design contract. Resolve exact mandatory values and compatible service endpoints during configuration implementation. Validate settings on startup and report missing variable names safely. Production secrets must remain server-side.
+Variable names are the design contract. The user selected `LLM-Model` as the 9Router model identifier for `AI_MODEL`. Configure it through the environment and verify the user's instance compatibility before live use. Resolve exact mandatory values and compatible service endpoints during configuration implementation. Validate settings on startup and report missing variable names safely. Production secrets must remain server-side.
 
 ## Reliability and observations
 

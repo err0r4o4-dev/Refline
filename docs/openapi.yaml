@@ -821,7 +821,7 @@
         ],
         "operationId": "createInvitation",
         "summary": "Invite verified GitHub identity and selected repositories",
-        "description": "Requires appropriate workspace and provider permissions. Per-repository states reflect partial or pending outcomes. Repeating the same idempotency key and payload returns the recorded invitation; retry a provider operation only once its prior outcome is established.",
+        "description": "Requires appropriate workspace and provider permissions. The workspace role and each repository's requested pull or push permission are independent. Repository IDs must be distinct and in the same workspace. Validate all targets and actor permissions before any provider mutation. Do not grant broader access than requested if the provider cannot apply the selected permission. Per-repository states reflect partial or pending outcomes. Repeating the same idempotency key and payload returns the recorded invitation; retry a provider operation only once its prior outcome is established.",
         "parameters": [
           {
             "$ref": "#/components/parameters/WorkspaceId"
@@ -1911,8 +1911,8 @@
           "Tasks"
         ],
         "operationId": "updateTask",
-        "summary": "Update task, status or board position",
-        "description": "Version must match current task version. A before_task_id must belong to the same board/status, with null indicating the end of the column.",
+        "summary": "Update task, primary repository, status or board position",
+        "description": "Version must match current task version. A repository change requires an active destination repository in the same workspace and the actor's necessary access to both repositories. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. A repository change without before_task_id appends the task to the destination column.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TaskId"
@@ -2782,6 +2782,29 @@
           "role"
         ]
       },
+      "InvitationRepositoryRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "repository_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Internal UUID v7 in the invitation's workspace."
+          },
+          "permission": {
+            "type": "string",
+            "enum": [
+              "pull",
+              "push"
+            ],
+            "description": "Requested GitHub repository access: read or write."
+          }
+        },
+        "required": [
+          "repository_id",
+          "permission"
+        ]
+      },
       "InvitationRepository": {
         "type": "object",
         "additionalProperties": false,
@@ -2790,6 +2813,14 @@
             "type": "string",
             "format": "uuid",
             "description": "Internal UUID v7."
+          },
+          "requested_permission": {
+            "type": "string",
+            "enum": [
+              "pull",
+              "push"
+            ],
+            "description": "Requested read or write access; granted means sufficient effective access was verified."
           },
           "state": {
             "type": "string",
@@ -2804,6 +2835,7 @@
         },
         "required": [
           "repository_id",
+          "requested_permission",
           "state"
         ]
       },
@@ -2887,13 +2919,12 @@
               "viewer"
             ]
           },
-          "repository_ids": {
+          "repositories": {
             "type": "array",
             "items": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Internal UUID v7."
+              "$ref": "#/components/schemas/InvitationRepositoryRequest"
             },
+            "description": "Each repository ID must appear once, regardless of permission. The service enforces repository ID uniqueness.",
             "maxItems": 100,
             "uniqueItems": true,
             "minItems": 1
@@ -2902,7 +2933,7 @@
         "required": [
           "github_username",
           "role",
-          "repository_ids"
+          "repositories"
         ]
       },
       "Repository": {
@@ -3358,6 +3389,11 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "repository_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Optional destination primary repository UUID v7 in the task's workspace."
+          },
           "title": {
             "type": "string",
             "minLength": 1,

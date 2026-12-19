@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Refline · Board prototype</title>
+<link rel="icon" href="refline-mark.svg" type="image/svg+xml">
 <style>
 @font-face{font-family:Inter;src:url("fonts/Inter-Variable.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
 @font-face{font-family:"IBM Plex Sans Thai";src:url("fonts/IBMPlexSansThai-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap;unicode-range:U+0E00-0E7F}
@@ -18,7 +19,6 @@ body { margin: 0; background: var(--canvas); color: var(--text); font: 14px/1.5 
 button, input, select, textarea { font: inherit; color: inherit; }
 button, select, summary { cursor: pointer; }
 button, input, select, textarea { min-width: 0; border: 1px solid var(--control); border-radius: 8px; background: var(--surface); padding: 8px 12px; }
-button { transition: border-color 150ms; }
 button:hover { background: var(--muted); }
 button.primary { background: var(--accent); color: #21140E; border-color: var(--accent); font-weight: 700; }
 button.primary:hover { filter: brightness(1.07); }
@@ -79,6 +79,15 @@ code { font: 13px/1.45 "Geist Mono", Consolas, monospace; overflow-wrap: anywher
 .preview-control { margin-top: 16px; width: fit-content; }
 .preview-control summary { padding: 4px 6px; color: var(--sub); font-size: 12px; }
 .preview-control > div { position: absolute; left: 0; bottom: calc(100% + 5px); padding: 10px; background: var(--surface); border: 1px solid var(--control); border-radius: 8px; z-index: 5; max-width: calc(100vw - 32px); }
+.preview-control > div { display: grid; gap: 8px; }
+.checkbox-option { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 0; overflow-wrap: anywhere; }
+.checkbox-option input { min-height: 0; width: 18px; height: 18px; flex: 0 0 auto; accent-color: var(--accent); }
+.invite-repository { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; align-items: center; }
+.invite-repository select { width: 100%; }
+.invite-repository select:disabled { opacity: .65; cursor: default; }
+fieldset { min-width: 0; border: 1px solid var(--border); border-radius: 8px; margin: 0; padding: 8px 12px; }
+legend { font-weight: 600; }
+.form-error { color: var(--danger); }
 .layout { display: contents; }
 #boardRegion { grid-column: 1; grid-row: 3; padding: 4px 20px 30px; min-width: 0; }
 .board { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; align-items: stretch; }
@@ -233,6 +242,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .filter-control { max-width: 100%; }
   .filter-control select { max-width: 100%; }
   .column-head { flex-wrap: wrap; }
+  .invite-repository { grid-template-columns: 1fr; gap: 0; margin-bottom: 8px; }
 }
 @media(prefers-reduced-motion:reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
 </style>
@@ -240,7 +250,7 @@ body:has(dialog[open]) { overflow: hidden; }
 <body>
 <div class="app">
   <aside class="sidebar">
-    <div class="brand"><svg class="brand-mark" viewBox="0 0 42 42" aria-hidden="true"><path d="M6 36V25a8 8 0 0 1 8-8h17M14 17 26 5" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="31" cy="17" r="4.7" fill="currentColor"/><circle cx="26" cy="5" r="4.7" fill="currentColor"/></svg>refline</div>
+    <div class="brand"><img class="brand-mark" src="refline-mark.svg" alt="">refline</div>
     <div class="workspace"><span data-icon="box"></span><strong>CodeEnd Studio</strong></div>
     <nav class="nav" aria-label="Workspace">
       <p class="nav-label">Workspace</p>
@@ -295,7 +305,7 @@ body:has(dialog[open]) { overflow: hidden; }
         </div>
       </div>
       <div class="layout" id="layout">
-        <div id="boardRegion"><div class="board" id="board"></div><p role="status" id="boardMessage"></p><button id="retry" hidden>Retry</button><details class="preview-control"><summary>Preview states</summary><div><label>Board state<select id="state" aria-label="Preview state"><option value="normal">All tasks</option><option value="loading">Loading</option><option value="empty">Empty</option><option value="error">Error</option></select></label></div></details></div>
+        <div id="boardRegion"><div class="board" id="board"></div><p role="status" id="boardMessage"></p><button id="retry" hidden>Retry</button><details class="preview-control"><summary>Mockup previews</summary><div><label>Board state<select id="state" aria-label="Preview state"><option value="normal">All tasks</option><option value="loading">Loading</option><option value="empty">Empty</option><option value="error">Error</option></select></label><button id="openInvite" type="button">Invite member</button></div></details><p id="inviteMessage" role="status" class="sub"></p></div>
         <aside class="detail" id="detail" hidden aria-label="Task detail"></aside>
       </div>
     </div>
@@ -304,6 +314,28 @@ body:has(dialog[open]) { overflow: hidden; }
 <dialog id="taskDialog" aria-labelledby="taskHeading"><form id="taskForm" aria-labelledby="taskHeading"><div class="row"><h2 id="taskHeading">New task</h2><button type="button" class="plain" data-close="taskDialog" aria-label="Close task form">✕</button></div><label>Title<input name="title" required maxlength="160" autofocus></label><label>Description<textarea name="description" maxlength="6000"></textarea></label><label>Repository<select name="repository"><option>codeend-studio/api-service</option></select></label><div class="form-grid"><label>Status<select name="status"><option value="todo">To do</option><option value="in_progress">In progress</option><option value="done">Done</option></select></label><label>Priority<select name="priority"><option>Medium</option><option>High</option><option>Low</option><option>Urgent</option></select></label><label>Assignee<select name="assignee"><option>Unassigned</option><option>Jordan Doe</option><option>Alex Chen</option><option>Marcus Reed</option><option>Mina Park</option></select></label><label>Due date<input type="date" name="due"></label></div><label>Label<select name="label"><option>None</option><option>Feature</option><option>Testing</option><option>Docs</option><option>Bug</option><option>Chore</option></select></label><div class="row"><button type="button" data-close="taskDialog">Cancel</button><button class="primary">Save task</button></div></form></dialog>
 <dialog id="branchDialog" aria-labelledby="branchHeading"><form id="branchForm"><div class="row"><h2 id="branchHeading">Generate branch name</h2><button type="button" class="plain" data-close="branchDialog" aria-label="Close branch form">✕</button></div><label>Repository<select id="branchRepo"><option>codeend-studio/api-service</option><option>codeend-studio/web-app</option></select></label><div class="form-grid"><label>Base branch<select id="branchBase"><option>main</option><option>develop</option></select></label><label>Type<select id="branchType"><option>feature</option><option>fix</option><option>hotfix</option><option>refactor</option><option>docs</option><option>test</option><option>chore</option></select></label></div><label>Branch name<input id="branchName" maxlength="128" required autofocus></label><button type="button" id="generate">Generate sample suggestion</button><p id="branchFeedback" role="status">Manual entry or simulated suggestion.</p><div class="row"><button type="button" data-close="branchDialog">Cancel</button><button class="primary">Review branch</button></div></form></dialog>
 <dialog id="confirmDialog" aria-labelledby="confirmHeading"><form id="confirmForm"><h2 id="confirmHeading">Confirm branch creation</h2><p>Preview creation of this branch in the selected repository.</p><p id="confirmContext"></p><code id="confirmName"></code><p class="sub">This prototype uses sample data and performs no GitHub request.</p><div class="row"><button type="button" data-close="confirmDialog">Cancel</button><button class="primary">Simulate creation</button></div></form></dialog>
+<dialog id="inviteDialog" aria-labelledby="inviteHeading">
+  <form id="inviteForm">
+    <div class="row"><h2 id="inviteHeading">Invite member</h2><button type="button" class="plain" data-close="inviteDialog" aria-label="Close invitation form">✕</button></div>
+    <p class="sub">Invite a GitHub user to CodeEnd Studio and select the repositories they need.</p>
+    <label>GitHub username<input name="username" required maxlength="39" placeholder="octocat" autofocus></label>
+    <label>Workspace role<select name="role"><option value="member">Member</option><option value="viewer">Viewer</option><option value="admin">Admin</option></select></label>
+    <fieldset aria-describedby="inviteError">
+      <legend>Repositories</legend>
+      <div class="invite-repository">
+        <label class="checkbox-option"><input type="checkbox" name="repositories" value="codeend-studio/api-service">api-service</label>
+        <select aria-label="api-service repository permission" name="permission-codeend-studio/api-service" disabled><option value="pull">Read (pull)</option><option value="push">Write (push)</option></select>
+      </div>
+      <div class="invite-repository">
+        <label class="checkbox-option"><input type="checkbox" name="repositories" value="codeend-studio/web-app">web-app</label>
+        <select aria-label="web-app repository permission" name="permission-codeend-studio/web-app" disabled><option value="pull">Read (pull)</option><option value="push">Write (push)</option></select>
+      </div>
+    </fieldset>
+    <p id="inviteError" role="alert" class="form-error"></p>
+    <p class="sub">Local preview. No GitHub invitation will be sent.</p>
+    <div class="row"><button type="button" data-close="inviteDialog">Cancel</button><button class="primary">Simulate invitation</button></div>
+  </form>
+</dialog>
 <script>
 const $=id=>document.getElementById(id);
 const statuses={todo:'To do',in_progress:'In progress',done:'Done'};
@@ -311,7 +343,7 @@ const tasks=[
   {id:26,title:'Add API rate limiting',status:'todo',priority:'Medium',assignee:'Alex Chen',label:'Feature',proposal:'feature/026-rate-limit'},
   {id:27,title:'Write integration tests',status:'todo',priority:'Low',assignee:'Marcus Reed',label:'Testing',proposal:'test/027-auth-flow'},
   {id:28,title:'Update API docs',status:'todo',priority:'Medium',assignee:'Mina Park',label:'Docs',proposal:'docs/028-api'},
-  {id:24,title:'Google authentication',description:'Add Google OAuth 2.0 sign-in with token verification and account linking.',status:'in_progress',priority:'High',assignee:'Jordan Doe',label:'Feature',due:'2026-12-24',proposal:'feature/024-google-authentication'},
+  {id:24,title:'Google authentication',description:'Add Google OAuth 2.0 sign-in with token verification and account linking.',status:'in_progress',priority:'High',assignee:'Jordan Doe',label:'Feature',due:'2026-12-24',proposal:'feature/024-google-auth'},
   {id:25,title:'User profile endpoint',status:'in_progress',priority:'Medium',assignee:'Alex Chen',label:'Feature',proposal:'feature/025-user-profile'},
   {id:29,title:'Fix token expiry',status:'in_progress',priority:'High',assignee:'Marcus Reed',label:'Bug',proposal:'fix/029-token-expiry'},
   {id:22,title:'Set up project structure',status:'done',priority:'High',assignee:'Mina Park',label:'Chore',branch:'chore/022-setup'},
@@ -319,7 +351,7 @@ const tasks=[
 ];
 let selected=null,editing=null;
 const snapshots=new Map();
-function snapshot(dialog){return Array.from(dialog.querySelectorAll("input,select,textarea")).map(x=>x.value).join("\u0000")}
+function snapshot(dialog){return JSON.stringify(Array.from(dialog.querySelectorAll('input,select,textarea')).map(control=>control.type==='checkbox'?control.checked:control.value))}
 function openDialog(dialog){snapshots.set(dialog,snapshot(dialog));dialog.showModal()}
 function dismiss(dialog){if(snapshots.has(dialog)&&snapshot(dialog)!==snapshots.get(dialog)&&!window.confirm("Discard unsaved changes?"))return;dialog.close()}
 function focusCard(id){const card=Array.from(document.querySelectorAll("[data-task-id]")).find(node=>node.dataset.taskId===String(id));if(card&&card.getClientRects().length)card.focus();else $("newTask").focus()}
@@ -443,8 +475,11 @@ function render(){
   }
 }
 function syncDetailBackground(){
-  const blocked=matchMedia('(max-width:767px)').matches&&!$('detail').hidden;
+  const detail=$('detail');
+  const blocked=matchMedia('(max-width:767px)').matches&&!detail.hidden;
+  const moveFocus=blocked&&!detail.contains(document.activeElement)&&!document.querySelector('dialog[open]');
   for(const part of document.querySelectorAll('.sidebar,.topbar,.heading,.toolbar,#boardRegion')) part.inert=blocked;
+  if(moveFocus) $('closeDetail')?.focus();
 }
 window.addEventListener('resize',syncDetailBackground);
 function closeDetail(){
@@ -576,7 +611,40 @@ $('generate').onclick=()=>{$('branchName').value=$('branchType').value+'/'+Strin
 $('branchForm').onsubmit=e=>{e.preventDefault();const name=$('branchName').value;if(!/^[a-z0-9][a-z0-9_-]*(\/[a-z0-9][a-z0-9_-]*)*$/.test(name)||/[-_]$/.test(name)){$('branchFeedback').textContent='Enter a valid lowercase branch name.';return}$('confirmContext').textContent=$('branchRepo').value+' · Base: '+$('branchBase').value;$('confirmName').textContent=name;$('branchDialog').close();openDialog($('confirmDialog'))};
 $('confirmForm').onsubmit=e=>{e.preventDefault();selected.branch=$('confirmName').textContent;selected.base=$('branchBase').value;selected.proposal='';$('confirmDialog').close();render();showDetail();$('openBranch').focus()};
 function cancelConfirmation(){ $('confirmDialog').close(); $('branchDialog').showModal(); $('branchName').focus() }
-for(const id of ['taskDialog','branchDialog','confirmDialog'])$(id).addEventListener('cancel',event=>{event.preventDefault();if(id==='confirmDialog')cancelConfirmation();else dismiss($(id))});
+function syncInvitePermissions(){
+  for(const checkbox of $('inviteForm').querySelectorAll('input[name=repositories]')){
+    $('inviteForm').elements['permission-'+checkbox.value].disabled=!checkbox.checked;
+  }
+}
+$('inviteForm').addEventListener('change',syncInvitePermissions);
+$('openInvite').onclick=()=>{
+  $('inviteForm').reset();
+  syncInvitePermissions();
+  $('inviteError').textContent='';
+  openDialog($('inviteDialog'));
+};
+$('inviteForm').onsubmit=event=>{
+  event.preventDefault();
+  const values=new FormData(event.target);
+  const username=String(values.get('username')).trim();
+  if(!username){
+    $('inviteError').textContent='Enter a GitHub username.';
+    event.target.elements.username.focus();
+    return;
+  }
+  const repositories=values.getAll('repositories');
+  if(!repositories.length){
+    $('inviteError').textContent='Select at least one repository.';
+    event.target.querySelector('input[type=checkbox]').focus();
+    return;
+  }
+  const permissions=repositories.map(repository=>repository.split('/').pop()+': '+(values.get('permission-'+repository)==='push'?'Write (push)':'Read (pull)'));
+  $('inviteDialog').close();
+  $('inviteMessage').textContent='Invitation preview for @'+username+' · '+permissions.join(', ')+' · pending (simulated)';
+  $('openInvite').focus();
+};
+for(const id of ['taskDialog','branchDialog','confirmDialog','inviteDialog'])$(id).addEventListener('cancel',event=>{event.preventDefault();if(id==='confirmDialog')cancelConfirmation();else dismiss($(id))});
+for(const id of ['taskDialog','branchDialog','confirmDialog','inviteDialog'])$(id).addEventListener('close',syncDetailBackground);
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{if(b.dataset.close==='confirmDialog')cancelConfirmation();else dismiss($(b.dataset.close))});
 $('theme').onchange=e=>document.documentElement.dataset.theme=e.target.value;
 for(const id of ['search','priorityFilter','sort','state','mobileStatus'])$(id).addEventListener('input',render);
