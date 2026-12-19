@@ -38,6 +38,7 @@ All entity `id` fields below are UUID v7 primary keys unless noted. Tenant table
 | --- | --- | --- |
 | users | id, github_id bigint, username, avatar_url, theme, created_at, updated_at | Unique github_id; username can change; theme is light, dark or system. |
 | sessions | id, user_id, token_hash, expires_at, last_seen_at, revoked_at, created_at | Unique token hash; store hash of opaque token; expiry/revocation checked on every request. Absolute lifetime 7 days and idle timeout 24 hours. |
+| oauth_states | state_hash, browser_hash, return_path, expires_at | Short-lived one-time OAuth state keyed by token hash and bound to the initiating browser. Consumed atomically before exchanging the authorization code. |
 | workspaces | id, name, slug, task_prefix, next_task_number, branch_template, created_at, updated_at, archived_at | Unique slug; next task number positive; use an owner membership as the authoritative owner role. |
 | workspace_members | workspace_id, user_id, role, joined_at, removed_at | PK (workspace_id, user_id); exactly one active owner per workspace in MVP; keep removed membership for historical references. |
 | github_installations | id, workspace_id, github_installation_id bigint, state, created_at, updated_at | Unique (workspace_id, github_installation_id); sharing an installation never grants cross-workspace authorization. |
@@ -75,6 +76,7 @@ Use explicit check constraints or PostgreSQL enum types consistently. Invalid va
 - Enforce matching workspace IDs through composite foreign keys for task/repository, branch/task/repository, suggestion/task/repository, member/assignee, invitation/repository and task/label relationships.
 - Validate active membership, active repository and permission at service boundaries before writes. Preserve historical rows when membership or repository access is revoked.
 - A session expires at the earlier of its fixed absolute expiry or 24 hours after last_seen_at. Initialize last_seen_at on login and update it monotonically only on valid authenticated activity without extending the absolute expiry or reviving expired or revoked sessions.
+- Keep sessions, including revoked ones, for 30 days after their absolute expiry, then delete them when a new login begins.
 - Persist one requested permission per invitation/repository. Include requested permissions in the idempotency fingerprint, reject duplicate repository IDs and verify sufficient effective access before setting the repository state to granted.
 - Allocate task_number atomically from the workspace counter within the creation transaction. Prefix stays stable after tasks exist unless a separately approved migration changes this policy.
 - One task can link to multiple branches in a workspace, including repositories other than its primary repository.
@@ -112,4 +114,4 @@ Use Goose up/down migrations and sqlc queries with pgx. Verify migration applica
 
 ## Open decisions
 
-The approved policy uses a 7-day invitation expiry, 7-day session absolute lifetime and 24-hour session idle timeout. Choose PostgreSQL/runtime versions, UUID library, session retention after expiry/revocation and any organization-specific provider metadata during their owning phases.
+The approved policy uses a 7-day invitation expiry, 7-day session absolute lifetime and 24-hour session idle timeout. Choose PostgreSQL/runtime versions, UUID library and any organization-specific provider metadata during their owning phases.

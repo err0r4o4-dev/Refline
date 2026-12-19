@@ -170,6 +170,7 @@ try {
   await click('#inviteForm input[type=checkbox]');
   await evaluate('(()=>{const form=document.querySelector("#inviteForm");const first=form.elements["permission-codeend-studio/api-service"];first.value="push";form.querySelectorAll("input[name=repositories]")[1].click();return true;})()');
   await check('Each invitation repository has independent selected permission','document.querySelector("#inviteForm").elements["permission-codeend-studio/api-service"].value==="push" && document.querySelector("#inviteForm").elements["permission-codeend-studio/web-app"].value==="pull"');
+  await check('Repository validation message clears after correction','document.querySelector("#inviteError").textContent===""');
   await screen('390-dark-invite');
   await click('#inviteForm button.primary');
   await check('Invitation is simulated, includes requested permissions and remains pending','!document.querySelector("#inviteDialog").open && document.querySelector("#inviteMessage").textContent.includes("api-service: Write (push), web-app: Read (pull)") && document.querySelector("#inviteMessage").textContent.includes("pending (simulated)")');

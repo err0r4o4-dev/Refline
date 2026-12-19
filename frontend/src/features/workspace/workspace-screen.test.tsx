@@ -1,0 +1,122 @@
+// @vitest-environment jsdom
+import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
+import { cleanup,fireEvent,render,screen,waitFor } from '@testing-library/react';
+import { afterEach,beforeEach,expect,it,vi } from 'vitest';
+import { WorkspaceScreen } from './workspace-screen';
+import type { Profile,Workspace } from '../auth/api';
+
+vi.mock('next/navigation',()=>({useRouter:()=>({replace:vi.fn(),refresh:vi.fn()})}));
+vi.mock('next-themes',()=>({useTheme:()=>({setTheme:vi.fn()})}));
+const profile:Profile={user:{id:'019abc00-0000-7000-8000-000000000001',github_id:'123',username:'title',avatar_url:null},csrf_token:'fixture-csrf',theme:'system'};
+const workspace:Workspace={id:'019abc00-0000-7000-8000-000000000002',name:'CodeEnd Studio',slug:'codeend-studio',task_prefix:'REF',branch_template:'{type}/{task_number}-{slug}',role:'owner',created_at:'2026-12-20T00:00:00Z'};
+function mount(){const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});return render(<QueryClientProvider client={client}><WorkspaceScreen initialProfile={profile}/></QueryClientProvider>);}
+// jsdom does not implement native modal methods. Real focus and modal behavior
+// are covered by the Chrome integration test.
+beforeEach(()=>{
+  Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,value:function(this:HTMLDialogElement){this.setAttribute('open','');}});
+  Object.defineProperty(HTMLDialogElement.prototype,'close',{configurable:true,value:function(this:HTMLDialogElement){this.removeAttribute('open');this.dispatchEvent(new Event('close'));}});
+});
+afterEach(()=>{cleanup();vi.unstubAllGlobals();Reflect.deleteProperty(HTMLDialogElement.prototype,'showModal');Reflect.deleteProperty(HTMLDialogElement.prototype,'close');});
+
+it('creates a workspace through the modal and refreshes the list',async()=>{
+  let items:Workspace[]=[];
+  const fetcher=vi.fn(async (_path:RequestInfo|URL,options?:RequestInit)=>{
+    if(options?.method==='POST') {expect(new Headers(options.headers).get('x-csrf-token')).toBe(profile.csrf_token);items=[workspace];return Response.json(workspace,{status:201});}
+    return Response.json({items,next_cursor:null});
+  });
+  vi.stubGlobal('fetch',fetcher);mount();
+  expect(await screen.findByText('No workspaces yet')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'New workspace'}));
+  expect(screen.getByRole('dialog',{name:'Create workspace'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
+  expect(await screen.findByText('Enter a workspace name')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Name'),{target:{value:workspace.name}});
+  fireEvent.change(screen.getByLabelText('Slug'),{target:{value:workspace.slug}});
+  fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
+  expect(await screen.findByText(workspace.name)).toBeTruthy();
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('shows an actionable retry for an unavailable list and session expiry',async()=>{
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({message:'Unavailable'},{status:503})).mockResolvedValueOnce(Response.json({message:'Authentication required'},{status:401}));
+  vi.stubGlobal('fetch',fetcher);mount();
+  expect(await screen.findByText('Unable to load workspaces.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+  expect(await screen.findByText('Session expired')).toBeTruthy();
+});
+
+it('offers sign in when the session expires while viewing a workspace',async()=>{
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({items:[workspace],next_cursor:null})).mockResolvedValueOnce(Response.json({message:'Authentication required'},{status:401}));
+  vi.stubGlobal('fetch',fetcher);mount();
+  fireEvent.click(await screen.findByRole('button',{name:'View workspace'}));
+  expect((await screen.findByRole('link',{name:'Sign in'})).getAttribute('href')).toBe('/login');
+  expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
+});
+
+it('offers sign in when the session expires while saving a workspace',async()=>{
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({items:[workspace],next_cursor:null})).mockResolvedValueOnce(Response.json(workspace)).mockResolvedValueOnce(Response.json({message:'Authentication required'},{status:401}));
+  vi.stubGlobal('fetch',fetcher);mount();
+  fireEvent.click(await screen.findByRole('button',{name:'View workspace'}));
+  fireEvent.change(await screen.findByDisplayValue(workspace.name),{target:{value:'Renamed'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
+  expect(await screen.findByRole('link',{name:'Sign in'})).toBeTruthy();
+});
+
+function route(handlers:Record<string,(options?:RequestInit)=>Response>) {
+  const fetcher=vi.fn(async (path:RequestInfo|URL,options?:RequestInit)=>{
+    const key=`${options?.method??'GET'} ${String(path).replace('/api/v1/','')}`;
+    const handler=handlers[key];
+    if(!handler) throw new Error(`Unexpected request ${key}`);
+    return handler(options);
+  });
+  vi.stubGlobal('fetch',fetcher);
+  return fetcher;
+}
+const listed=()=>Response.json({items:[workspace],next_cursor:null});
+const forbidden=()=>Response.json({message:'Forbidden'},{status:403});
+
+async function renameWorkspace() {
+  fireEvent.click(await screen.findByRole('button',{name:'View workspace'}));
+  const name=await screen.findByDisplayValue(workspace.name);
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Save changes'}).disabled).toBe(true);
+  fireEvent.change(name,{target:{value:'Renamed'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
+}
+
+it('sends only changed settings and recovers after signing in again elsewhere',async()=>{
+  const bodies:unknown[]=[];const tokens:(string|null)[]=[];
+  route({
+    'GET workspaces':listed,[`GET workspaces/${workspace.id}`]:()=>Response.json(workspace),
+    'GET me':()=>Response.json({...profile,csrf_token:'rotated-csrf'}),
+    [`PATCH workspaces/${workspace.id}`]:options=>{const token=new Headers(options?.headers).get('x-csrf-token');tokens.push(token);bodies.push(JSON.parse(String(options?.body)));return token==='rotated-csrf'?Response.json({...workspace,name:'Renamed'}):forbidden();},
+  });
+  mount();await renameWorkspace();
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(tokens).toEqual([profile.csrf_token,'rotated-csrf']);
+  expect(bodies).toEqual([{name:'Renamed'},{name:'Renamed'}]);
+});
+
+it('does not retry a real permission denial',async()=>{
+  const fetcher=route({'GET workspaces':listed,[`GET workspaces/${workspace.id}`]:()=>Response.json(workspace),'GET me':()=>Response.json(profile),[`PATCH workspaces/${workspace.id}`]:forbidden});
+  mount();await renameWorkspace();
+  expect(await screen.findByText('Forbidden')).toBeTruthy();
+  expect(fetcher.mock.calls.filter(([,options])=>options?.method==='PATCH')).toHaveLength(1);
+});
+
+it('never repeats a change as a different signed-in user',async()=>{
+  const fetcher=route({'GET workspaces':listed,[`GET workspaces/${workspace.id}`]:()=>Response.json(workspace),'GET me':()=>Response.json({...profile,user:{...profile.user,id:'019abc00-0000-7000-8000-000000000009'},csrf_token:'other-csrf'}),[`PATCH workspaces/${workspace.id}`]:forbidden});
+  mount();await renameWorkspace();
+  expect(await screen.findByRole('link',{name:'Sign in'})).toBeTruthy();
+  expect(fetcher.mock.calls.filter(([,options])=>options?.method==='PATCH')).toHaveLength(1);
+});
+
+it('reports theme and sign out failures without leaving the page',async()=>{
+  route({'GET workspaces':listed,'PATCH me':()=>Response.json({message:'Theme unavailable'},{status:503}),'POST auth/logout':()=>Response.json({message:'Sign out unavailable'},{status:503})});
+  mount();
+  fireEvent.change(await screen.findByLabelText('Theme'),{target:{value:'dark'}});
+  expect(await screen.findByText('Theme unavailable')).toBeTruthy();
+  expect(screen.getByLabelText<HTMLSelectElement>('Theme').value).toBe('system');
+  fireEvent.click(screen.getByRole('button',{name:'Sign out'}));
+  expect(await screen.findByText('Sign out unavailable')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Sign out'})).toBeTruthy();
+});

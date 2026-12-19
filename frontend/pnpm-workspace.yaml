@@ -1,0 +1,10 @@
+packages: []
+strictPeerDependencies: true
+
+# Next.js 16.5.3 documents ESLint 10 support while these bundled plugins still
+# advertise ESLint 9 peer ranges. Keep the exception exact and run ESLint itself.
+# https://nextjs.org/docs/app/api-reference/config/eslint#setup-eslint
+overrides:
+  "eslint-plugin-import@2.32.0>eslint:peer": "^2 || ^3 || ^4 || ^5 || ^6 || ^7.2.0 || ^8 || ^9 || 10.17.0"
+  "eslint-plugin-jsx-a11y@6.10.2>eslint:peer": "^3 || ^4 || ^5 || ^6 || ^7 || ^8 || ^9 || 10.17.0"
+  "eslint-plugin-react@7.37.5>eslint:peer": "^3 || ^4 || ^5 || ^6 || ^7 || ^8 || ^9.7 || 10.17.0"

@@ -616,7 +616,11 @@ function syncInvitePermissions(){
     $('inviteForm').elements['permission-'+checkbox.value].disabled=!checkbox.checked;
   }
 }
-$('inviteForm').addEventListener('change',syncInvitePermissions);
+$('inviteForm').addEventListener('change',()=>{
+  syncInvitePermissions();
+  $('inviteError').textContent='';
+});
+$('inviteForm').elements.username.addEventListener('input',()=>{$('inviteError').textContent=''});
 $('openInvite').onclick=()=>{
   $('inviteForm').reset();
   syncInvitePermissions();

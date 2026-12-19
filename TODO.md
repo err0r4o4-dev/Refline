@@ -4,22 +4,31 @@ Track project milestones here. Mark only verified implementation outcomes comple
 
 ## Phase 01 — Planning and design
 
-- [ ] Review and approve PRD, architecture, database, security and API draft
-- [ ] Confirm provider permissions, 9Router compatibility and model choice
+- [x] Review and approve PRD, architecture, database, security and API draft
+- [x] Confirm provider permissions, 9Router compatibility and model choice
 - [x] Finalize logo assets and visual mockups in Light/Dark/Mobile
-- [ ] Resolve package versions and implementation decisions
+- [x] Resolve package versions and implementation decisions
+
+Phase 01 planning evidence is recorded in [PHASE_01_REVIEW.md](docs/PHASE_01_REVIEW.md). Provider feasibility is documented and the model is selected. Actual account/instance verification and dependency locking remain in their owning implementation phases.
 
 ## Phase 02 — Foundation
 
-- [ ] Scaffold Next.js + Go + PostgreSQL project
-- [ ] Configure Docker Compose on 3100, 8100 and 5433
-- [ ] Add baseline lint, tests, builds, migrations and CI
+- [x] Scaffold Next.js + Go + PostgreSQL project
+- [x] Configure Docker Compose on 3100, 8100 and 5433
+- [x] Add baseline lint, tests, builds, migrations and CI
+
+Phase 02 local verification and independent review are recorded in [PHASE_02_REVIEW.md](docs/PHASE_02_REVIEW.md). CI is defined and its local checks passed. Hosted CI execution remains pending authorized Git operations.
 
 ## Phase 03 — Auth and workspace
 
-- [ ] GitHub OAuth, session, CSRF
-- [ ] Workspace onboarding and RBAC
-- [ ] Tenant isolation and negative permission tests
+- [x] GitHub OAuth, session, CSRF
+- [x] Workspace onboarding and RBAC
+- [x] Tenant isolation and negative permission tests
+- [x] Authorized independent review of authentication, RBAC and tenant isolation, with findings fixed
+- [x] Redirect a failed login start to the login page
+- [x] Redirect failed OAuth callbacks to the login page
+
+Phase 03 local verification with a fake OAuth provider is recorded in [PHASE_03_REVIEW.md](docs/PHASE_03_REVIEW.md). The user confirmed a live local GitHub login on 2026-12-20.
 
 ## Phase 04 — Repositories and members
 
@@ -56,8 +65,9 @@ Track project milestones here. Mark only verified implementation outcomes comple
 
 ## Phase 09 — Deployment
 
+- [ ] Limit login starts per client using a trusted client address
 - [ ] Confirm hosting budget, Vercel/Railway/Cloudflare setup
 - [ ] Restore and rollback validation
 - [ ] Authorized live smoke tests and production release
 
-The draft documentation exists at the planning stage. No application or integration is marked implemented. See [PLANS.md](docs/PLANS.md) for the sequence.
+See [PLANS.md](docs/PLANS.md) for the implementation sequence.

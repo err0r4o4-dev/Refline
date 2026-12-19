@@ -2,7 +2,7 @@
 
 Date: 2026-12-20
 
-Status: Partial — visual baseline approved, reference-based mockup and amended task API contract validated. Remaining integration and implementation-policy decisions are pending.
+Status: PASS — planning and design baseline approved and verified. Provider feasibility is documented; actual provider integration and runtime dependency installation remain checks in their owning implementation phases.
 
 ## Deliverables
 
@@ -14,14 +14,14 @@ Status: Partial — visual baseline approved, reference-based mockup and amended
 
 | Area | Observation |
 | --- | --- |
-| R01–R04 | OAuth, session, workspaces, repositories, invitations and membership operations are present. |
+| R01–R04 | OAuth, session, workspaces, repositories, invitations and membership operations are present. The approved invitation request includes independent repository pull/push selections. Session absolute expiry is 7 days, idle expiry 24 hours, and invitation expiry 7 days. |
 | R05–R06 | Task CRUD/archive, labels, status, position and version fields are present. The user approved optional repository_id in TaskUpdate. The updated contract requires same-workspace destination access, optimistic concurrency and retained branch history. |
 | R07–R09 | Suggestions, remote branch listing, branch creation and task/workspace branch queries are present. Branch creation includes idempotency and CSRF parameters. |
 | R10–R12 | Activity, profile theme and workspace settings operations are present. |
 | Tenant isolation | Database design specifies composite workspace foreign keys and service checks. Enforcement must be demonstrated in later migration and service tests. |
 | Authentication | Cookie security is defined at the contract root. Browser mutation parameters include CSRF. The design proposes seven-day absolute session and invitation lifetimes; idle expiry and retention still require a decision. |
 | Recovery | Durable reservations, base SHA and unknown status are specified. A matching ref alone is insufficient evidence of creation. |
-| Labels | The API accepts six-digit hex colors; the database design proposes an allowed palette. Clarify the intended server validation before implementation. |
+| Labels | Approved six-digit hex colors remain the API and database validation rule. The UI offers a palette and computes contrast-safe label text. |
 
 ## Provider feasibility and runtime
 
@@ -44,7 +44,12 @@ The installed executables still report Node 24.22.3 and Go 1.27.4. The following
 | Next.js | 16.5.3 | [Published package](https://www.npmjs.com/package/next?activeTab=versions), [support policy](https://nextjs.org/support-policy) |
 | React / React DOM | 19.3.1 | [React](https://www.npmjs.com/package/react?activeTab=versions), [React DOM](https://www.npmjs.com/package/react-dom?activeTab=versions) |
 | Tailwind CSS | 4.3.5 | [Published package](https://www.npmjs.com/package/tailwindcss?activeTab=dependencies) |
-| TypeScript | 7.1.2 candidate, subject to Next.js tooling and lint compatibility | [Published package](https://www.npmjs.com/package/typescript?activeTab=code) |
+| TypeScript | 6.0.2 | [Release](https://github.com/microsoft/TypeScript/releases/tag/v6.0.2), [Next.js ESLint config peer range](https://github.com/vercel/next.js/blob/v16.5.3/packages/eslint-config-next/package.json) |
+| ESLint / eslint-config-next | 10.17.0 / 16.5.3 | [ESLint release](https://github.com/eslint/eslint/releases/tag/v10.17.0), [typescript-eslint supported versions](https://typescript-eslint.io/users/dependency-versions/) |
+| Tailwind PostCSS plugin | 4.3.5 | [Published package](https://www.npmjs.com/package/%40tailwindcss/postcss?activeTab=versions) |
+| Vitest / Vite (test runner dependency) | 5.1.2 / 8.4.4 | [Vitest release](https://github.com/vitest-dev/vitest/releases/tag/v5.1.2), [requirements](https://vitest.dev/guide/), [Vite release](https://github.com/vitejs/vite/releases/tag/v8.4.4) |
+| React Testing Library | 16.3.3 | [Published package](https://www.npmjs.com/package/%40testing-library/react?activeTab=versions) |
+| Playwright | 1.66.1 | [Release](https://github.com/microsoft/playwright/releases/tag/v1.66.1) |
 | Go | 1.27.5 | [Go release history](https://go.dev/doc/devel/release) |
 | Chi | 5.5.0 | [Release](https://github.com/go-chi/chi/releases/tag/v5.5.0), [fixed advisory](https://pkg.go.dev/vuln/GO-2026-6824) |
 | PostgreSQL | 18.7 | [Supported versions](https://www.postgresql.org/support/versioning/), [18 documentation](https://www.postgresql.org/docs/18/) |
@@ -53,14 +58,14 @@ The installed executables still report Node 24.22.3 and Go 1.27.4. The following
 | Goose | 3.30.2 | [Release](https://github.com/pressly/goose/releases/tag/v3.30.2) |
 | UUID v7 | google/uuid 1.6.0 candidate | [Release](https://github.com/google/uuid/releases/tag/v1.6.0), [NewV7 API](https://pkg.go.dev/github.com/google/uuid#NewV7) |
 
-Use the previously planned runtime and dependency stack. pnpm, Docker and PostgreSQL executable accessibility has not been established in the managed environment. Install and validate workspace-local tooling or approved container images when Foundation begins, and pin the remaining libraries during their owning phases. Do not install globally without authorization.
+Use the previously planned runtime and dependency stack. The Next.js package manifest accepts Node 24 and React 19.3.1; its ESLint configuration supports TypeScript 6.0.2 and ESLint 10.17.0. TypeScript 7 is outside that lint peer range. [Next.js manifest](https://github.com/vercel/next.js/blob/v16.5.3/packages/next/package.json). pnpm, Docker and PostgreSQL executable accessibility has not been established in the managed environment. Install and validate workspace-local tooling or approved container images when Foundation begins, and pin remaining libraries during their owning phases. Do not install globally without authorization.
 
-### Decisions awaiting confirmation
+### Approved implementation decisions
 
 - Task repository edits: the user approved optional repository_id in TaskUpdate on December 20. The amended contract and related architecture rules preserve workspace isolation, optimistic concurrency and branch history. Structural regression tests and OpenAPI lint passed.
-- Invitations: the PRD distinguishes GitHub access from the workspace role, while the current request only contains repository IDs and the role. Recommend explicit least-privilege repository access selection where GitHub supports it, and record/provider-verify the actual outcome per repository. Decide the request schema and personal/organization policy before implementing invitations.
-- Session lifetime: retain the proposed seven-day absolute lifetime and seven-day invitation expiry. Recommend a configurable, shorter idle timeout and retention policy finalized before authentication implementation.
-- Label colors: the hex color API is broader than the database palette requirement. Recommend deciding an approved palette and contrast handling before task implementation.
+- Invitations: the user approved explicit pull/push selection per repository, independent of workspace role. InvitationCreate now uses a repository/permission object array and InvitationRepository records the requested permission. Validate provider support and effective access, including personal repository limitations, before attempting grants. The modal previews the approved selection.
+- Session lifetime: user approved seven-day absolute lifetime, 24-hour idle timeout, and seven-day invitation expiry. Store last_seen_at, reject expired/revoked sessions and never extend absolute expiry. Retention after expiry/revocation remains an implementation decision.
+- Label colors: user approved the six-digit hex contract, UI palette and contrast-safe text computation.
 - 9Router: the user selected `LLM-Model` for AI_MODEL on December 20. Verify instance compatibility using an authorized test before integrating live. Keep the model configurable and validate generated branch names server-side.
 
 ## Verification
@@ -69,12 +74,14 @@ Use the previously planned runtime and dependency stack. pnpm, Docker and Postgr
 | --- | --- | --- |
 | OpenAPI specification lint | PASS | Existing Redocly CLI validated the contract, exit 0. |
 | TaskUpdate repository contract regression | PASS | Node test suite, 2 passed. The repository-field test failed before the amendment and passed afterward. Service authorization tests remain in Phase 05. |
+| Invitation and label contract regression | PASS | Node test suite, 3 passed; the two permission-structure tests failed before the amendment and passed afterward. Combined contract suite 5/5; actual provider and session enforcement remains in the owning phases. |
 | API operation inventory | PASS | 42 operations; no missing CSRF parameter found in non-webhook POST/PATCH/PUT/DELETE operations. |
 | Prototype script syntax | PASS | Node compiled the embedded script with new Function, exit 0. |
 | Desktop, mobile, interaction, zoom, theme and visual checks | PASS | Chrome Headless with host approval, exit 0. Reference layout at 1586px; emulated 1280/390/360px, Light/Dark/System, task/branch/invitation dialogs, focus, full-screen mobile detail, long title, state recovery, 200% effective page zoom and doubled computed font sizes. Current screenshots inspected. |
 | Application tests, typecheck, build and lint | NOT APPLICABLE | Phase 02 scaffolding does not exist. |
 | Workspace isolation and provider integration tests | BLOCKED | Implementations and disposable fixtures do not exist yet. |
 | Independent mockup review | PASS | Authorized separate reviewer inspected the original and current reference revision source and browser test output. The resize keyboard-focus finding was corrected, regression-tested and passed re-review. Reviewer did not run the browser or inspect screenshots. |
+| Independent planning contract and policy review | PASS | The authorized reviewer examined task repository changes, per-repository permission, session policy, invitation mockup and current test output. No material defect remained in the scoped review. The reviewer did not run the tests independently. |
 | Git diff check | PASS | Tracked diff check returned exit 0. |
 
 ## Mockup review and browser evidence
@@ -100,12 +107,12 @@ Following the user's typography choice, Inter and IBM Plex Sans Thai were added 
 
 The December 20 design revision applies selected-task inline detail, the branch diagram, grouped navigation, card labels and priorities, branch states, per-column task creation, search, sorting and filtering from the supplied reference. The mockup also includes the required Invite Member dialog under Mockup previews. Branch names retain the approved task-number template, and invitations and branch creation remain local simulations. Avatars are represented by initials until GitHub profile images are available. The current browser run passed all checks including suggested branch state, reference layout, local logo, both fonts, modal property edits, branch confirmation, invitation validation, unsaved checkbox selection and keyboard focus during desktop-to-mobile resize. The user approved this design baseline on December 20.
 
-## Remaining Phase 01 work
+## Foundation and later verification
 
 - The revised reference-based mockup and logo interpretation are approved. The scoped visual checks passed in emulation; real-device testing remains for later application validation.
-- Confirm package version pins and integration feasibility. The configured 9Router model identifier is selected; instance compatibility remains unverified.
-- Resolve label color, invitation access and session policy decisions. Task repository editing is approved and the API amendment is validated.
-- Scoped independent mockup review passed. Independent architecture/security review of the implementation remains required in Phase 08.
-- Resolve the remaining decisions before moving to Phase 02. TODO.md marks the visual mockup milestone complete and retains the other pending Phase 01 items.
+- Resolve and lock the published Foundation version candidates during Phase 02 installation. Remaining domain dependencies are installed during their owning phases.
+- GitHub permissions and 9Router API feasibility were confirmed from provider documentation. Actual account and 9Router instance checks remain required in Phases 04 and 06; they require authorized test credentials and no live calls were made in Phase 01.
+- Task repository editing, session/idle/expiry policy, invitation access and label color behavior are approved. The amended structural contract tests passed. Positive/negative authorization, tenant isolation, session concurrency, transaction rollback and real provider compatibility require runtime tests in the owning phases.
+- Scoped independent mockup and planning contract reviews passed. Independent architecture/security review of the implementation remains required in Phase 08.
 
 No Git index, branch, history or remote changes were made. No external integration calls or deployments were made.

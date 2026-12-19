@@ -1,0 +1,83 @@
+import { describe, expect, it, vi } from 'vitest';
+import { forwardBrowserAPI } from './auth-proxy';
+
+const origin = 'http://api:8080';
+describe('browser API forwarding', () => {
+  it('forwards only approved cookies and mutation headers', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ theme: 'dark' }));
+    const request = new Request('http://localhost:3100/api/v1/me', {method:'PATCH',headers:{cookie:'refline_session=fixture; unrelated=private',origin:'http://localhost:3100','x-csrf-token':'fixture-csrf','content-type':'application/json',authorization:'unapproved'},body:'{"theme":"dark"}'});
+    const response=await forwardBrowserAPI(request,['me'],origin,fetcher);
+    expect(response.status).toBe(200);
+    const [url,options]=fetcher.mock.calls[0];
+    expect(String(url)).toBe(`${origin}/api/v1/me`);
+    const headers=new Headers(options?.headers);
+    expect(headers.get('cookie')).toBe('refline_session=fixture');
+    expect(headers.get('origin')).toBe('http://localhost:3100');
+    expect(headers.get('x-csrf-token')).toBe('fixture-csrf');
+    expect(headers.has('authorization')).toBe(false);
+    expect(options?.redirect).toBe('manual');
+    expect(response.headers.get('cache-control')).toContain('no-store');
+  });
+  it('rejects non-allowlisted routes and methods without fetching',async()=>{
+    const fetcher=vi.fn<typeof fetch>();
+    expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/private'),['private'],origin,fetcher)).status).toBe(404);
+    expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/me',{method:'DELETE'}),['me'],origin,fetcher)).status).toBe(405);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('preserves approved OAuth redirect and cookies without following it',async()=>{
+    const headers=new Headers({location:'https://github.com/login/oauth/authorize?state=fixture'});
+    headers.append('set-cookie','refline_oauth=fixture; HttpOnly; Path=/');
+    headers.append('set-cookie','unrelated=fixture; Path=/');
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers}));
+    const response=await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/auth/github'),['auth','github'],origin,fetcher);
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('https://github.com/login/oauth/authorize?state=fixture');
+    expect(response.headers.getSetCookie()).toEqual(['refline_oauth=fixture; HttpOnly; Path=/']);
+  });
+  it('rejects unexpected redirect destinations and oversized mutations',async()=>{
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'https://attacker.invalid'}}));
+    expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/auth/github'),['auth','github'],origin,fetcher)).headers.get('location')).toBe('/login?error=oauth_failed');
+    const before=fetcher.mock.calls.length;
+    expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/me',{method:'PATCH',body:'x'.repeat(17000)}),['me'],origin,fetcher)).status).toBe(400);
+    expect(fetcher.mock.calls.length).toBe(before);
+  });
+  it.each(['oauth_denied','oauth_expired','oauth_failed'])('preserves the callback login error %s',async code=>{
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:`/login?error=${code}`}}));
+    const response=await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/auth/github/callback'),['auth','github','callback'],origin,fetcher);
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(`/login?error=${code}`);
+  });
+  it.each(['oauth_expired','oauth_failed'])('preserves the login start error %s',async code=>{
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:`/login?error=${code}`}}));
+    const response=await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/auth/github'),['auth','github'],origin,fetcher);
+    expect(response.headers.get('location')).toBe(`/login?error=${code}`);
+  });
+  it('never treats a login start as a completed sign-in',async()=>{
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'/workspaces'}}));
+    const response=await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/auth/github'),['auth','github'],origin,fetcher);
+    expect(response.headers.get('location')).toBe('/login?error=oauth_failed');
+  });
+  it.each([['auth','github'],['auth','github','callback']].map(path=>[path.join('/'),path] as const))('redirects %s to login when the API is unavailable or unexpected',async(_name,path)=>{
+    const callback=(fetcher:typeof fetch,query='')=>forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/${path.join('/')}${query}`),[...path],origin,fetcher);
+    const responses=[
+      await callback(vi.fn<typeof fetch>().mockRejectedValue(new Error('private detail'))),
+      await callback(vi.fn<typeof fetch>().mockResolvedValue(Response.json({code:'failure'},{status:500}))),
+      await callback(vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'https://attacker.invalid'}}))),
+      await callback(vi.fn<typeof fetch>(),`?code=${'x'.repeat(5000)}`),
+    ];
+    for(const response of responses){
+      expect(response.status).toBe(302);
+      expect(response.headers.get('location')).toBe('/login?error=oauth_failed');
+      expect(response.headers.get('cache-control')).toContain('no-store');
+    }
+  });
+
+  it('passes only the prefixed cookies used over HTTPS',async()=>{
+    const session='__Host-refline_session=fixture; Path=/; HttpOnly; Secure; SameSite=Lax';
+    const headers=new Headers({location:'/workspaces'});headers.append('set-cookie',session);
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers}));
+    const response=await forwardBrowserAPI(new Request('https://refline.example/api/v1/auth/github/callback',{headers:{cookie:'__Host-refline_oauth=fixture; __Host-other=private'}}),['auth','github','callback'],origin,fetcher);
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('cookie')).toBe('__Host-refline_oauth=fixture');
+    expect(response.headers.getSetCookie()).toEqual([session]);
+  });
+});

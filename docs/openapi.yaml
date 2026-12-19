@@ -130,7 +130,7 @@
         ],
         "responses": {
           "302": {
-            "description": "Redirect browser",
+            "description": "Redirect browser to GitHub, or to /login with a fixed error code of oauth_expired or oauth_failed when sign-in cannot start. Failures never return internal details.",
             "headers": {
               "Location": {
                 "required": true,
@@ -139,15 +139,6 @@
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
@@ -194,7 +185,7 @@
         ],
         "responses": {
           "302": {
-            "description": "Redirect browser",
+            "description": "Redirect browser to /workspaces on success, or to /login with a fixed error code of oauth_denied, oauth_expired or oauth_failed. Failures never return provider or internal details.",
             "headers": {
               "Location": {
                 "required": true,
@@ -203,21 +194,6 @@
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/AuthenticationRequired"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "502": {
-            "$ref": "#/components/responses/ProviderFailure"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
@@ -2503,7 +2479,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "refline_session",
-        "description": "Opaque server-side session token."
+        "description": "Opaque server-side session token. HTTPS deployments use the name __Host-refline_session."
       }
     },
     "schemas": {

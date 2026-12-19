@@ -1,0 +1,9 @@
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: ${REFLINE_TEST_DB:?Set disposable test database name}
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql
+
+volumes: !reset {}
