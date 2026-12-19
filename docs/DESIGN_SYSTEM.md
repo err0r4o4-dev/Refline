@@ -43,7 +43,7 @@ Use dark foreground on orange primary controls. Use a contrast-safe accent-text 
 
 | Element | Specification |
 | --- | --- |
-| UI font | Geist Sans with IBM Plex Sans Thai and system fallbacks |
+| UI font | Inter for Latin text, IBM Plex Sans Thai for Thai text, with system fallbacks |
 | Branch and ID font | Geist Mono, system monospace fallback |
 | Page title | 28–32px, medium/semibold |
 | Section title | 16–20px, semibold |
