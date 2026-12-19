@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="system">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,35 +10,313 @@
 @font-face{font-family:"IBM Plex Sans Thai";src:url("fonts/IBMPlexSansThai-Medium.ttf") format("truetype");font-weight:500;font-style:normal;font-display:swap;unicode-range:U+0E00-0E7F}
 @font-face{font-family:"IBM Plex Sans Thai";src:url("fonts/IBMPlexSansThai-SemiBold.ttf") format("truetype");font-weight:600;font-style:normal;font-display:swap;unicode-range:U+0E00-0E7F}
 @font-face{font-family:"IBM Plex Sans Thai";src:url("fonts/IBMPlexSansThai-Bold.ttf") format("truetype");font-weight:700;font-style:normal;font-display:swap;unicode-range:U+0E00-0E7F}
-:root{color-scheme:light;--canvas:#F7F8FA;--surface:#fff;--muted:#F0F2F5;--text:#18181B;--sub:#5E6571;--border:#E4E4E7;--control:#8A8D95;--accent:#FF6B35;--accentText:#AC350B;--focus:#2563EB;--progress:#1D60BC;--done:#08754B;--danger:#B42318}
-html[data-theme=dark]{color-scheme:dark;--canvas:#121315;--surface:#1B1C1E;--muted:#25262A;--text:#FAFAFA;--sub:#A1A1AA;--border:#303033;--control:#777A82;--accent:#FF783D;--accentText:#FF9865;--focus:#93B4FF;--progress:#70B9FF;--done:#62D99C;--danger:#FF897E}
-@media(prefers-color-scheme:dark){html[data-theme=system]{color-scheme:dark;--canvas:#121315;--surface:#1B1C1E;--muted:#25262A;--text:#FAFAFA;--sub:#A1A1AA;--border:#303033;--control:#777A82;--accent:#FF783D;--accentText:#FF9865;--focus:#93B4FF;--progress:#70B9FF;--done:#62D99C;--danger:#FF897E}}
-*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--text);font:14px/1.5 Inter,"IBM Plex Sans Thai",Arial,sans-serif}button,input,select,textarea{font:inherit;color:inherit}button,select{cursor:pointer}button,input,select,textarea{border:1px solid var(--control);border-radius:8px;background:var(--surface);padding:9px 12px;min-width:0}button:hover{background:var(--muted)}:focus-visible{outline:3px solid var(--focus);outline-offset:2px}button.primary{background:var(--accent);color:#21140E;border-color:var(--accent);font-weight:700}button.plain{border:0;background:transparent}button[aria-pressed=true]{background:var(--muted);font-weight:700}h1,h2,h3,p{margin:0}h1{font-size:30px;letter-spacing:-1px}h2{font-size:20px}h3{font-size:15px}small,.sub{color:var(--sub)}code{font-family:Geist Mono,Consolas,monospace;overflow-wrap:anywhere;font-size:13px}.app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}.sidebar{background:var(--surface);border-right:1px solid var(--border);padding:24px 16px;display:flex;flex-direction:column;gap:24px}.brand{display:flex;align-items:center;gap:10px;font-size:26px;font-weight:700;letter-spacing:-1px}.mark{width:28px;height:28px;position:relative;border-left:4px solid var(--accent);border-radius:3px;margin:0 4px}.mark:before,.mark:after{content:'';position:absolute;width:9px;height:9px;border:3px solid var(--accent);border-radius:50%;left:7px;top:1px}.mark:after{top:16px;left:0}.workspace{padding:12px;border:1px solid var(--border);border-radius:10px}.nav{display:grid;gap:4px}.nav span{padding:10px;border-radius:8px;color:var(--sub)}.nav .active{background:var(--muted);color:var(--accentText);font-weight:700}.profile{margin-top:auto}.topbar{min-height:64px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 24px;background:var(--surface);flex-wrap:wrap}.actions,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.main{min-width:0}.content{padding:24px}.heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:24px}.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-bottom:20px}.toolbar input{flex:1;min-width:120px;max-width:300px}.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.layout:has(.detail:not([hidden])){grid-template-columns:minmax(0,1fr) 360px}.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}.column{min-width:0;background:var(--muted);border-radius:12px;padding:10px;display:grid;gap:10px}.column-head{display:flex;align-items:center;gap:8px;padding:6px 4px}.dot{width:9px;height:9px;border-radius:50%;background:var(--sub)}.column[data-status=in_progress] .dot{background:var(--progress)}.column[data-status=done] .dot{background:var(--done)}.count{margin-left:auto;color:var(--sub)}.card{display:block;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px;width:100%;overflow-wrap:anywhere}.card.selected{border:2px solid var(--accent);padding:13px}.card strong{display:block;margin:8px 0 14px;font-size:15px}.card code{display:block;margin:10px 0;color:var(--sub)}.card-end{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.avatar{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--muted);font-size:11px;font-weight:700}.detail{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;align-self:start;min-width:0}.detail h2{margin:12px 0}.section{border-top:1px solid var(--border);margin-top:20px;padding-top:20px;display:grid;gap:12px}.detail .row{justify-content:space-between}.branchbox{background:var(--muted);padding:12px;border-radius:8px;display:grid;gap:8px}.list .board{grid-template-columns:1fr}.list .card strong{margin:4px 0}.list .column{background:transparent}.mobile{display:none}.mobile-nav{position:relative}.mobile-nav summary{cursor:pointer;padding:10px;border:1px solid var(--control);border-radius:8px}.mobile-nav nav{position:absolute;top:100%;left:0;width:min(200px,calc(100vw - 32px));overflow-wrap:anywhere;background:var(--surface);border:1px solid var(--border);padding:8px;border-radius:8px;z-index:4}.mobile-nav nav span{display:block;padding:8px}.mobile-nav nav [aria-current]{color:var(--accentText);font-weight:700}dialog{width:min(540px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:24px;box-shadow:0 20px 70px #0005}dialog::backdrop{background:#0008}form{display:grid;gap:14px}label{display:grid;gap:5px;font-weight:600}textarea{resize:vertical;min-height:90px}form .row{justify-content:flex-end}form>.row:first-child{justify-content:space-between}.detail{overflow-wrap:anywhere}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.notice{color:var(--danger)}[hidden]{display:none!important}body:has(dialog[open]){overflow:hidden}
-@media(max-width:1400px){.layout:has(.detail:not([hidden])){grid-template-columns:minmax(0,1fr)}.detail:not([hidden]){position:fixed;right:16px;top:76px;bottom:16px;width:min(400px,calc(100% - 32px));overflow:auto;box-shadow:0 12px 60px #0004;z-index:2}}
-@media(max-width:767px){.app{display:block}.sidebar{display:none}.mobile{display:block}.topbar{padding:12px 16px}.content{padding:16px}.board{grid-template-columns:1fr}.column:not(.mobile-active){display:none}.list .column{display:grid}.detail:not([hidden]){inset:0;width:100%;height:100dvh;border-radius:0;z-index:3}.form-grid{grid-template-columns:1fr}dialog{width:100%;max-width:100%;height:100dvh;max-height:100dvh;margin:0;border-radius:0}button,select,input{min-height:44px}.toolbar input{max-width:none}.heading{margin-bottom:16px}}
-@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+:root{color-scheme:light;--canvas:#F7F8FA;--surface:#fff;--muted:#F0F2F5;--text:#18181B;--sub:#5E6571;--border:#E4E4E7;--control:#8A8D95;--accent:#FF6B35;--accentText:#AC350B;--focus:#2563EB;--progress:#1D60BC;--done:#08754B;--danger:#B42318;--warning:#8C5100}
+html[data-theme=dark]{color-scheme:dark;--canvas:#121315;--surface:#1B1C1E;--muted:#25262A;--text:#FAFAFA;--sub:#A1A1AA;--border:#303033;--control:#777A82;--accent:#FF783D;--accentText:#FF9865;--focus:#93B4FF;--progress:#70B9FF;--done:#62D99C;--danger:#FF897E;--warning:#FFC269}
+@media(prefers-color-scheme:dark){html[data-theme=system]{color-scheme:dark;--canvas:#121315;--surface:#1B1C1E;--muted:#25262A;--text:#FAFAFA;--sub:#A1A1AA;--border:#303033;--control:#777A82;--accent:#FF783D;--accentText:#FF9865;--focus:#93B4FF;--progress:#70B9FF;--done:#62D99C;--danger:#FF897E;--warning:#FFC269}}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--text); font: 14px/1.5 Inter, "IBM Plex Sans Thai", Arial, sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, select, summary { cursor: pointer; }
+button, input, select, textarea { min-width: 0; border: 1px solid var(--control); border-radius: 8px; background: var(--surface); padding: 8px 12px; }
+button { transition: border-color 150ms; }
+button:hover { background: var(--muted); }
+button.primary { background: var(--accent); color: #21140E; border-color: var(--accent); font-weight: 700; }
+button.primary:hover { filter: brightness(1.07); }
+button.plain { border: 0; background: transparent; }
+button[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accentText); border-color: var(--accent); font-weight: 600; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+h1,h2,h3,p { margin: 0; overflow-wrap: anywhere; }
+h1 { font-size: 32px; line-height: 1.2; letter-spacing: -1.15px; font-weight: 700; }
+h2 { font-size: 24px; line-height: 1.25; letter-spacing: -.6px; }
+h3 { font-size: 16px; font-weight: 650; }
+small,.sub { color: var(--sub); }
+code { font: 13px/1.45 "Geist Mono", Consolas, monospace; overflow-wrap: anywhere; }
+.icon { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.icon-button { display: inline-flex; align-items: center; justify-content: center; padding: 7px; min-width: 32px; min-height: 32px; }
+.icon-label { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.app { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+.sidebar { background: var(--canvas); border-right: 1px solid var(--border); padding: 20px 14px; display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 6px; font-size: 31px; letter-spacing: -1.5px; line-height: 1.15; font-weight: 750; padding: 0 12px 6px; }
+.brand-mark { width: 42px; height: 42px; flex: 0 0 auto; color: var(--accent); }
+.workspace { display: flex; align-items: center; gap: 11px; border: 1px solid var(--control); border-radius: 9px; background: var(--surface); padding: 12px; font-size: 15px; }
+.workspace strong { flex: 1; font-weight: 550; overflow-wrap: anywhere; }
+.nav { display: grid; gap: 3px; }
+.nav-label { padding: 8px 12px 5px; font-size: 11px; font-weight: 650; color: var(--sub); letter-spacing: .06em; text-transform: uppercase; }
+.nav-label:not(:first-child) { margin-top: 20px; }
+.nav-item { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border-radius: 8px; font-size: 15px; min-width: 0; }
+.nav-item .icon { width: 20px; height: 20px; }
+.nav-item.active { color: var(--accentText); background: color-mix(in srgb, var(--accent) 14%, var(--canvas)); box-shadow: inset 3px 0 var(--accent); font-weight: 650; }
+.sidebar-footer { margin-top: auto; display: grid; gap: 12px; }
+.profile { border-top: 1px solid var(--border); padding: 18px 8px 4px; gap: 12px; }
+.profile .avatar { width: 34px; height: 34px; }
+.main { min-width: 0; } .app.sidebar-collapsed { grid-template-columns: minmax(0,1fr); } .app.sidebar-collapsed .sidebar { display: none; }
+.topbar { min-height: 62px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 20px; background: var(--canvas); flex-wrap: wrap; }
+.breadcrumb { gap: 12px; font-size: 14px; }
+.breadcrumb .repo { font-size: 15px; font-weight: 650; }
+.breadcrumb .divider { color: var(--sub); }
+.top-actions { flex: 1; justify-content: flex-end; gap: 16px; }
+.search-box { display: flex; align-items: center; gap: 8px; border: 1px solid var(--control); border-radius: 8px; padding: 0 10px; max-width: 290px; flex: 1; min-width: 130px; background: var(--surface); }
+.search-box input { padding: 8px 0; border: 0; background: transparent; width: 100%; }
+.search-box kbd { font: 11px Inter, sans-serif; color: var(--sub); background: var(--muted); border-radius: 4px; padding: 3px 5px; white-space: nowrap; }
+.theme-control { display: flex; align-items: center; gap: 8px; }
+.theme-control select { background: transparent; padding: 7px 8px; }
+.content { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto 1fr; min-height: calc(100vh - 62px); }
+.content:has(.detail:not([hidden])) { grid-template-columns: minmax(0, 1fr) clamp(340px, 27.4vw, 440px); }
+.heading { grid-column: 1; grid-row: 1; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 30px 24px 20px; min-width: 0; }
+.heading-actions { gap: 20px; }
+.team { display: flex; padding-left: 6px; }
+.team .avatar { width: 34px; height: 34px; margin-left: -6px; border: 2px solid var(--canvas); }
+#newTask { padding: 11px 16px; font-size: 15px; }
+.toolbar { grid-column: 1; grid-row: 2; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 0 24px 22px; flex-wrap: wrap; min-width: 0; }
+.segment { display: flex; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 9px; padding: 3px; gap: 4px; }
+.segment button { border-color: transparent; background: transparent; padding: 7px 14px; }
+.segment button[aria-pressed=true] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 11%, var(--surface)); }
+.toolbar-actions { gap: 8px; }
+.filter-control { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--control); border-radius: 8px; padding: 0 8px; min-width: 0; }
+.filter-control select { border: 0; background: transparent; padding: 7px 0; }
+.preview-control { position: relative; }
+.preview-control { margin-top: 16px; width: fit-content; }
+.preview-control summary { padding: 4px 6px; color: var(--sub); font-size: 12px; }
+.preview-control > div { position: absolute; left: 0; bottom: calc(100% + 5px); padding: 10px; background: var(--surface); border: 1px solid var(--control); border-radius: 8px; z-index: 5; max-width: calc(100vw - 32px); }
+.layout { display: contents; }
+#boardRegion { grid-column: 1; grid-row: 3; padding: 4px 20px 30px; min-width: 0; }
+.board { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; align-items: stretch; }
+.column { min-width: 0; border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 52%, var(--canvas)); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 9px; }
+.column-head { display: flex; align-items: center; gap: 8px; padding: 5px 4px 10px; min-width: 0; }
+.column-head h3 { flex: 0 1 auto; font-size: 15px; line-height: 1.25; }
+.dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--sub); display: grid; place-items: center; flex: 0 0 auto; }
+.column[data-status=in_progress] .dot { border-color: var(--progress); border-top-color: var(--border); }
+.column[data-status=done] .dot { border-color: var(--done); color: var(--done); }
+.dot .icon { width: 12px; height: 12px; }
+.count { color: var(--text); background: var(--muted); border-radius: 6px; padding: 1px 7px; font-size: 12px; font-weight: 650; }
+.column-head .icon-button { margin-left: auto; }
+.card { display: flex; flex-direction: column; gap: 7px; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 12px; width: 100%; overflow-wrap: anywhere; min-height: 148px; }
+.card:hover { border-color: var(--control); background: color-mix(in srgb, var(--surface) 95%, var(--accent)); }
+.card.selected { border: 2px solid var(--accent); padding: 11px; }
+.card-top,.card-end { display: flex; justify-content: space-between; align-items: center; gap: 5px; flex-wrap: wrap; }
+.card-top small { font-size: 12px; }
+.card strong { display: block; font-weight: 650; font-size: 15px; line-height: 1.35; }
+.label-pill { align-self: flex-start; font-size: 11px; font-weight: 600; border-radius: 12px; padding: 2px 8px; color: #20202b; background: #b6c5ee; max-width: 100%; }
+.label-pill[data-label="Testing"] { background: #8bd0aa; }
+.label-pill[data-label="Docs"] { background: #b2adf1; }
+.label-pill[data-label="Bug"] { background: #ffb4b4; }
+.label-pill[data-label="Chore"] { background: #96c3df; }
+.priority { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text); }
+.priority-bars { display: inline-flex; align-items: end; gap: 2px; height: 14px; }
+.priority-bars i { display: block; width: 3px; border-radius: 1px; background: currentColor; }
+.priority-bars i:nth-child(1) { height: 5px; }
+.priority-bars i:nth-child(2) { height: 9px; }
+.priority-bars i:nth-child(3) { height: 13px; }
+.priority[data-priority="High"] .priority-bars,.priority[data-priority="Urgent"] .priority-bars { color: var(--danger); }
+.priority[data-priority="Medium"] .priority-bars { color: var(--warning,#b77900); }
+.priority[data-priority="Low"] .priority-bars { color: var(--done); }
+.card-branch { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.card-branch code { min-width: 0; font-size: 11px; color: var(--text); }
+.card-branch .icon { width: 15px; height: 15px; margin-top: 1px; color: var(--sub); }
+.card-end { margin-top: auto; }
+.branch-state { font-size: 11px; color: var(--sub); }
+.avatar { display: inline-grid; place-items: center; width: 29px; height: 29px; border: 1px solid color-mix(in srgb,var(--text) 25%,transparent); border-radius: 50%; background: #a398c9; color: #201a30; font-size: 10px; font-weight: 750; flex: 0 0 auto; }
+.avatar[data-person="Jordan Doe"] { background: #e7a887; color: #412114; }
+.avatar[data-person="Alex Chen"] { background: #c1a4da; color: #30203f; }
+.avatar[data-person="Marcus Reed"] { background: #84b4c9; color: #183342; }
+.avatar[data-person="Mina Park"] { background: #f2d19e; color: #443016; }
+.add-card { display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 12px 4px 6px; color: var(--sub); text-align: left; }
+.detail { grid-column: 2; grid-row: 1 / -1; min-width: 0; align-self: stretch; background: var(--surface); border-left: 1px solid var(--border); padding: 24px; overflow-wrap: anywhere; }
+.detail h2 { margin: 12px 0 5px; font-size: 26px; }
+.detail .detail-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
+.detail .detail-top strong { font-weight: 600; }
+.detail .description { color: var(--text); font-size: 14px; line-height: 1.5; }
+.detail .properties { display: grid; gap: 8px; margin-top: 22px; }
+.property { display: grid; grid-template-columns: minmax(96px, .85fr) minmax(0,1.55fr); align-items: center; gap: 10px; }
+.property > span { display: flex; align-items: center; gap: 9px; min-width: 0; overflow-wrap: anywhere; }
+.property > select,.property > button { width: 100%; min-width: 0; padding: 8px 10px; }
+.property-value { display: flex; align-items: center; gap: 8px; text-align: left; }
+.property-value .value { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.section { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 16px; display: grid; gap: 12px; }
+.section h3 { font-size: 21px; display: flex; align-items: center; gap: 9px; }
+.branchbox { background: radial-gradient(circle, var(--border) .8px, transparent 1px) 0 0/13px 13px, var(--canvas); border: 1px solid var(--border); padding: 16px; border-radius: 10px; display: grid; gap: 5px; min-width: 0; }
+.branch-node { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; max-width: 100%; width: fit-content; background: var(--surface); border: 1px solid var(--control); border-radius: 8px; }
+.branch-route { width: 32%; height: 34px; margin: -5px 0 -5px 25px; border-left: 3px solid var(--accent); border-bottom: 3px solid var(--accent); border-bottom-left-radius: 15px; position: relative; }
+.branch-route::before,.branch-route::after { content: ""; position: absolute; width: 8px; height: 8px; border: 2px solid var(--accent); background: var(--surface); border-radius: 50%; }
+.branch-route::before { top: -2px; left: -6px; }
+.branch-route::after { bottom: -6px; right: -5px; }
+.branch-node.target { justify-self: end; border-color: var(--accent); border-width: 2px; background: color-mix(in srgb,var(--accent) 6%,var(--surface)); }
+.branch-node.target code { min-width: 0; }
+.branchbox .branch-state { margin-top: 4px; }
+.preview-field { display: grid; gap: 5px; min-width: 0; }
+.preview-field > span { font-weight: 650; font-size: 13px; }
+.preview-field .property-value { width: 100%; }
+#openBranch { padding: 12px; font-size: 15px; width: 100%; }
+.list .board { grid-template-columns: 1fr; }
+.list .card { min-height: 0; }
+.list .column { background: transparent; }
+.mobile { display: none; }
+.mobile-nav { position: relative; }
+.mobile-nav summary { cursor: pointer; padding: 10px; border: 1px solid var(--control); border-radius: 8px; }
+.mobile-nav nav { position: absolute; top: 100%; left: 0; width: min(220px,calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--border); padding: 8px; border-radius: 8px; z-index: 4; }
+.mobile-nav nav span { display: block; padding: 8px; overflow-wrap: anywhere; }
+.mobile-nav nav [aria-current] { color: var(--accentText); font-weight: 700; }
+dialog { width: min(540px,calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 24px; box-shadow: 0 20px 70px #0005; }
+dialog::backdrop { background: #0008; }
+form { display: grid; gap: 14px; }
+label { display: grid; gap: 5px; font-weight: 600; min-width: 0; }
+textarea { resize: vertical; min-height: 90px; }
+form .row { justify-content: flex-end; }
+form>.row:first-child { justify-content: space-between; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+[hidden] { display: none !important; }
+body:has(dialog[open]) { overflow: hidden; }
+@media(min-width: 1400px) {
+  .brand { font-size: 34px; }
+  .nav-item,.workspace,.breadcrumb { font-size: 16px; }
+  h1 { font-size: 38px; }
+  .heading { padding-bottom: 24px; }
+  .board { gap: 12px; }
+  .column-head h3 { font-size: 18px; }
+  .card { min-height: 174px; padding: 14px; }
+  .card.selected { padding: 13px; }
+  .card strong { font-size: 17px; }
+  .card-top small,.priority,.card-branch code { font-size: 13px; }
+  .label-pill,.branch-state { font-size: 12px; }
+  .team .avatar { width: 39px; height: 39px; }
+  .detail h2 { font-size: 29px; }
+  .detail .description { font-size: 15px; }
+}
+@media(max-width: 1399px) {
+  .app { grid-template-columns: 216px minmax(0,1fr); }
+  .heading,.toolbar { padding-left: 16px; padding-right: 16px; }
+  #boardRegion { padding-left: 12px; padding-right: 12px; }
+  .board { gap: 8px; }
+  .column { padding: 6px; }
+  .card { padding: 10px; }
+  .card.selected { padding: 9px; }
+  .detail { padding: 18px; }
+  .team .avatar { width: 29px; height: 29px; }
+}
+@media(max-width: 1199px) {
+  .app { grid-template-columns: 190px minmax(0,1fr); }
+  .brand { font-size: 27px; padding-left: 2px; }
+  .sidebar { padding: 18px 10px; }
+  .content:has(.detail:not([hidden])) { grid-template-columns: minmax(0,1fr); }
+  .detail:not([hidden]) { position: fixed; right: 16px; top: 76px; bottom: 16px; width: min(400px,calc(100% - 32px)); border: 1px solid var(--border); border-radius: 12px; overflow: auto; box-shadow: 0 12px 60px #0004; z-index: 2; }
+}
+@media(max-width: 767px) {
+  .app { display: block; }
+  .sidebar { display: none; }
+  .desktop-menu { display: none; }
+  .mobile { display: block; }
+  .topbar { padding: 10px 16px; gap: 10px; }
+  .top-actions { flex: 1 1 100%; justify-content: space-between; gap: 8px; }
+  .search-box { min-width: 0; max-width: none; flex: 1 1 120px; }
+  .search-box kbd { display: none; }
+  .heading { padding: 22px 16px 12px; gap: 12px; }
+  h1 { font-size: 28px; }
+  .team { display: none; }
+  .toolbar { padding: 0 16px 14px; gap: 10px; }
+  .toolbar-actions { width: 100%; }
+  #boardRegion { padding: 0 16px 24px; }
+  .board { grid-template-columns: 1fr; }
+  .column { padding: 8px; }
+  .column:not(.mobile-active) { display: none; }
+  .list .column { display: flex; }
+  .detail:not([hidden]) { inset: 0; width: 100%; height: 100dvh; border-radius: 0; z-index: 3; padding: 18px; }
+  .form-grid { grid-template-columns: 1fr; }
+  dialog { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
+  button,select,input,summary { min-height: 44px; }
+  .preview-control > div { left: 0; right: auto; }
+}
+@media(max-width: 330px) {
+  .heading,.toolbar,#boardRegion,.detail,dialog { padding-left: 12px; padding-right: 12px; }
+  .topbar { padding-left: 8px; padding-right: 8px; }
+  .property { grid-template-columns: 1fr; gap: 4px; }
+  .filter-control { max-width: 100%; }
+  .filter-control select { max-width: 100%; }
+  .column-head { flex-wrap: wrap; }
+}
+@media(prefers-reduced-motion:reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
 </style>
 </head>
 <body>
 <div class="app">
-<aside class="sidebar"><div class="brand"><span class="mark" aria-hidden="true"></span>refline</div><div class="workspace"><strong>Refline Studio</strong><br><small>Workspace · Member</small></div><nav class="nav" aria-label="Workspace"><span>◫ &nbsp; Overview</span><span>◎ &nbsp; My tasks</span><span class="active" aria-current="page">▤ &nbsp; Project board</span><span>▱ &nbsp; Repositories</span><span>⑂ &nbsp; Branches</span><span>♙ &nbsp; Members</span><span>◷ &nbsp; Activity</span><span>⚙ &nbsp; Settings</span></nav><div class="profile row"><span class="avatar">JD</span><div><strong>Jamie Doe</strong><br><small>Demo workspace</small></div></div></aside>
-<main class="main"><header class="topbar"><div class="row"><details class="mobile mobile-nav"><summary>refline · Menu</summary><nav aria-label="Mobile workspace"><span>Overview</span><span>My tasks</span><span aria-current="page">Project board</span><span>Repositories</span><span>Branches</span><span>Members</span><span>Activity</span><span>Settings</span></nav></details><small>Refline Studio /</small><strong>refline-web</strong></div><label> <span class="sub">Theme</span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></header>
-<div class="content"><div class="heading"><div><h1>Project board</h1><p class="sub">refline-studio / refline-web</p></div><button class="primary" id="newTask">+ New task</button></div>
-<div class="toolbar"><button id="boardView" aria-pressed="true">▤ Board</button><button id="listView" aria-pressed="false">☰ List</button><input id="search" type="search" aria-label="Search tasks" placeholder="Search tasks"><select id="priorityFilter" aria-label="Priority filter"><option value="">All priorities</option><option>High</option><option>Medium</option><option>Low</option><option>Urgent</option></select><select id="state" aria-label="Preview state"><option value="normal">All tasks</option><option value="loading">Loading</option><option value="empty">Empty</option><option value="error">Error</option></select><select id="mobileStatus" class="mobile" aria-label="Board status"><option value="todo">To do</option><option value="in_progress">In progress</option><option value="done">Done</option></select></div>
-<div class="layout" id="layout"><div id="boardRegion"><div class="board" id="board"></div><p role="status" id="boardMessage"></p><button id="retry" hidden>Retry</button></div><aside class="detail" id="detail" hidden aria-label="Task detail"></aside></div></div></main></div>
-<dialog id="taskDialog" aria-labelledby="taskHeading"><form id="taskForm" aria-labelledby="taskHeading"><div class="row"><h2 id="taskHeading">New task</h2><button type="button" class="plain" data-close="taskDialog" aria-label="Close task form">✕</button></div><label>Title<input name="title" required maxlength="160" autofocus></label><label>Description<textarea name="description" maxlength="6000"></textarea></label><label>Repository<select name="repository"><option>refline-studio/refline-web</option></select></label><div class="form-grid"><label>Status<select name="status"><option value="todo">To do</option><option value="in_progress">In progress</option><option value="done">Done</option></select></label><label>Priority<select name="priority"><option>Medium</option><option>High</option><option>Low</option><option>Urgent</option></select></label><label>Assignee<select name="assignee"><option>Unassigned</option><option>Jamie Doe</option><option>Alex Chen</option></select></label><label>Due date<input type="date" name="due"></label></div><label>Label<select name="label"><option>None</option><option>Frontend</option><option>Backend</option></select></label><div class="row"><button type="button" data-close="taskDialog">Cancel</button><button class="primary">Save task</button></div></form></dialog>
-<dialog id="branchDialog" aria-labelledby="branchHeading"><form id="branchForm"><div class="row"><h2 id="branchHeading">Generate branch name</h2><button type="button" class="plain" data-close="branchDialog" aria-label="Close branch form">✕</button></div><label>Repository<select id="branchRepo"><option>refline-studio/refline-web</option><option>refline-studio/refline-api</option></select></label><div class="form-grid"><label>Base branch<select id="branchBase"><option>main</option><option>develop</option></select></label><label>Type<select id="branchType"><option>feature</option><option>fix</option><option>hotfix</option><option>refactor</option><option>docs</option><option>test</option><option>chore</option></select></label></div><label>Branch name<input id="branchName" maxlength="128" required autofocus></label><button type="button" id="generate">Generate sample suggestion</button><p id="branchFeedback" role="status">Manual entry or simulated suggestion.</p><div class="row"><button type="button" data-close="branchDialog">Cancel</button><button class="primary">Review branch</button></div></form></dialog>
+  <aside class="sidebar">
+    <div class="brand"><svg class="brand-mark" viewBox="0 0 42 42" aria-hidden="true"><path d="M6 36V25a8 8 0 0 1 8-8h17M14 17 26 5" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="31" cy="17" r="4.7" fill="currentColor"/><circle cx="26" cy="5" r="4.7" fill="currentColor"/></svg>refline</div>
+    <div class="workspace"><span data-icon="box"></span><strong>CodeEnd Studio</strong></div>
+    <nav class="nav" aria-label="Workspace">
+      <p class="nav-label">Workspace</p>
+      <span class="nav-item"><span data-icon="home"></span>Overview</span>
+      <span class="nav-item"><span data-icon="checkSquare"></span>My tasks</span>
+      <span class="nav-item active" aria-current="page"><span data-icon="board"></span>Project board</span>
+      <span class="nav-item"><span data-icon="activity"></span>Activity</span>
+      <p class="nav-label">Development</p>
+      <span class="nav-item"><span data-icon="database"></span>Repositories</span>
+      <span class="nav-item"><span data-icon="branch"></span>Branches</span>
+      <span class="nav-item"><span data-icon="users"></span>Members</span>
+    </nav>
+    <div class="sidebar-footer">
+      <span class="nav-item"><span data-icon="settings"></span>Settings</span>
+      <div class="profile row"><span class="avatar" aria-hidden="true">TT</span><strong>Thirawat</strong></div>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div class="breadcrumb row">
+        <button id="toggleSidebar" class="plain icon-button desktop-menu" aria-label="Toggle sidebar" aria-expanded="true"><span data-icon="menu"></span></button>
+        <details class="mobile mobile-nav"><summary>refline · Menu</summary><nav aria-label="Mobile workspace"><span>Overview</span><span>My tasks</span><span aria-current="page">Project board</span><span>Activity</span><span>Repositories</span><span>Branches</span><span>Members</span><span>Settings</span></nav></details>
+        <span>CodeEnd Studio</span><span class="divider">/</span><strong class="repo">api-service</strong>
+      </div>
+      <div class="top-actions row">
+        <div class="search-box"><span data-icon="search"></span><input id="search" type="search" aria-label="Search tasks" placeholder="Search"><kbd>Ctrl K</kbd></div>
+        <div class="theme-control"><span data-icon="sun"></span><select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark" selected>Dark</option></select></div>
+      </div>
+    </header>
+    <div class="content">
+      <div class="heading">
+        <h1>Project board</h1>
+        <div class="heading-actions row">
+          <div class="team" aria-label="Workspace members">
+            <span class="avatar" data-person="Jordan Doe" title="Jordan Doe">JD</span>
+            <span class="avatar" data-person="Alex Chen" title="Alex Chen">AC</span>
+            <span class="avatar" data-person="Marcus Reed" title="Marcus Reed">MR</span>
+            <span class="avatar" data-person="Mina Park" title="Mina Park">MP</span>
+          </div>
+          <button class="primary icon-label" id="newTask"><span data-icon="plus"></span>New task</button>
+        </div>
+      </div>
+      <div class="toolbar">
+        <div class="segment" aria-label="Task view">
+          <button class="icon-label" id="boardView" aria-pressed="true"><span data-icon="board"></span>Board</button>
+          <button class="icon-label" id="listView" aria-pressed="false"><span data-icon="list"></span>List</button>
+        </div>
+        <div class="toolbar-actions row">
+          <label class="filter-control"><span data-icon="filter"></span><select id="priorityFilter" aria-label="Priority filter"><option value="">Filter</option><option>High</option><option>Medium</option><option>Low</option><option>Urgent</option></select></label>
+          <label class="filter-control"><span data-icon="sort"></span><select id="sort" aria-label="Sort tasks"><option value="default">Sort</option><option value="priority">Priority</option><option value="title">Title</option><option value="id">Task ID</option></select></label>
+          <select id="mobileStatus" class="mobile" aria-label="Board status"><option value="todo">To do</option><option value="in_progress">In progress</option><option value="done">Done</option></select>
+        </div>
+      </div>
+      <div class="layout" id="layout">
+        <div id="boardRegion"><div class="board" id="board"></div><p role="status" id="boardMessage"></p><button id="retry" hidden>Retry</button><details class="preview-control"><summary>Preview states</summary><div><label>Board state<select id="state" aria-label="Preview state"><option value="normal">All tasks</option><option value="loading">Loading</option><option value="empty">Empty</option><option value="error">Error</option></select></label></div></details></div>
+        <aside class="detail" id="detail" hidden aria-label="Task detail"></aside>
+      </div>
+    </div>
+  </main>
+</div>
+<dialog id="taskDialog" aria-labelledby="taskHeading"><form id="taskForm" aria-labelledby="taskHeading"><div class="row"><h2 id="taskHeading">New task</h2><button type="button" class="plain" data-close="taskDialog" aria-label="Close task form">✕</button></div><label>Title<input name="title" required maxlength="160" autofocus></label><label>Description<textarea name="description" maxlength="6000"></textarea></label><label>Repository<select name="repository"><option>codeend-studio/api-service</option></select></label><div class="form-grid"><label>Status<select name="status"><option value="todo">To do</option><option value="in_progress">In progress</option><option value="done">Done</option></select></label><label>Priority<select name="priority"><option>Medium</option><option>High</option><option>Low</option><option>Urgent</option></select></label><label>Assignee<select name="assignee"><option>Unassigned</option><option>Jordan Doe</option><option>Alex Chen</option><option>Marcus Reed</option><option>Mina Park</option></select></label><label>Due date<input type="date" name="due"></label></div><label>Label<select name="label"><option>None</option><option>Feature</option><option>Testing</option><option>Docs</option><option>Bug</option><option>Chore</option></select></label><div class="row"><button type="button" data-close="taskDialog">Cancel</button><button class="primary">Save task</button></div></form></dialog>
+<dialog id="branchDialog" aria-labelledby="branchHeading"><form id="branchForm"><div class="row"><h2 id="branchHeading">Generate branch name</h2><button type="button" class="plain" data-close="branchDialog" aria-label="Close branch form">✕</button></div><label>Repository<select id="branchRepo"><option>codeend-studio/api-service</option><option>codeend-studio/web-app</option></select></label><div class="form-grid"><label>Base branch<select id="branchBase"><option>main</option><option>develop</option></select></label><label>Type<select id="branchType"><option>feature</option><option>fix</option><option>hotfix</option><option>refactor</option><option>docs</option><option>test</option><option>chore</option></select></label></div><label>Branch name<input id="branchName" maxlength="128" required autofocus></label><button type="button" id="generate">Generate sample suggestion</button><p id="branchFeedback" role="status">Manual entry or simulated suggestion.</p><div class="row"><button type="button" data-close="branchDialog">Cancel</button><button class="primary">Review branch</button></div></form></dialog>
 <dialog id="confirmDialog" aria-labelledby="confirmHeading"><form id="confirmForm"><h2 id="confirmHeading">Confirm branch creation</h2><p>Preview creation of this branch in the selected repository.</p><p id="confirmContext"></p><code id="confirmName"></code><p class="sub">This prototype uses sample data and performs no GitHub request.</p><div class="row"><button type="button" data-close="confirmDialog">Cancel</button><button class="primary">Simulate creation</button></div></form></dialog>
 <script>
 const $=id=>document.getElementById(id);
 const statuses={todo:'To do',in_progress:'In progress',done:'Done'};
 const tasks=[
-{id:24,title:'Implement GitHub OAuth login',description:'Build the sign-in and callback experience with session handling.',status:'in_progress',priority:'High',assignee:'Jamie Doe',label:'Backend'},
-{id:25,title:'Create workspace onboarding',status:'todo',priority:'High',assignee:'Alex Chen',label:'Frontend'},
-{id:26,title:'Add repository selector',status:'todo',priority:'Medium',assignee:'Jamie Doe',label:'Frontend'},
-{id:27,title:'Design task creation modal',status:'in_progress',priority:'Medium',assignee:'Alex Chen',label:'Frontend'},
-{id:21,title:'Define semantic theme tokens',status:'done',priority:'Low',assignee:'Jamie Doe',label:'Frontend',branch:'feature/021-theme-tokens'},
-{id:22,title:'Document API error format',status:'done',priority:'Medium',assignee:'Alex Chen',label:'Backend'}];
+  {id:26,title:'Add API rate limiting',status:'todo',priority:'Medium',assignee:'Alex Chen',label:'Feature',proposal:'feature/026-rate-limit'},
+  {id:27,title:'Write integration tests',status:'todo',priority:'Low',assignee:'Marcus Reed',label:'Testing',proposal:'test/027-auth-flow'},
+  {id:28,title:'Update API docs',status:'todo',priority:'Medium',assignee:'Mina Park',label:'Docs',proposal:'docs/028-api'},
+  {id:24,title:'Google authentication',description:'Add Google OAuth 2.0 sign-in with token verification and account linking.',status:'in_progress',priority:'High',assignee:'Jordan Doe',label:'Feature',due:'2026-12-24',proposal:'feature/024-google-authentication'},
+  {id:25,title:'User profile endpoint',status:'in_progress',priority:'Medium',assignee:'Alex Chen',label:'Feature',proposal:'feature/025-user-profile'},
+  {id:29,title:'Fix token expiry',status:'in_progress',priority:'High',assignee:'Marcus Reed',label:'Bug',proposal:'fix/029-token-expiry'},
+  {id:22,title:'Set up project structure',status:'done',priority:'High',assignee:'Mina Park',label:'Chore',branch:'chore/022-setup'},
+  {id:23,title:'Email authentication',status:'done',priority:'Medium',assignee:'Jordan Doe',label:'Feature',branch:'feature/023-email-auth'}
+];
 let selected=null,editing=null;
 const snapshots=new Map();
 function snapshot(dialog){return Array.from(dialog.querySelectorAll("input,select,textarea")).map(x=>x.value).join("\u0000")}
@@ -47,34 +325,280 @@ function dismiss(dialog){if(snapshots.has(dialog)&&snapshot(dialog)!==snapshots.
 function focusCard(id){const card=Array.from(document.querySelectorAll("[data-task-id]")).find(node=>node.dataset.taskId===String(id));if(card&&card.getClientRects().length)card.focus();else $("newTask").focus()}
 const el=(tag,text,cls)=>{const x=document.createElement(tag);x.textContent=text;if(cls)x.className=cls;return x};
 const taskId=t=>'REF-'+String(t.id).padStart(3,'0');
-function render(){
- $('board').replaceChildren();$('boardMessage').textContent='';$('retry').hidden=true;
- if($('state').value!=='normal'){$('boardMessage').textContent={loading:'Loading tasks…',empty:'No tasks yet. Create your first task.',error:'Unable to load tasks.'}[$('state').value];$('retry').hidden=$('state').value!=='error';return}
- for(const [status,title] of Object.entries(statuses)){
- const column=el('section','','column');column.dataset.status=status;column.classList.toggle('mobile-active',status===$('mobileStatus').value);
- const matches=tasks.filter(t=>t.status===status&&(! $('priorityFilter').value||t.priority===$('priorityFilter').value)&& (taskId(t)+' '+t.title).toLowerCase().includes($('search').value.toLowerCase()));
- const head=el('div','','column-head');head.append(el('span','','dot'),el('h3',title),el('span',matches.length,'count'));column.append(head);
- for(const t of matches){const card=el('button','','card');card.type='button';card.dataset.taskId=t.id;card.classList.toggle('selected',selected===t);card.append(el('small',taskId(t)),el('strong',t.title));if(t.branch)card.append(el('code',t.branch));const foot=el('div','','card-end');foot.append(el('small',t.priority+' · '+(t.label||'None')),el('span',(t.assignee||'U').split(' ').map(v=>v[0]).join(''),'avatar'));card.append(foot);card.onclick=()=>{selected=t;render();showDetail()};column.append(card)}
- if(!matches.length)column.append(el('small','No matching tasks'));$('board').append(column)}
+const paths={
+  home:'<path d="m3 10 9-7 9 7v10H15v-7H9v7H3Z"/>',
+  checkSquare:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 12 3 3 7-7"/>',
+  board:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
+  activity:'<path d="M2 12h5l4-9 3 18 3-9h5"/>',
+  database:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>',
+  branch:'<circle cx="6" cy="4" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="20" r="2.5"/><path d="M6 7v10M18 8c0 5-4 7-12 7"/>',
+  users:'<circle cx="10" cy="7" r="3"/><path d="M3 21v-2a7 7 0 0 1 14 0v2M17 4a3 3 0 0 1 0 6M19 13a5 5 0 0 1 2 5v3"/>',
+  settings:'<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="8"/>',
+  box:'<path d="m12 3 9 5v8l-9 5-9-5V8ZM3 8l9 5 9-5M12 13v8"/>',
+  menu:'<path d="M3 5h18M3 12h13M3 19h18"/>',
+  search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  list:'<path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/>',
+  filter:'<path d="M3 4h18l-7 8v7l-4 2v-9Z"/>',
+  sort:'<path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/>',
+  close:'<path d="m6 6 12 12M18 6 6 18"/>',
+  edit:'<path d="m15 5 4 4M4 20l1-5L17 3l4 4L9 19Z"/>',
+  circle:'<circle cx="12" cy="12" r="8"/>',
+  priority:'<path d="M4 20v-5m8 5V9m8 11V3"/>',
+  user:'<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 11h18"/>',
+  chevron:'<path d="m6 9 6 6 6-6"/>',
+  check:'<path d="m5 12 5 5L20 7"/>'
+};
+function icon(name){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('class','icon');
+  svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('aria-hidden','true');
+  svg.innerHTML=paths[name];
+  return svg;
 }
-function syncDetailBackground(){const blocked=matchMedia("(max-width:767px)").matches&&!$("detail").hidden;for(const part of document.querySelectorAll(".sidebar,.topbar,.heading,.toolbar,#boardRegion"))part.inert=blocked;}
-window.addEventListener("resize",syncDetailBackground);
-function showDetail(){const t=selected,d=$('detail');d.hidden=false;syncDetailBackground();d.replaceChildren();const top=el('div','','row'),close=el('button','Close');close.onclick=()=>{d.hidden=true;syncDetailBackground();selected=null;render();focusCard(t.id)};top.append(el('small',taskId(t)),close);d.append(top,el('h2',t.title),el('p',t.description||'No description','sub'));const section=el('div','','section');const status=el('select','');status.setAttribute('aria-label','Task status');for(const [key,value]of Object.entries(statuses)){const option=el('option',value);option.value=key;status.append(option)}status.value=t.status;status.onchange=()=>{t.status=status.value;render()};const edit=el('button','Edit task');edit.id='editTask';edit.onclick=()=>openTask(t);section.append(el('h3','Properties'),status,el('p','Priority: '+t.priority),el('p','Assignee: '+t.assignee),edit);d.append(section);const branch=el('div','','section');branch.append(el('h3','Git branch'));const box=el('div','','branchbox');box.append(el('small',t.branch?'Created · simulated':'No branch created'),el('code',t.branch||'main → new branch'));branch.append(box);const generate=el('button','Generate branch name','primary');generate.id='openBranch';generate.onclick=()=>{$('branchForm').reset();$('branchName').value='';$('branchFeedback').textContent='Manual entry or simulated suggestion.';openDialog($('branchDialog'))};branch.append(generate);d.append(branch);close.focus()}
-function openTask(t){editing=t;$('taskHeading').textContent=t?'Edit task':'New task';$('taskForm').reset();if(t)for(const key of ['title','description','status','priority','assignee','due','label'])if(t[key])$('taskForm').elements[key].value=t[key];openDialog($('taskDialog'))}
+for(const placeholder of document.querySelectorAll('[data-icon]')) placeholder.replaceWith(icon(placeholder.dataset.icon));
+function iconButton(name,label,onClick){
+  const button=el('button','','plain icon-button');
+  button.type='button';
+  button.setAttribute('aria-label',label);
+  button.title=label;
+  button.append(icon(name));
+  button.onclick=onClick;
+  return button;
+}
+function avatar(name){
+  const initials=(name||'Unassigned').split(' ').map(word=>word[0]).join('');
+  const badge=el('span',initials,'avatar');
+  badge.dataset.person=name||'Unassigned';
+  badge.title=name||'Unassigned';
+  badge.setAttribute('aria-label',name||'Unassigned');
+  return badge;
+}
+function priorityBadge(priority){
+  const badge=el('span','','priority');
+  const bars=el('span','','priority-bars');
+  bars.setAttribute('aria-hidden','true');
+  bars.append(el('i',''),el('i',''),el('i',''));
+  badge.dataset.priority=priority;
+  badge.append(bars,el('span',priority));
+  return badge;
+}
+function makeCard(task){
+  const card=el('button','','card');
+  card.type='button';
+  card.dataset.taskId=task.id;
+  card.classList.toggle('selected',selected===task);
+  const top=el('span','','card-top');
+  top.append(el('small',taskId(task)),priorityBadge(task.priority));
+  card.append(top,el('strong',task.title));
+  if(task.label&&task.label!=='None'){
+    const pill=el('span',task.label,'label-pill');
+    pill.dataset.label=task.label;
+    card.append(pill);
+  }
+  const name=task.branch||task.proposal;
+  const branch=el('span','','card-branch');
+  if(name) branch.append(icon('branch'),el('code',name));
+  if(name) card.append(branch);
+  const foot=el('span','','card-end');
+  foot.append(el('span',task.branch?'Created · simulated':task.proposal?'Suggested':'No branch','branch-state'),avatar(task.assignee));
+  card.append(foot);
+  card.onclick=()=>{selected=task;render();showDetail()};
+  return card;
+}
+function render(){
+  $('board').replaceChildren();
+  $('boardMessage').textContent='';
+  $('retry').hidden=true;
+  if($('state').value!=='normal'){
+    $('boardMessage').textContent={loading:'Loading tasks…',empty:'No tasks yet. Create your first task.',error:'Unable to load tasks.'}[$('state').value];
+    $('retry').hidden=$('state').value!=='error';
+    return;
+  }
+  for(const [status,title] of Object.entries(statuses)){
+    const column=el('section','','column');
+    column.dataset.status=status;
+    column.classList.toggle('mobile-active',status===$('mobileStatus').value);
+    const matches=tasks.filter(task=>task.status===status&&(!$('priorityFilter').value||task.priority===$('priorityFilter').value)&&(taskId(task)+' '+task.title).toLowerCase().includes($('search').value.toLowerCase()));
+    const sorters={priority:(a,b)=>['Urgent','High','Medium','Low'].indexOf(a.priority)-['Urgent','High','Medium','Low'].indexOf(b.priority),title:(a,b)=>a.title.localeCompare(b.title),id:(a,b)=>a.id-b.id};
+    if(sorters[$('sort').value]) matches.sort(sorters[$('sort').value]);
+    const head=el('div','','column-head');
+    const dot=el('span','','dot');
+    dot.setAttribute('aria-hidden','true');
+    if(status==='done') dot.append(icon('check'));
+    head.append(dot,el('h3',title),el('span',matches.length,'count'),iconButton('plus','Add task to '+title,()=>openTask(null,status)));
+    column.append(head);
+    for(const task of matches) column.append(makeCard(task));
+    if(!matches.length) column.append(el('small','No matching tasks'));
+    const add=el('button','','plain add-card');
+    add.type='button';
+    add.dataset.addStatus=status;
+    add.append(icon('plus'),el('span','Add task'));
+    add.onclick=()=>openTask(null,status);
+    column.append(add);
+    $('board').append(column);
+  }
+}
+function syncDetailBackground(){
+  const blocked=matchMedia('(max-width:767px)').matches&&!$('detail').hidden;
+  for(const part of document.querySelectorAll('.sidebar,.topbar,.heading,.toolbar,#boardRegion')) part.inert=blocked;
+}
+window.addEventListener('resize',syncDetailBackground);
+function closeDetail(){
+  const id=selected.id;
+  $('detail').hidden=true;
+  syncDetailBackground();
+  selected=null;
+  render();
+  focusCard(id);
+}
+function propertyRow(symbol,label,control){
+  const row=el('div','','property');
+  const caption=el('span','');
+  caption.append(icon(symbol),el('span',label));
+  row.append(caption,control);
+  return row;
+}
+function editProperty(task,field,text,extra){
+  const button=el('button','','property-value');
+  button.type='button';
+  button.setAttribute('aria-label','Edit '+field);
+  if(extra) button.append(extra);
+  button.append(el('span',text,'value'),icon('chevron'));
+  button.onclick=()=>openTask(task,task.status,field);
+  return button;
+}
+function openBranchDialog(task,field='branchName'){
+  $('branchForm').reset();
+  $('branchName').value=task.proposal||'';
+  if(task.base) $('branchBase').value=task.base;
+  $('branchFeedback').textContent=task.proposal?'Suggested · sample branch name':'Manual entry or simulated suggestion.';
+  openDialog($('branchDialog'));
+  $(field).focus();
+}
+function branchPreview(task){
+  const branch=el('div','','section');
+  const heading=el('h3','');
+  heading.append(icon('branch'),el('span','Git Branch'));
+  const box=el('div','','branchbox');
+  const base=el('span','','branch-node');
+  base.append(icon('branch'),el('code',task.base||'main'));
+  const route=el('span','','branch-route');
+  route.setAttribute('aria-hidden','true');
+  const target=el('span','','branch-node target');
+  const name=task.branch||task.proposal||'New branch';
+  target.append(icon('branch'),el('code',name));
+  box.append(base,route,target,el('span',task.branch?'Created · simulated':task.proposal?'Suggested · awaiting creation':'No branch created','branch-state'));
+  const field=(label,text,focus)=>{
+    const container=el('div','','preview-field');
+    const button=el('button','','property-value');
+    button.type='button';
+    button.setAttribute('aria-label','Edit '+label.toLowerCase());
+    button.append(icon('branch'),el('span',text,'value'),icon('chevron'));
+    button.onclick=()=>openBranchDialog(task,focus);
+    container.append(el('span',label),button);
+    return container;
+  };
+  const create=el('button','','primary icon-label');
+  create.id='openBranch';
+  create.append(icon('branch'),el('span','Create branch'));
+  create.onclick=()=>openBranchDialog(task);
+  branch.append(heading,box,field('Base branch',task.base||'main','branchBase'),field('Branch name',task.proposal||'Generate or enter name','branchName'),create);
+  return branch;
+}
+function showDetail(moveFocus=true){
+  const task=selected;
+  const detail=$('detail');
+  detail.hidden=false;
+  syncDetailBackground();
+  detail.replaceChildren();
+  const top=el('div','','detail-top');
+  const tools=el('div','','row');
+  const close=iconButton('close','Close task detail',closeDetail);
+  close.id='closeDetail';
+  const edit=iconButton('edit','Edit task',()=>openTask(task));
+  edit.id='editTask';
+  tools.append(edit,close);
+  top.append(el('strong',taskId(task)),tools);
+  detail.append(top,el('h2',task.title),el('p',task.description||'No description','description'));
+  const properties=el('div','','properties');
+  const status=el('select','');
+  status.setAttribute('aria-label','Task status');
+  for(const [key,value] of Object.entries(statuses)){
+    const option=el('option',value);
+    option.value=key;
+    status.append(option);
+  }
+  status.value=task.status;
+  status.onchange=()=>{task.status=status.value;render()};
+  const date=task.due?new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(task.due+'T00:00:00Z')):'No due date';
+  properties.append(
+    propertyRow('circle','Status',status),
+    propertyRow('priority','Priority',editProperty(task,'priority',task.priority)),
+    propertyRow('user','Assignee',editProperty(task,'assignee',task.assignee||'Unassigned',avatar(task.assignee))),
+    propertyRow('calendar','Due date',editProperty(task,'due',date))
+  );
+  detail.append(properties,branchPreview(task));
+  if(moveFocus) close.focus();
+}
+function openTask(task,status='todo',field='title'){
+  editing=task;
+  $('taskHeading').textContent=task?'Edit task':'New task';
+  $('taskForm').reset();
+  $('taskForm').elements.status.value=status;
+  if(task) for(const key of ['title','description','status','priority','assignee','due','label']){
+    if(task[key]) $('taskForm').elements[key].value=task[key];
+  }
+  openDialog($('taskDialog'));
+  $('taskForm').elements[field].focus();
+}
 $('newTask').onclick=()=>openTask(null);
-$('taskForm').onsubmit=e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.target));if(editing)Object.assign(editing,values);else tasks.push({id:Math.max(...tasks.map(t=>t.id))+1,...values});$('taskDialog').close();render();if(selected){showDetail();$('editTask').focus()}else $('newTask').focus()};
+$('taskForm').onsubmit=event=>{
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target));
+  let saved=editing;
+  if(saved) Object.assign(saved,values);
+  else {
+    saved={id:Math.max(...tasks.map(task=>task.id))+1,...values};
+    tasks.push(saved);
+  }
+  $('taskDialog').close();
+  render();
+  if(editing&&selected===saved){
+    showDetail();
+    $('editTask').focus();
+  }else focusCard(saved.id);
+};
 $('generate').onclick=()=>{$('branchName').value=$('branchType').value+'/'+String(selected.id).padStart(3,'0')+'-'+selected.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,100);$('branchFeedback').textContent='Suggested · sample 9Router response'};
 $('branchForm').onsubmit=e=>{e.preventDefault();const name=$('branchName').value;if(!/^[a-z0-9][a-z0-9_-]*(\/[a-z0-9][a-z0-9_-]*)*$/.test(name)||/[-_]$/.test(name)){$('branchFeedback').textContent='Enter a valid lowercase branch name.';return}$('confirmContext').textContent=$('branchRepo').value+' · Base: '+$('branchBase').value;$('confirmName').textContent=name;$('branchDialog').close();openDialog($('confirmDialog'))};
-$('confirmForm').onsubmit=e=>{e.preventDefault();selected.branch=$('confirmName').textContent;$('confirmDialog').close();render();showDetail();$('openBranch').focus()};
+$('confirmForm').onsubmit=e=>{e.preventDefault();selected.branch=$('confirmName').textContent;selected.base=$('branchBase').value;selected.proposal='';$('confirmDialog').close();render();showDetail();$('openBranch').focus()};
 function cancelConfirmation(){ $('confirmDialog').close(); $('branchDialog').showModal(); $('branchName').focus() }
 for(const id of ['taskDialog','branchDialog','confirmDialog'])$(id).addEventListener('cancel',event=>{event.preventDefault();if(id==='confirmDialog')cancelConfirmation();else dismiss($(id))});
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{if(b.dataset.close==='confirmDialog')cancelConfirmation();else dismiss($(b.dataset.close))});
 $('theme').onchange=e=>document.documentElement.dataset.theme=e.target.value;
-for(const id of ['search','priorityFilter','state','mobileStatus'])$(id).addEventListener('input',render);
+for(const id of ['search','priorityFilter','sort','state','mobileStatus'])$(id).addEventListener('input',render);
 $('retry').onclick=()=>{$('state').value='normal';render()};
 function setView(list){$('layout').classList.toggle('list',list);$('boardView').setAttribute('aria-pressed',!list);$('listView').setAttribute('aria-pressed',list)}
 $('boardView').onclick=()=>setView(false);$('listView').onclick=()=>setView(true);
+$('toggleSidebar').onclick=()=>{
+  const collapsed=document.querySelector('.app').classList.toggle('sidebar-collapsed');
+  $('toggleSidebar').setAttribute('aria-expanded',!collapsed);
+};
+document.addEventListener('keydown',event=>{
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'&&!$('search').closest('[inert]')&&!document.querySelector('dialog[open]')){
+    event.preventDefault();
+    $('search').focus();
+  }
+});
 render();
+if(matchMedia('(min-width:1280px)').matches){
+  selected=tasks.find(task=>task.id===24);
+  render();
+  showDetail(false);
+}
 </script>
 </body>
 </html>

@@ -68,9 +68,10 @@ try {
   };
   await send('Page.enable');
   await send('Runtime.enable');
+  await setSize(1586,992);
   await send('Page.navigate', { url });
   for (let i=0;i<100;i++) { if(await evaluate('!!document.querySelector(".card")')) break; await delay(50); }
-  await check('sample task board rendered', 'document.querySelectorAll(".card").length===6');
+  await check('sample task board rendered', 'document.querySelectorAll(".card").length===8');
   await check('Local Inter and IBM Plex Sans Thai loaded', `Promise.all([document.fonts.load('400 14px Inter','Refline'),document.fonts.load('400 14px "IBM Plex Sans Thai"','งานภาษาไทย')]).then(fonts=>fonts.every(group=>group.length>0&&group.every(font=>font.status==='loaded')))`);
   await send('DOM.enable');
   await send('CSS.enable');
@@ -83,6 +84,32 @@ try {
   assert(renderedFonts.some(font => font.familyName.includes('IBM Plex Sans Thai') && font.isCustomFont && font.glyphCount>0),'IBM Plex Sans Thai glyphs rendered: '+JSON.stringify(renderedFonts));
   console.log('PASS Latin and Thai glyphs rendered using local requested fonts');
   await evaluate('document.querySelector("#fontProbe").remove();true');
+  await check('Reference desktop starts with selected task and inline detail','document.querySelector("[data-task-id=\\"24\\"]").classList.contains("selected") && !document.querySelector("#detail").hidden && getComputedStyle(document.querySelector("#detail")).position!=="fixed" && document.querySelector("#boardRegion").getBoundingClientRect().right<=document.querySelector("#detail").getBoundingClientRect().left+1');
+  await check('Reference board has three columns with 3, 3 and 2 tasks','[...document.querySelectorAll(".column .count")].map(node=>node.textContent).join(",")==="3,3,2"');
+  await check('Suggested branch preview matches naming policy','document.querySelector("#detail .branch-node.target code").textContent==="feature/024-google-authentication" && document.querySelector("#detail .branchbox").textContent.includes("Suggested")');
+  await screen('1586-dark-reference');
+  await change('theme','light');
+  await check('Light theme card and text switch immediately','getComputedStyle(document.querySelector(".card")).backgroundColor==="rgb(255, 255, 255)" && getComputedStyle(document.querySelector(".card")).color==="rgb(24, 24, 27)"');
+  await screen('1586-light-reference');
+  await click('#detail [aria-label="Edit base branch"]');
+  await check('Branch preview opens modal with selected base and suggested name','document.querySelector("#branchDialog").open && document.activeElement.id==="branchBase" && document.querySelector("#branchBase").value==="main" && document.querySelector("#branchName").value==="feature/024-google-authentication"');
+  await click('[data-close="branchDialog"]');
+  await click('#detail [aria-label="Edit priority"]');
+  await check('Detail property editing uses modal','document.querySelector("#taskDialog").open && document.activeElement.name==="priority"');
+  await click('[data-close="taskDialog"]');
+  await click('#closeDetail');
+  await click('#toggleSidebar');
+  await check('Sidebar toggle collapses navigation','document.querySelector(".app").classList.contains("sidebar-collapsed")');
+  await click('#toggleSidebar');
+  await click('[data-add-status="done"]');
+  await check('Column add task presets status','document.querySelector("#taskDialog").open && document.querySelector("#taskForm [name=status]").value==="done"');
+  await click('[data-close="taskDialog"]');
+  await change('sort','priority');
+  await check('Priority sorting within column','document.querySelector(".column[data-status=\\"todo\\"] .card").dataset.taskId==="26"');
+  await change('sort','default');
+  await change('priorityFilter','High');
+  await check('Priority filter limits cards','document.querySelectorAll(".card").length===3');
+  await change('priorityFilter','');
   for (const width of [1280, 390, 360]) {
     await setSize(width, 900);
     for (const theme of ['light','dark']) {
@@ -113,7 +140,7 @@ try {
     if(width===390) await screen(width+'-light-branch');
     await change('theme','dark');
     await click('[data-close="branchDialog"]');
-    await click('#detail .row button');
+    await click('#closeDetail');
     await check(width+'px close detail returns focus','document.activeElement.dataset.taskId==="24"');
     await check(width+'px close detail restores board access','!document.querySelector("#boardRegion").inert');
     await change('mobileStatus','todo');
@@ -137,10 +164,10 @@ try {
   await evaluate('document.querySelector("#taskForm [name=title]").value="Long task "+ "x".repeat(145);true');
   await screen('1280-light-task');
   await click('#taskForm button.primary');
-  await check('Task saved','document.querySelectorAll(".card").length===7');
-  await click('[data-task-id="28"]');
+  await check('Task saved','document.querySelectorAll(".card").length===9');
+  await click('[data-task-id="30"]');
   await check('Long title detail wraps without horizontal overflow','document.querySelector("#detail").scrollWidth<=document.querySelector("#detail").clientWidth+1');
-  await click('#detail .row button');
+  await click('#closeDetail');
   await click('[data-task-id="24"]');
   await click('#editTask');
   await evaluate('document.querySelector("#taskForm [name=title]").value="Renamed OAuth task";true');
@@ -156,7 +183,7 @@ try {
   await click('#branchForm button.primary');
   await click('#confirmForm button.primary');
   await check('Fake branch outcome shown','document.querySelector("#detail .branchbox").textContent.includes("Created · simulated")');
-  await click('#detail .row button');
+  await click('#closeDetail');
   await click('#listView');
   await check('List mode selected','document.querySelector("#listView").getAttribute("aria-pressed")==="true"');
   await click('#boardView');
@@ -168,7 +195,7 @@ try {
     await check(state+' state', 'document.querySelector("#boardMessage").textContent.length>0 && document.querySelectorAll(".card").length===0');
   }
   await click('#retry');
-  await check('Error retry restores board','document.querySelectorAll(".card").length===7');
+  await check('Error retry restores board','document.querySelectorAll(".card").length===9');
   // At 200% page zoom the CSS viewport is half the physical viewport.
   for (const [width,height] of [[640,450],[195,450],[180,450]]) {
     await setSize(width,height,2);
@@ -192,3 +219,4 @@ try {
   if (ws) ws.close();
   browser.kill();
 }
+
