@@ -76,10 +76,11 @@ Phase 07 implementation and local verification are recorded in [PHASE_07_REVIEW.
 - [x] Desktop/mobile, keyboard, zoom and theme validation (local browser emulation)
 - [x] Authorized independent review (scoped architecture/security review, no verified defects)
 - [x] Full disposable Compose smoke rebuild
-- [ ] Full-stack domain E2E across frontend, Go and PostgreSQL with fake providers
-- [ ] Comprehensive runtime request/response contract drift checks
+- [x] Full-stack domain E2E across frontend, Go and PostgreSQL with fake providers
+- [x] Runtime request/response contract drift checks (all 42 documented operations exercised)
+- [ ] Independent review of the new E2E, contract validator and CI changes
 
-Phase 08 verification and independent review are recorded in [PHASE_08_REVIEW.md](docs/PHASE_08_REVIEW.md). Remaining validation gaps are listed above. Live provider verification remains open.
+Phase 08 verification and independent review are recorded in [PHASE_08_REVIEW.md](docs/PHASE_08_REVIEW.md). The domain E2E and runtime contract coverage gaps have been addressed. Review of the new test changes is pending at the user's direction. Live provider verification remains open.
 
 ## Phase 09 — Deployment
 

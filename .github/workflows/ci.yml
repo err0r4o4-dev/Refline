@@ -54,3 +54,6 @@ jobs:
       - name: Disposable Compose and migration smoke test
         shell: pwsh
         run: ./tests/foundation-smoke.ps1
+      - name: Full-stack domain and runtime OpenAPI checks
+        shell: pwsh
+        run: ./tests/domain-e2e.ps1

@@ -2,7 +2,7 @@
 
 Date — 2026-12-20
 
-Status — local fixture validation, full Compose smoke rebuild and scoped independent architecture/security review passed on `feature/phase-8` at `d26a937`. Phase closure remains pending two validation coverage gaps.
+Status — local fixture validation, full Compose smoke rebuild and scoped independent architecture/security review passed in the first Phase 08 session. The follow-up full-stack domain E2E and runtime contract validation passed. Independent review of the follow-up test and CI changes remains pending at the user's direction.
 
 ## Changes
 
@@ -26,8 +26,9 @@ Status — local fixture validation, full Compose smoke rebuild and scoped indep
 | Git diff, new-file whitespace and masked credential-pattern scan | PASS |
 | Independent architecture/security review | PASS (scoped redacted evidence, no verified code/security defects) |
 | Full Compose smoke rebuild | PASS (authorized disposable project, four database suites in 3.702s) |
-| Full-stack domain E2E | BLOCKED (domain browser fixture uses a fake API; full-stack smoke covers workspace operations) |
-| Comprehensive runtime contract drift checks | BLOCKED (targeted contract tests and generated type checks passed) |
+| Full-stack domain E2E | PASS (follow-up, real Next.js → Go → PostgreSQL with fake providers) |
+| Runtime contract drift checks | PASS (follow-up, 74 validated exchanges over 42/42 documented operations) |
+| Independent review of follow-up changes | BLOCKED (user selected Main-only work) |
 | Live provider, hosted CI and real-device tests | BLOCKED (outside local fixture scope) |
 
 The database suites exercised migration round trips, authentication, workspace authorization, repository access, invitations, signed webhooks, task management, AI suggestions and branch creation with fake providers. The first disposable database start encountered a PostgreSQL readiness race. Waiting for TCP readiness inside the container resolved it. Both temporary containers were removed.
@@ -40,10 +41,20 @@ The authorized `tests/foundation-smoke.ps1 -FrontendPort 13105 -ApiPort 18105 -D
 
 The user authorized one read-only independent reviewer. The reviewer inspected scoped source excerpts from the Phase 06 and 07 changes, relevant workspace/repository locking and authorization, AI request bounds and output validation, branch reservation and reconciliation, scoped SQL constraints, history visibility, HTTP/proxy controls, branch confirmation and checkout guidance, relevant integration assertions and Phase 08 changes. The reviewer found no verified code or security defects in the supplied evidence. The reviewer received redacted excerpts and actual test output from Main and did not run tests or inspect the entire repository. Model/provider independence was not verified.
 
-The review identified two validation gaps. The browser domain workflows use a fake API, whereas the real frontend-to-Go-to-PostgreSQL smoke covers workspace operations. Full-stack domain workflows remain unverified. The targeted contract suite and generated types also do not establish comprehensive runtime request/response drift detection. These are open Phase 08 validation items.
+The review identified two validation gaps. The browser domain workflows use a fake API, whereas the original real frontend-to-Go-to-PostgreSQL smoke covers workspace operations. The targeted contract suite and generated types also did not establish comprehensive runtime request/response drift detection. The follow-up work addresses both gaps.
+
+## Follow-up domain E2E and runtime contract verification
+
+- `tests/domain-e2e.ps1` runs a uniquely named `postgres:18.7` container with tmpfs on loopback and cleans it up. `backend/internal/database/domain_e2e_test.go` starts the real domain HTTP routers against a fresh database using the existing fake provider implementations. `tests/domain-e2e.mjs` starts the built Next.js frontend and drives its actual API proxy with separate browser-cookie clients. OAuth redirects are checked without visiting GitHub; the fixture completes authentication locally using fake codes.
+- `tools/openapi/runtime-contract.mjs` validates runtime operation matching, request parameters and bodies, documented response statuses, response headers and JSON schemas through the installed JSON Schema 2020-12 validator already locked with Redocly. The fixture asserts coverage of every documented operation. Signed webhooks are exercised directly against Go because the browser proxy excludes this route.
+- The final run validated 74 exchanges covering all 42 OpenAPI operations, including login, workspace and repository access, invitation acceptance and revocation, member roles, task and label CRUD, AI provider errors, branch creation and uncertain reconciliation, concurrent duplicate submission, permission denial, signed webhook acceptance and invalid signature rejection, and logout. Go integration reported `TestFullStackDomainDisposable` PASS (1.97s), package duration 2.105s. The fixture asserts exactly two provider branch mutations despite duplicate and replay requests.
+- The contract tool suite passed 9 tests, including rejection of missing required parameters, wrong formats, invalid dates, unexpected fields, undocumented response statuses, incorrect media types and malformed nested response objects. OpenAPI lint and generated type consistency passed. Coverage is across all operations and the observed success and error cases; every possible status and input combination was not exercised.
+- Go unit tests, vet, integration-tag vet and build passed. Frontend Vitest (75 tests), ESLint, Next typegen, TypeScript and production build passed. No production behavior or schema changes were needed. The CI workflow now runs the domain fixture after its foundation smoke step; hosted execution remains unverified.
+- The foundation smoke rerun passed, including all four original database integration suites (3.405s), and cleaned up its disposable Compose resources. The domain test is intentionally skipped in the foundation-only runner because it needs its own database and Node frontend; it ran successfully in the separate domain runner. Workflow YAML parsing, PowerShell parsing and Node syntax checks passed.
+- The full-stack domain scenario drives HTTP through the actual frontend proxy. Browser UI interactions remain covered by the separate Chrome fixture. The user selected Main-only work for the follow-up, so the previous scoped review remains valid for its original scope while independent review of the new test and CI diff is pending.
 
 ## Remaining work
 
-- Extend local domain E2E and runtime contract coverage to address the two review gaps before closing Phase 08.
+- Obtain independent review of the new domain E2E, contract validator and CI diff before closing Phase 08.
 - Verify GitHub App Contents write permission, live GitHub branch creation and 9Router compatibility within explicitly approved provider scopes.
 - Verify hosted CI and real devices when available. The persistent development database was outside the fixture scope.

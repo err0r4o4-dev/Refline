@@ -81,6 +81,15 @@ pwsh -NoProfile -File tests/foundation-smoke.ps1
 
 The script uses a uniquely named Compose project and temporary PostgreSQL storage. It exercises the frontend and Go health routes, database readiness failure, Goose migration up/down/up, and authentication, workspace, repository, invitation, webhook and task integration tests with fake providers. When the development stack is running, choose unused test ports with `-FrontendPort 13105 -ApiPort 18105 -DatabasePort 15435`. CI runs these checks using local services and fixtures.
 
+After the frontend build, install the OpenAPI tooling using `npm ci --prefix tools/openapi --ignore-scripts --no-audit --no-fund` if it is not already installed. Run the full-stack domain fixture with the local `postgres:18.7` image available:
+
+```powershell
+node --test tools/openapi/*.test.mjs
+pwsh -NoProfile -File tests/domain-e2e.ps1
+```
+
+The domain fixture uses the production Next.js server and same-origin forwarding, Go HTTP handlers with fake GitHub and naming providers, and a fresh PostgreSQL database in a uniquely named temporary container. It validates observed requests and responses against the OpenAPI schemas, asserts that every documented operation was exercised, and checks successful and denied workflows, idempotent replay and uncertain branch outcomes. The fixture uses loopback ports 13106 and 15436 by default, configurable with `-FrontendPort` and `-DatabasePort`. CI runs it after the foundation smoke test.
+
 ### AI branch naming (Phase 06)
 
 Configure the Go API with `AI_BASE_URL` (the 9Router OpenAI-compatible base URL ending in `/v1`), `AI_API_KEY`, `AI_MODEL` (selected model identifier `LLM-Model`), `AI_TIMEOUT` (a positive Go duration up to 10 seconds), and `AI_DAILY_LIMIT` (positive requests per workspace per UTC day). Leave all five variables empty to disable AI generation and keep manual naming available. Use HTTPS for remote gateways. HTTP is supported for local loopback and Docker Desktop's `host.docker.internal`.
