@@ -86,6 +86,8 @@ Phase 08 local verification and independent review are recorded in [PHASE_08_REV
 
 - [ ] Limit login starts per client using a trusted client address
 - [ ] Confirm hosting budget, Vercel/Railway/Cloudflare setup
+- [ ] Decide the hosting target: planned Vercel + Railway, or self-hosting with `docker compose` behind Cloudflare Tunnel (Cloudflare DNS only; Tunnel preferred over port forwarding), and choose the real domain and access scope (public or team only, optionally Cloudflare Access)
+- [ ] Production configuration for the chosen domain: GitHub OAuth callback URL, allowed origins, HTTPS and secure cookies, real secrets from environment variables only, PostgreSQL port never exposed
 - [ ] Restore and rollback validation
 - [ ] Authorized live smoke tests and production release
 

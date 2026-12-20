@@ -10,8 +10,8 @@ import { ActivityItem } from '../activity/activity-feed';
 import type { Activity,Member,PanelProps,Repository } from '../auth/api';
 import { NewTaskButton } from '../tasks/new-task-button';
 import { WorkspaceMembers } from '../workspace/workspace-members';
-import { LabelPills,PriorityBadge,StatusIcon } from '../tasks/task-badges';
-import { sortTasks,statusNames,type Label,type Status,type Task } from '../tasks/task-model';
+import { PriorityBadge,StatusIcon } from '../tasks/task-badges';
+import { sortTasks,statusNames,type Status,type Task } from '../tasks/task-model';
 
 const shown=5;
 
@@ -23,7 +23,6 @@ export function OverviewPanel(props:PanelProps) {
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`${base}/repositories`);
   const activity=usePages<Activity>(['activity',profile.user.id,workspaceId,''],`${base}/activity`);
   const members=usePages<Member>(['members',profile.user.id,workspaceId],`${base}/members`);
-  const labels=usePages<Label>(['labels',profile.user.id,workspaceId],`${base}/labels`);
   // Only loaded pages can be counted, so a count that may be higher carries a plus sign.
   const count=(query:{isSuccess:boolean;hasNextPage:boolean;incomplete:boolean},value:number)=>query.isSuccess?`${value}${query.hasNextPage||query.incomplete?'+':''}`:'–';
   const status=(value:Status)=>count(tasks,tasks.items.filter(task=>task.status===value).length);
@@ -48,7 +47,7 @@ export function OverviewPanel(props:PanelProps) {
       <Card title="My tasks" icon="checkSquare" href={link('my-tasks')}>
         {mine.isPending&&<LoadingState inline label="Loading tasks…"/>}<RequestError error={mine.error} onRetry={()=>mine.refetch()}/>
         {mine.isSuccess&&!open.length&&<p className="item-meta">No open tasks are assigned to you.</p>}
-        <ul className="overview-tasks">{open.map(task=><li key={task.id}><span className="item-meta">{task.display_id}</span><Link href={`${link('my-tasks')}?task=${task.id}`}>{task.title}</Link><LabelPills ids={task.label_ids} labels={labels.items}/><PriorityBadge priority={task.priority}/><span className="chip"><StatusIcon status={task.status}/>{statusNames[task.status]}</span></li>)}</ul>
+        <ul className="overview-tasks">{open.map(task=><li key={task.id}><span className="item-meta">{task.display_id}</span><Link href={`${link('my-tasks')}?task=${task.id}`}>{task.title}</Link><PriorityBadge priority={task.priority}/><span className="chip"><StatusIcon status={task.status}/>{statusNames[task.status]}</span></li>)}</ul>
       </Card>
     </div>
   </section>;

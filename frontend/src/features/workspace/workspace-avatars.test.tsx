@@ -16,7 +16,7 @@ const createdAt='2026-12-20T00:00:00Z';
 const profile:Profile={user:{id:'019abc00-0000-7000-8000-000000000001',github_id:'123',username:'title',avatar_url:avatarUrl},csrf_token:'fixture-csrf',theme:'system'};
 const workspace:Workspace={id,name:'CodeEnd Studio',slug:'codeend',task_prefix:'REF',branch_template:'{type}/{task_number}-{slug}',role:'owner',github_managed:false,created_at:createdAt};
 const repository={id:'019abc00-0000-7000-8000-000000000003',workspace_id:id,owner_name:'codeend',repo_name:'api-service',default_branch:'main',state:'active',html_url:'https://github.com/codeend/api-service'};
-const task={id:'task-1',display_id:'REF-001',task_number:1,title:'First task',status:'todo',priority:'low',position:'1',task_type:'fix',workspace_id:id,repository_id:repository.id,repository_state:'active',description:'',due_date:null,assignee_ids:[profile.user.id],label_ids:[],version:1,archived_at:null,created_at:createdAt,updated_at:createdAt};
+const task={id:'task-1',display_id:'REF-001',task_number:1,title:'First task',status:'todo',priority:'low',position:'1',task_type:'fix',workspace_id:id,repository_id:repository.id,repository_state:'active',description:'',due_date:null,assignee_ids:[profile.user.id],version:1,archived_at:null,created_at:createdAt,updated_at:createdAt};
 const activity={id:'activity-1',workspace_id:id,actor_id:profile.user.id,action:'task.created',resource_type:'task',resource_id:'task-1',outcome:'success',metadata:{},created_at:createdAt};
 
 beforeEach(()=>{

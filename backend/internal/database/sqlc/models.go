@@ -125,14 +125,6 @@ type InvitationRepository struct {
 	UpdatedAt            time.Time
 }
 
-type Label struct {
-	ID          uuid.UUID
-	WorkspaceID uuid.UUID
-	Name        string
-	Color       string
-	CreatedAt   time.Time
-}
-
 type OauthState struct {
 	StateHash   []byte
 	BrowserHash []byte
@@ -187,12 +179,6 @@ type TaskAssignee struct {
 	TaskID      uuid.UUID
 	UserID      uuid.UUID
 	AssignedAt  time.Time
-}
-
-type TaskLabel struct {
-	WorkspaceID uuid.UUID
-	TaskID      uuid.UUID
-	LabelID     uuid.UUID
 }
 
 type User struct {

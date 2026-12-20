@@ -1457,237 +1457,6 @@
         }
       }
     },
-    "/workspaces/{workspace_id}/labels": {
-      "get": {
-        "tags": [
-          "Tasks"
-        ],
-        "operationId": "listLabels",
-        "summary": "List workspace labels",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/WorkspaceId"
-          },
-          {
-            "$ref": "#/components/parameters/PageLimit"
-          },
-          {
-            "$ref": "#/components/parameters/PageCursor"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LabelPage"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/AuthenticationRequired"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "502": {
-            "$ref": "#/components/responses/ProviderFailure"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Tasks"
-        ],
-        "operationId": "createLabel",
-        "summary": "Create label",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/WorkspaceId"
-          },
-          {
-            "$ref": "#/components/parameters/CsrfToken"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LabelCreate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Label"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/AuthenticationRequired"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "502": {
-            "$ref": "#/components/responses/ProviderFailure"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/workspaces/{workspace_id}/labels/{label_id}": {
-      "patch": {
-        "tags": [
-          "Tasks"
-        ],
-        "operationId": "updateLabel",
-        "summary": "Update label",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/LabelId"
-          },
-          {
-            "$ref": "#/components/parameters/WorkspaceId"
-          },
-          {
-            "$ref": "#/components/parameters/CsrfToken"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LabelUpdate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Label"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/AuthenticationRequired"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "502": {
-            "$ref": "#/components/responses/ProviderFailure"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Tasks"
-        ],
-        "operationId": "deleteLabel",
-        "summary": "Remove label and its task links",
-        "description": "Requires the actor's GitHub access to every active repository whose tasks use the label. If any of those tasks is in an inactive repository, the Owner or Admin role is required.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/LabelId"
-          },
-          {
-            "$ref": "#/components/parameters/WorkspaceId"
-          },
-          {
-            "$ref": "#/components/parameters/CsrfToken"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/AuthenticationRequired"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "502": {
-            "$ref": "#/components/responses/ProviderFailure"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
     "/workspaces/{workspace_id}/tasks": {
       "get": {
         "tags": [
@@ -1744,16 +1513,6 @@
           },
           {
             "name": "assignee_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Internal UUID v7."
-            }
-          },
-          {
-            "name": "label_id",
             "in": "query",
             "required": false,
             "schema": {
@@ -3539,73 +3298,6 @@
           "author"
         ]
       },
-      "Label": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Internal UUID v7."
-          },
-          "workspace_id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Internal UUID v7."
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 60
-          },
-          "color": {
-            "type": "string",
-            "pattern": "^#[0-9a-fA-F]{6}$"
-          }
-        },
-        "required": [
-          "id",
-          "workspace_id",
-          "name",
-          "color"
-        ]
-      },
-      "LabelCreate": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 60
-          },
-          "color": {
-            "type": "string",
-            "pattern": "^#[0-9a-fA-F]{6}$"
-          }
-        },
-        "required": [
-          "name",
-          "color"
-        ]
-      },
-      "LabelUpdate": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 60
-          },
-          "color": {
-            "type": "string",
-            "pattern": "^#[0-9a-fA-F]{6}$"
-          }
-        },
-        "required": [],
-        "minProperties": 1
-      },
       "TaskType": {
         "type": "string",
         "enum": [
@@ -3702,15 +3394,6 @@
             },
             "maxItems": 50
           },
-          "label_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Internal UUID v7."
-            },
-            "maxItems": 50
-          },
           "due_date": {
             "anyOf": [
               {
@@ -3763,7 +3446,6 @@
           "status",
           "priority",
           "assignee_ids",
-          "label_ids",
           "due_date",
           "position",
           "version",
@@ -3814,17 +3496,6 @@
             "default": "medium"
           },
           "assignee_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Internal UUID v7."
-            },
-            "maxItems": 50,
-            "uniqueItems": true,
-            "default": []
-          },
-          "label_ids": {
             "type": "array",
             "items": {
               "type": "string",
@@ -3893,16 +3564,6 @@
             ]
           },
           "assignee_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Internal UUID v7."
-            },
-            "maxItems": 50,
-            "uniqueItems": true
-          },
-          "label_ids": {
             "type": "array",
             "items": {
               "type": "string",
@@ -4438,34 +4099,6 @@
           "next_cursor"
         ]
       },
-      "LabelPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Label"
-            }
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor"
-        ]
-      },
       "TaskPage": {
         "type": "object",
         "additionalProperties": false,
@@ -4713,16 +4346,6 @@
       },
       "RepositoryId": {
         "name": "repository_id",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "type": "string",
-          "format": "uuid",
-          "description": "Internal UUID v7."
-        }
-      },
-      "LabelId": {
-        "name": "label_id",
         "in": "path",
         "required": true,
         "schema": {

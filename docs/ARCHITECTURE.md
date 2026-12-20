@@ -32,7 +32,7 @@ backend/
   internal/workspace/          workspace, settings and policies
   internal/member/             member and invitation workflows
   internal/repository/         repository access and installation mapping
-  internal/task/               task and label operations
+  internal/task/               task operations
   internal/branch/             suggestions, create and reconciliation
   internal/activity/           activity queries and recording
   internal/github/             GitHub adapter

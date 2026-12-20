@@ -111,10 +111,7 @@ function browser() {
   await outsider.request('POST',`/invitations/${missingInvitation}/accept`,404);
   await owner.request('DELETE',`${base}/invitations/${missingInvitation}`,404);
   await owner.request('PATCH',`${base}/members/${viewerProfile.user.id}`,403,{body:{role:'member'}});
-  const label=(await owner.request('POST',`${base}/labels`,201,{body:{name:'Test',color:'#ff6b35'}})).result;
-  await owner.request('GET',`${base}/labels`,200);
-  await owner.request('PATCH',`${base}/labels/${label.id}`,200,{body:{name:'Test updated'}});
-  const taskInput={repository_id:repo.id,title:'Fix login',task_type:'feature',assignee_ids:[devProfile.user.id],label_ids:[label.id],due_date:'2026-12-31'};
+  const taskInput={repository_id:repo.id,title:'Fix login',task_type:'feature',assignee_ids:[devProfile.user.id],due_date:'2026-12-31'};
   await viewer.request('POST',`${base}/tasks`,403,{body:taskInput});
   const task=(await dev.request('POST',`${base}/tasks`,201,{body:taskInput})).result;
   const taskPath=`/tasks/${task.id}`;
@@ -174,7 +171,6 @@ function browser() {
   assert.ok(optInPreview.removed.some(item=>item.username==='outsider'),'Preview must name the member GitHub does not know');
   await runDomainBrowser({origin,profile,workspaceId:space.id,repositoryId:repo.id,optInWorkspaceId:optIn.id,screenshotDir:process.env.REFLINE_E2E_SCREENSHOTS});
   await dev.request('DELETE',`${taskPath}?version=${updated.version}`,204);
-  await owner.request('DELETE',`${base}/labels/${label.id}`,204);
   await owner.request('DELETE',`${base}/members/${viewerProfile.user.id}`,403);
   await dev.request('DELETE',base,403);
   await owner.request('DELETE',repoPath,409);

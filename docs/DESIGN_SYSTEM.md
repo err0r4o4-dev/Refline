@@ -76,12 +76,11 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 - Show the selected task and its detail panel alongside the board when viewport width permits. Put task properties first, followed by a dotted branch diagram, base branch and branch-name previews, and the primary branch creation action.
 - Keep selected task clearly outlined with the brand accent.
 - Task cards show ID, title, task type, priority, branch state/name when relevant and assignees. Use a colored edge and readable text badge for classified tasks. Feature is green, Fix red, Hotfix orange, Refactor purple, Docs blue, Test yellow and Chore gray. Unclassified tasks use the neutral card surface.
-- Use compact priority bars, label pills, assignee avatars, status counts and a per-column Add task action. Use the validated default branch naming format and show suggested versus confirmed branch state. Comment counts belong to a future comments feature outside MVP scope.
+- Use compact priority bars, assignee avatars, status counts and a per-column Add task action. Use the validated default branch naming format and show suggested versus confirmed branch state. Comment counts belong to a future comments feature outside MVP scope.
 - Branch suggestions use an explicit pending or suggested label until creation is verified.
 - The Git Branch section presents base selection, proposed name, optional simple branch diagram, regenerate and create actions.
 - Board/List switch, filters and New task remain discoverable.
 - Show the workspace repository name in the sidebar and use it to filter task and branch pages. Legacy multi-repository workspaces may select among their existing associations. In Settings > Integrations, display the bound repository and its connection status. Offer reconnection when needed; omit the add-repository action. Show search and repository-state filters only for legacy workspaces with multiple visible repositories.
-- Offer a curated label color palette in the UI, accept six-digit hexadecimal colors and calculate a contrast-safe label text color for the selected background.
 
 ## Popup input rules
 
@@ -91,7 +90,7 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 | Connect Repository | Searchable dialog |
 | Invite/Edit Member | Dialog |
 | Create/Edit Task | Dialog with labeled inputs |
-| Manage Labels/Settings | Dialog or focused form dialog |
+| Settings | Dialog or focused form dialog |
 | Review task | Desktop right detail panel, mobile detail surface |
 | Generate/Edit/Create Branch | Dialog launched from detail surface |
 | Destructive action | Alert dialog |

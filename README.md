@@ -32,7 +32,7 @@ The foundation pins Node.js 24.24.0, pnpm 12.30.1, Next.js 16.5.3, React 19.3.1,
 | Go API | 8100 | 8080 |
 | PostgreSQL | 5433 | 5432 |
 
-The browser API base is same-origin `/api/v1`. Next.js forwards the health, authentication, profile, workspace, repository, member, invitation, activity, task and label routes to Go. See the [architecture](docs/ARCHITECTURE.md) for routing and the [implementation plan](docs/PLANS.md) for upcoming features.
+The browser API base is same-origin `/api/v1`. Next.js forwards the health, authentication, profile, workspace, repository, member, invitation, activity and task routes to Go. See the [architecture](docs/ARCHITECTURE.md) for routing and the [implementation plan](docs/PLANS.md) for upcoming features.
 
 ### Run locally
 

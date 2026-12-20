@@ -1,5 +1,5 @@
 import { describe,expect,it } from 'vitest';
-import { groupTasks,compareTaskPosition,formatCardDate,labelTextColor,sortTasks,type Task } from './task-model';
+import { groupTasks,compareTaskPosition,formatCardDate,sortTasks,type Task } from './task-model';
 
 describe('board ordering',()=>{
   it('compares bigint positions without losing precision',()=>{
@@ -23,13 +23,6 @@ it('shows the year of a due date on a card only when it differs',()=>{
   const now=new Date('2026-12-20T12:00:00Z');
   expect(formatCardDate('2026-12-24',now)).toBe('Dec 24');
   expect(formatCardDate('2027-01-05',now)).toBe('Jan 5, 2027');
-});
-
-it('picks the label text color with the higher contrast',()=>{
-  expect(labelTextColor('#b6c5ee')).toBe('#18181b');
-  expect(labelTextColor('#ffffff')).toBe('#18181b');
-  expect(labelTextColor('#1d3fbc')).toBe('#ffffff');
-  expect(labelTextColor('#000000')).toBe('#ffffff');
 });
 
 it('groups tasks by due date and keeps completed tasks last',()=>{

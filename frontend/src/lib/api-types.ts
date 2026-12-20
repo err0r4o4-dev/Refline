@@ -353,45 +353,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/workspaces/{workspace_id}/labels": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List workspace labels */
-        get: operations["listLabels"];
-        put?: never;
-        /** Create label */
-        post: operations["createLabel"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/workspaces/{workspace_id}/labels/{label_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Remove label and its task links
-         * @description Requires the actor's GitHub access to every active repository whose tasks use the label. If any of those tasks is in an inactive repository, the Owner or Admin role is required.
-         */
-        delete: operations["deleteLabel"];
-        options?: never;
-        head?: never;
-        /** Update label */
-        patch: operations["updateLabel"];
-        trace?: never;
-    };
     "/workspaces/{workspace_id}/tasks": {
         parameters: {
             query?: never;
@@ -812,28 +773,6 @@ export interface components {
                 avatar_url: string | null;
             } | null;
         };
-        Label: {
-            /**
-             * Format: uuid
-             * @description Internal UUID v7.
-             */
-            id: string;
-            /**
-             * Format: uuid
-             * @description Internal UUID v7.
-             */
-            workspace_id: string;
-            name: string;
-            color: string;
-        };
-        LabelCreate: {
-            name: string;
-            color: string;
-        };
-        LabelUpdate: {
-            name?: string;
-            color?: string;
-        };
         /** @enum {string} */
         TaskType: "feature" | "fix" | "hotfix" | "refactor" | "docs" | "test" | "chore";
         Task: {
@@ -868,7 +807,6 @@ export interface components {
             /** @enum {string} */
             priority: "urgent" | "high" | "medium" | "low";
             assignee_ids: string[];
-            label_ids: string[];
             due_date: string | null;
             position: string;
             version: number;
@@ -900,8 +838,6 @@ export interface components {
             priority: "urgent" | "high" | "medium" | "low";
             /** @default [] */
             assignee_ids: string[];
-            /** @default [] */
-            label_ids: string[];
             /** @default null */
             due_date: string | null;
         };
@@ -919,7 +855,6 @@ export interface components {
             /** @enum {string} */
             priority?: "urgent" | "high" | "medium" | "low";
             assignee_ids?: string[];
-            label_ids?: string[];
             due_date?: string | null;
             before_task_id?: string | null;
             version: number;
@@ -1056,10 +991,6 @@ export interface components {
             items: components["schemas"]["RemoteBranch"][];
             next_cursor: string | null;
         };
-        LabelPage: {
-            items: components["schemas"]["Label"][];
-            next_cursor: string | null;
-        };
         TaskPage: {
             items: components["schemas"]["Task"][];
             /** @description True when some repositories could not be checked on GitHub. Their tasks are left out. Each page checks again, but omitted tasks before the cursor do not appear on later pages, so the list is complete only if no page is incomplete. Reload from the first page to try again. */
@@ -1160,7 +1091,6 @@ export interface components {
         IdempotencyKey: string;
         InvitationId: string;
         RepositoryId: string;
-        LabelId: string;
         TaskId: string;
         BranchId: string;
     };
@@ -2023,146 +1953,6 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
-    listLabels: {
-        parameters: {
-            query?: {
-                limit?: components["parameters"]["PageLimit"];
-                cursor?: components["parameters"]["PageCursor"];
-            };
-            header?: never;
-            path: {
-                workspace_id: components["parameters"]["WorkspaceId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LabelPage"];
-                };
-            };
-            400: components["responses"]["InvalidInput"];
-            401: components["responses"]["AuthenticationRequired"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            429: components["responses"]["RateLimited"];
-            502: components["responses"]["ProviderFailure"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    createLabel: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Session-bound CSRF token returned by GET /me. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
-            };
-            path: {
-                workspace_id: components["parameters"]["WorkspaceId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LabelCreate"];
-            };
-        };
-        responses: {
-            /** @description Success */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Label"];
-                };
-            };
-            400: components["responses"]["InvalidInput"];
-            401: components["responses"]["AuthenticationRequired"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            429: components["responses"]["RateLimited"];
-            502: components["responses"]["ProviderFailure"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    deleteLabel: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Session-bound CSRF token returned by GET /me. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
-            };
-            path: {
-                label_id: components["parameters"]["LabelId"];
-                workspace_id: components["parameters"]["WorkspaceId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["InvalidInput"];
-            401: components["responses"]["AuthenticationRequired"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            429: components["responses"]["RateLimited"];
-            502: components["responses"]["ProviderFailure"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    updateLabel: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Session-bound CSRF token returned by GET /me. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
-            };
-            path: {
-                label_id: components["parameters"]["LabelId"];
-                workspace_id: components["parameters"]["WorkspaceId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LabelUpdate"];
-            };
-        };
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Label"];
-                };
-            };
-            400: components["responses"]["InvalidInput"];
-            401: components["responses"]["AuthenticationRequired"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            429: components["responses"]["RateLimited"];
-            502: components["responses"]["ProviderFailure"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
     listTasks: {
         parameters: {
             query?: {
@@ -2172,7 +1962,6 @@ export interface operations {
                 status?: "todo" | "in_progress" | "done";
                 priority?: "urgent" | "high" | "medium" | "low";
                 assignee_id?: string;
-                label_id?: string;
                 q?: string;
                 assigned_to_me?: boolean;
             };

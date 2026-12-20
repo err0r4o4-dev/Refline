@@ -34,8 +34,6 @@ const resourceMethods=new Map([
   ['workspaces/:id/invitations/:id',['DELETE']],
   ['workspaces/:id/activity',['GET']],
   ['workspaces/:id/tasks',['GET','POST']],
-  ['workspaces/:id/labels',['GET','POST']],
-  ['workspaces/:id/labels/:id',['PATCH','DELETE']],
   ['tasks/:id',['GET','PATCH','DELETE']],
   ['tasks/:id/branch-suggestions',['POST']],
   ['tasks/:id/branches',['GET','POST']],

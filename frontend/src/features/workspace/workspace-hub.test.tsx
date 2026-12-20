@@ -13,7 +13,7 @@ vi.mock('next-themes',()=>({useTheme:()=>({setTheme:vi.fn()})}));
 const id='019abc00-0000-7000-8000-000000000002';
 const profile:Profile={user:{id:'019abc00-0000-7000-8000-000000000001',github_id:'123',username:'title',avatar_url:null},csrf_token:'fixture-csrf',theme:'system'};
 const repository={id:'019abc00-0000-7000-8000-000000000003',workspace_id:id,owner_name:'codeend',repo_name:'api-service',default_branch:'main',state:'active',html_url:'https://github.com/codeend/api-service'};
-const base={workspace_id:id,repository_id:repository.id,repository_state:'active',description:'',due_date:null,assignee_ids:[profile.user.id],label_ids:['label-1'],version:1,archived_at:null,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z'};
+const base={workspace_id:id,repository_id:repository.id,repository_state:'active',description:'',due_date:null,assignee_ids:[profile.user.id],version:1,archived_at:null,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z'};
 const first={...base,id:'task-1',display_id:'REF-001',task_number:1,title:'First task',status:'todo',priority:'low',position:'1',task_type:'fix'};
 const second={...base,id:'task-2',display_id:'REF-002',task_number:2,title:'Second task',status:'todo',priority:'urgent',position:'2',task_type:null};
 const third={...base,id:'task-3',display_id:'REF-003',task_number:3,title:'Other repository task',repository_id:'repo-2',repository_state:'unavailable',status:'todo',priority:'low',position:'3',task_type:'fix'};
@@ -41,7 +41,6 @@ function mount(section:Section='board',role='owner',taskId?:string,repoItems:unk
     if(url===`workspaces/${id}/activity`)return page([{id:'activity-1',workspace_id:id,actor_id:profile.user.id,action:'task.created',resource_type:'task',resource_id:'task-1',outcome:'success',metadata:{},created_at:'2026-12-20T00:00:00Z'}]);
     if(url.endsWith('/remote-branches')){branchPaths.push(String(path).replace('/api/v1/',''));return page([{name:'main',sha:'1234567890abcdef',protected:true},{name:'fix/a#b',sha:'abcdef1234567890',protected:false}]);}
     if(url===`workspaces/${id}/members`)return page([{workspace_id:id,role:'owner',user:profile.user,joined_at:'2026-12-20T00:00:00Z'}]);
-    if(url===`workspaces/${id}/labels`)return page([{id:'label-1',workspace_id:id,name:'Feature',color:'#b6c5ee'}]);
     if(url===`workspaces/${id}/tasks`){taskQueries.push(query??'');return page(new URLSearchParams(query).get('repository_id')==='repo-2'?[third]:[first,second]);}
     return page([]);
   }));

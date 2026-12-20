@@ -32,14 +32,3 @@ test('invitation records requested repository permission and provider outcome', 
   assert.ok(operation.parameters.some(parameter => parameter.$ref.endsWith('/IdempotencyKey')));
   assert.ok(operation.parameters.some(parameter => parameter.$ref.endsWith('/CsrfToken')));
 });
-
-test('label create and update retain the six-digit hex contract', () => {
-  for (const name of ['LabelCreate', 'LabelUpdate']) {
-    const pattern = new RegExp(schemas[name].properties.color.pattern);
-    assert.ok(pattern.test('#ff6b35'));
-    assert.ok(pattern.test('#FFFFFF'));
-    assert.equal(pattern.test('#FFF'), false);
-    assert.equal(pattern.test('red'), false);
-    assert.equal(pattern.test('#12345Z'), false);
-  }
-});

@@ -13,11 +13,10 @@ import { api,APIError,withCurrentSession,type Member,type PanelProps,type Reposi
 import { BranchNameDialog,type Suggestion,type SuggestionInput } from '../branches/branch-name-dialog';
 import { BranchOperations,type BranchCreate,type BranchOperation } from '../branches/branch-operation';
 import { WorkspaceMembers } from '../workspace/workspace-members';
-import { LabelsDialog } from './labels-dialog';
 import { MoveTaskDialog } from './move-task-dialog';
-import { LabelPills,PriorityBadge,StatusIcon,TaskTypeBadge } from './task-badges';
+import { PriorityBadge,StatusIcon,TaskTypeBadge } from './task-badges';
 import { TaskDialog } from './task-dialog';
-import { formatCardDate,formatDueDate,groupTasks,inactiveRepositoryNames,localDay,sortNames,sortTasks,taskChanges,priorities,priorityNames,statuses,statusNames,type Label,type Sort,type Status,type Task,type TaskFormInput,type TaskGroup,type TaskUpdate } from './task-model';
+import { formatCardDate,formatDueDate,groupTasks,inactiveRepositoryNames,localDay,sortNames,sortTasks,taskChanges,priorities,priorityNames,statuses,statusNames,type Sort,type Status,type Task,type TaskFormInput,type TaskGroup,type TaskUpdate } from './task-model';
 
 type Editor={task?:Task;status?:Status};
 
@@ -40,13 +39,11 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   const [priority,setPriority]=useState('');
   const [status,setStatus]=useState<Status|''>('');
   const [assignee,setAssignee]=useState('');
-  const [label,setLabel]=useState('');
   const [editor,setEditor]=useState<Editor|null>(null);
   const [selected,setSelected]=useState<string|null>(props.initialTask??null);
   const [expanded,setExpanded]=useState(false);
   const [archiving,setArchiving]=useState<Task|null>(null);
   const [relocating,setRelocating]=useState<Task|null>(null);
-  const [manageLabels,setManageLabels]=useState(false);
   const [naming,setNaming]=useState<Task|null>(null);
   const [dragged,setDragged]=useState<string|null>(null);
   const [notice,setNotice]=useState('');
@@ -57,7 +54,6 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   if(priority)query.set('priority',priority);
   if(status)query.set('status',status);
   if(assignee&&!mine)query.set('assignee_id',assignee);
-  if(label)query.set('label_id',label);
   if(mine)query.set('assigned_to_me','true');
   const key=['tasks',profile.user.id,workspaceId];
   const tasks=usePages<Task>([...key,query.toString()],`workspaces/${workspaceId}/tasks?${query}`);
@@ -65,10 +61,9 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   const repositories={...repositoryQuery,items:props.selectedRepository&&!repositoryQuery.items.some(item=>item.id===props.selectedRepository?.id)?[...repositoryQuery.items,props.selectedRepository]:repositoryQuery.items};
   const canCreate=writable&&repositories.items.some(item=>item.id===repo&&item.state==='active');
   const members=usePages<Member>(['members',profile.user.id,workspaceId],`workspaces/${workspaceId}/members`);
-  const labels=usePages<Label>(['labels',profile.user.id,workspaceId],`workspaces/${workspaceId}/labels`);
   const active=tasks.items.find(task=>task.id===selected);
   // The overlay would open above these dialogs when the window crosses the breakpoint.
-  const dialogOpen=!!(editor||archiving||relocating||manageLabels||naming);
+  const dialogOpen=!!(editor||archiving||relocating||naming);
   const refresh=()=>client.invalidateQueries({queryKey:key});
   const save=useMutation({mutationFn:({task,input}:{task?:Task;input:TaskFormInput})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(task?`tasks/${task.id}`:`workspaces/${workspaceId}/tasks`,{method:task?'PATCH':'POST',body:task?taskChanges(task,input):input,csrf})),onSuccess:async result=>{setEditor(null);setNotice('Task saved');if(result.repository_id!==repo)props.onRepositoryChange(result.repository_id);await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setEditor(null);setNotice('Task changed. Review the refreshed task before editing again.');await refresh();}}});
   const move=useMutation({mutationFn:({task,input}:{task:Task;input:TaskUpdate})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(`tasks/${task.id}`,{method:'PATCH',body:input,csrf})),onSuccess:result=>{setRelocating(null);setNotice('Task moved');if(result.repository_id!==repo)props.onRepositoryChange(result.repository_id);},onError:error=>{if(relocating&&error instanceof APIError&&error.status===409){setRelocating(null);move.reset();setNotice('The task or a repository changed. Review the refreshed task before moving it.');void repositories.refetch();}},onSettled:async()=>{await refresh();}});
@@ -103,7 +98,6 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
     <div className="task-card-meta"><span>{task.display_id}</span><PriorityBadge priority={task.priority}/></div>
     <button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={`Open ${task.display_id} ${task.title}`} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>
     {task.task_type&&<TaskTypeBadge type={task.task_type}/>}
-    <LabelPills ids={task.label_ids} labels={labels.items}/>
     <p className="task-repository"><Icon name="database"/><span>{repositoryNotice(task)??taskRepo(task)}</span></p>
     <div className="task-card-footer">
       <span className="task-status-control"><StatusIcon status={task.status}/>{editable(task)?statusSelect(task,`Status of ${task.display_id}`):statusNames[task.status]}</span>
@@ -114,23 +108,23 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   function row(task:Task){return <li key={task.id} className="task-card task-row" data-selected={task.id===selected||undefined} data-done={task.status==='done'||undefined}>
     <span className="item-meta">{task.display_id}</span>
     <div className="row-title"><button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={`Open ${task.display_id} ${task.title}`} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>{task.task_type&&<TaskTypeBadge type={task.task_type}/>}<span className="item-meta">{repositoryNotice(task)??taskRepo(task)}</span></div>
-    <LabelPills ids={task.label_ids} labels={labels.items}/>
     <span className="task-status-control chip"><StatusIcon status={task.status}/>{editable(task)?statusSelect(task,`Status of ${task.display_id}`):statusNames[task.status]}</span>
     <span>{task.assignee_ids.length?<AvatarGroup people={people(task)} max={3} label="Assignees"/>:<span className="item-meta">Unassigned</span>}</span>
     <PriorityBadge priority={task.priority}/>
     {task.due_date?<time className="row-due" dateTime={task.due_date} title={formatDueDate(task.due_date)} data-due={task.status!=='done'&&task.due_date<=today?'now':undefined}><Icon name="calendar"/>{formatCardDate(task.due_date)}</time>:<span className="item-meta row-due">No due date</span>}
   </li>;}
-  function table(items:Task[]){return <div className="task-table"><div className="task-row task-row-head" aria-hidden="true"><span>ID</span><span>Task</span><span>Labels</span><span>Status</span><span>Assignee</span><span>Priority</span><span>Due date</span></div><ul>{items.map(row)}</ul></div>;}
+  function table(items:Task[]){return <div className="task-table"><div className="task-row task-row-head" aria-hidden="true"><span>ID</span><span>Task</span><span>Status</span><span>Assignee</span><span>Priority</span><span>Due date</span></div><ul>{items.map(row)}</ul></div>;}
   const today=localDay();
-  const ordered=sortTasks(tasks.items,sort);
+  // My tasks lists work still to do, so finished tasks stay out unless the status filter asks for them.
+  const visible=mine&&!status?tasks.items.filter(task=>task.status!=='done'):tasks.items;
+  const ordered=sortTasks(visible,sort);
   const shownStatus=status||mobileStatus;
-  const activeFilters=[priority,status,assignee,label].filter(Boolean).length;
+  const activeFilters=[priority,status,assignee].filter(Boolean).length;
   const full=!!active&&expanded&&!overlay;
   const properties=active&&<dl className="detail-properties">
       <div><dt><Icon name="circle"/>Status</dt><dd>{editable(active)?statusSelect(active,'Task status'):statusNames[active.status]}</dd></div>
       <div><dt><Icon name="priority"/>Priority</dt><dd><PriorityBadge priority={active.priority}/></dd></div>
       <div><dt><Icon name="tag"/>Task type</dt><dd>{active.task_type?<TaskTypeBadge type={active.task_type}/>:'Unclassified'}</dd></div>
-      <div><dt><Icon name="tag"/>Labels</dt><dd>{active.label_ids.length?<LabelPills ids={active.label_ids} labels={labels.items}/>:'None'}</dd></div>
       <div><dt><Icon name="user"/>Assignee</dt><dd>{active.assignee_ids.length?<><AvatarGroup people={people(active)} label="Assignees"/><span>{people(active).map(person=>person.name).join(', ')}</span></>:'Unassigned'}</dd></div>
       <div><dt><Icon name="calendar"/>Due date</dt><dd>{active.due_date?<time dateTime={active.due_date}>{formatDueDate(active.due_date)}</time>:'No due date'}</dd></div>
       <div><dt><Icon name="database"/>Repository</dt><dd><span>{repositoryNotice(active)??taskRepo(active)}</span></dd></div>
@@ -169,18 +163,17 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
     <div className="task-toolbar">
       {!mine&&<div className="task-view-toggle" role="group" aria-label="Task view"><button type="button" aria-pressed={view==='board'} onClick={()=>setView('board')}><Icon name="board"/>Board</button><button type="button" aria-pressed={view==='list'} onClick={()=>setView('list')}><Icon name="list"/>List</button></div>}
       <div className="task-toolbar-actions">
-        {writable&&<button type="button" className="toolbar-button" onClick={()=>setManageLabels(true)}><Icon name="tag"/>Manage labels</button>}
         <button type="button" className="toolbar-button filter-toggle" aria-expanded={filtersOpen} aria-controls="task-filters" onClick={()=>setFiltersOpen(open=>!open)}><Icon name="filter"/>Filter{activeFilters>0&&<span className="count">{activeFilters}<span className="sr-only"> active</span></span>}<Icon name="chevron"/></button>
         <label className="toolbar-button"><Icon name="sort"/><select aria-label="Sort tasks" value={sort} onChange={event=>setSort(event.target.value as Sort)}>{Object.entries(sortNames).map(([value,name])=><option key={value} value={value}>{name}</option>)}</select></label>
       </div>
     </div>
-    <div id="task-filters" className="task-filters" hidden={!filtersOpen}><label>Status<select value={status} onChange={event=>setStatus(event.target.value as Status|'')}><option value="">All statuses</option>{statuses.map(value=><option key={value} value={value}>{statusNames[value]}</option>)}</select></label><label>Priority<select value={priority} onChange={event=>setPriority(event.target.value)}><option value="">All priorities</option>{priorities.map(value=><option key={value} value={value}>{priorityNames[value]}</option>)}</select></label>{!mine&&<label>Assignee<select value={assignee} onChange={event=>setAssignee(event.target.value)}><option value="">All assignees</option>{members.items.map(item=><option key={item.user.id} value={item.user.id}>{item.user.username}</option>)}</select></label>}<label>Label<select value={label} onChange={event=>setLabel(event.target.value)}><option value="">All labels</option>{labels.items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button type="button" className="secondary-button" onClick={()=>{setPriority('');setStatus('');setAssignee('');setLabel('');onSearch('');}}>Clear filters</button></div>
-    <RequestError error={repositories.error} onRetry={repositories.refetch}/><RequestError error={members.error} onRetry={members.refetch}/><RequestError error={labels.error} onRetry={labels.refetch}/>
-    {repositories.hasNextPage&&<button className="secondary-button" onClick={()=>repositories.fetchNextPage()}>Load more repositories</button>}{members.hasNextPage&&<button className="secondary-button" onClick={()=>members.fetchNextPage()}>Load more members</button>}{labels.hasNextPage&&<button className="secondary-button" onClick={()=>labels.fetchNextPage()}>Load more labels</button>}
+    <div id="task-filters" className="task-filters" hidden={!filtersOpen}><label>Status<select value={status} onChange={event=>setStatus(event.target.value as Status|'')}><option value="">All statuses</option>{statuses.map(value=><option key={value} value={value}>{statusNames[value]}</option>)}</select></label><label>Priority<select value={priority} onChange={event=>setPriority(event.target.value)}><option value="">All priorities</option>{priorities.map(value=><option key={value} value={value}>{priorityNames[value]}</option>)}</select></label>{!mine&&<label>Assignee<select value={assignee} onChange={event=>setAssignee(event.target.value)}><option value="">All assignees</option>{members.items.map(item=><option key={item.user.id} value={item.user.id}>{item.user.username}</option>)}</select></label>}<button type="button" className="secondary-button" onClick={()=>{setPriority('');setStatus('');setAssignee('');onSearch('');}}>Clear filters</button></div>
+    <RequestError error={repositories.error} onRetry={repositories.refetch}/><RequestError error={members.error} onRetry={members.refetch}/>
+    {repositories.hasNextPage&&<button className="secondary-button" onClick={()=>repositories.fetchNextPage()}>Load more repositories</button>}{members.hasNextPage&&<button className="secondary-button" onClick={()=>members.fetchNextPage()}>Load more members</button>}
     {tasks.isPending?<LoadingState inline label="Loading tasks…"/>:<p role="status" className="task-notice">{move.isPending?'Moving task…':notice}</p>}
     <RequestError error={tasks.error} onRetry={tasks.refetch}/>{!relocating&&<RequestError error={move.error}/>}
     {tasks.incomplete&&<div role="status" className="task-notice"><p>Some repositories could not be checked on GitHub, so their tasks are not shown. If this keeps happening, limit the GitHub App installation to selected repositories.</p><button className="secondary-button" disabled={tasks.isFetching} onClick={()=>tasks.refetch()}>Try again</button></div>}
-    {tasks.isSuccess&&!tasks.items.length&&!tasks.hasNextPage&&!tasks.incomplete&&<div className="workspace-state"><h3>No tasks found</h3><p>{mine?'Tasks assigned to you will appear here.':'Create a task or adjust your filters.'}</p></div>}
+    {tasks.isSuccess&&!visible.length&&!tasks.hasNextPage&&!tasks.incomplete&&<div className="workspace-state"><h3>No tasks found</h3><p>{mine?'Tasks assigned to you will appear here.':'Create a task or adjust your filters.'}</p></div>}
     {view==='board'&&!status&&<div className="status-tabs" role="group" aria-label="Board status">{statuses.map(value=><button key={value} type="button" aria-pressed={mobileStatus===value} onClick={()=>setMobileStatus(value)}>{statusNames[value]}<span className="count">{ordered.filter(task=>task.status===value).length}</span></button>)}</div>}
     {view==='board'?<div className="task-board">{statuses.filter(value=>!status||status===value).map(value=>{const items=ordered.filter(task=>task.status===value);return <section key={value} className="task-column" data-mobile-active={value===shownStatus||undefined} aria-label={statusNames[value]} onDragOver={event=>{if(dragged)event.preventDefault();}} onDrop={event=>{event.preventDefault();drop(value);}}>
       <header><StatusIcon status={value}/><h2>{statusNames[value]}</h2><span className="count">{items.length}</span>{writable&&<button type="button" className="icon-button" aria-label={`Add ${statusNames[value]} task`} disabled={!canCreate} onClick={()=>startEdit(undefined,value)}><Icon name="plus"/></button>}</header>
@@ -191,10 +184,9 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
     </div>}
     {active&&!overlay&&!full&&<aside className="task-detail" aria-label={`Details of ${active.display_id}`}>{detail}</aside>}
     {active&&overlay&&!dialogOpen&&<Dialog title="Task details" className="task-details-dialog" closable={false} onDismiss={()=>setSelected(null)}>{notice&&<p role="status" className="task-notice">{notice}</p>}<RequestError error={move.error}/>{detail}</Dialog>}
-    {editor&&<TaskDialog currentUserId={profile.user.id} task={editor.task} initialStatus={editor.status} initialRepository={repo||undefined} repositories={repositories} members={members} labels={labels} busy={save.isPending} error={save.error} onDismiss={()=>setEditor(null)} onSave={input=>{if(editor.task&&Object.keys(taskChanges(editor.task,input)).length===1){setEditor(null);return;}save.mutate({task:editor.task,input});}}/>}
+    {editor&&<TaskDialog currentUserId={profile.user.id} task={editor.task} initialStatus={editor.status} initialRepository={repo||undefined} repositories={repositories} members={members} busy={save.isPending} error={save.error} onDismiss={()=>setEditor(null)} onSave={input=>{if(editor.task&&Object.keys(taskChanges(editor.task,input)).length===1){setEditor(null);return;}save.mutate({task:editor.task,input});}}/>}
     {archiving&&<ConfirmDialog title="Archive task" message={`Archive ${archiving.display_id}? Its history will be retained.`} action="Archive" busy={archive.isPending} error={archive.error} onConfirm={()=>archive.mutate(archiving)} onDismiss={()=>setArchiving(null)}/>}
     {relocating&&<MoveTaskDialog task={relocating} repositories={repositories} busy={move.isPending} error={move.error} onDismiss={()=>{move.reset();setRelocating(null);}} onMove={repository_id=>{setNotice('');move.mutate({task:relocating,input:{version:relocating.version,repository_id}});}}/>}
     {naming&&<BranchNameDialog task={naming} template={props.branchTemplate} repositories={repositories} userId={profile.user.id} busy={suggestion.isPending} error={suggestion.error} onDismiss={()=>{suggestion.reset();setNaming(null);}} onGenerate={input=>suggestion.mutateAsync({task:naming,input})} onCreate={(input,key)=>createBranch(naming,input,key)} onRefresh={async id=>{const result=await api<BranchOperation>(`branches/${id}`);await refreshBranches();return result;}}/>}
-    {manageLabels&&<LabelsDialog {...props} onDismiss={()=>setManageLabels(false)}/>}
   </section>;
 }

@@ -406,10 +406,6 @@ body {
 .priority[data-priority='urgent'] { font-weight: 650; color: var(--danger); }
 .task-title-button { width: 100%; padding: 2px 0; text-align: left; font-weight: 550; line-height: 1.4; cursor: pointer; }
 .task-title-button:hover { color: var(--accent-text); }
-.task-tags { display: flex; flex-wrap: wrap; gap: 4px; }
-.task-tags:empty { display: none; }
-.task-tags > span { max-width: 100%; padding: 0 7px; border-radius: 12px; font-size: .82rem; font-weight: 550; }
-.task-label-dot { display: inline-block; width: 9px; height: 9px; border: 1px solid var(--control-border); border-radius: 50%; flex: 0 0 auto; margin-right: 5px; }
 .task-repository { display: flex; align-items: flex-start; gap: 6px; min-width: 0; color: var(--text-muted); font-size: .86rem; }
 .task-repository .icon { width: 13px; height: 13px; margin-top: 2px; }
 .task-repository span { min-width: 0; }
@@ -646,7 +642,7 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .task-table .task-row[data-selected] { box-shadow: -8px 0 0 var(--surface-muted), 8px 0 0 var(--surface-muted), -10px 0 0 var(--accent); }
 .task-list > section + section .task-row-head { display: none; }
 .task-row .item-meta { margin: 0; }
-.row-title { flex: 1 1 100%; min-width: 0; }
+.task-row .row-title { flex: 1 1 100%; min-width: 0; }
 .task-row[data-done] .task-title-button { text-decoration: line-through; color: var(--text-muted); }
 .task-row .chip.task-status-control { padding-left: 0; border-color: transparent; background: none; }
 .row-due { display: inline-flex; align-items: center; gap: 6px; }
@@ -718,7 +714,7 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 }
 @container (min-width: 820px) {
   .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .task-row { display: grid; gap: 6px 12px; grid-template-columns: 62px minmax(0, 2.6fr) minmax(0, 1fr) 120px 70px 74px 88px; }
+  .task-row { display: grid; gap: 6px 12px; grid-template-columns: 70px minmax(0, 1fr) 132px 84px 90px 96px; }
   .task-row-head { padding: var(--row) 0; font-size: .86rem; color: var(--text-muted); }
   .task-row .task-title-button { min-height: 0; }
 }
