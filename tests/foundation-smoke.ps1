@@ -52,6 +52,7 @@ $frontendOrigin = "http://127.0.0.1:$FrontendPort"
 $apiOrigin = "http://127.0.0.1:$ApiPort"
 
 $fixtureVariables = 'REFLINE_TEST_DB', 'POSTGRES_PASSWORD', 'DATABASE_URL', 'REFLINE_TEST_DATABASE_URL', 'REFLINE_AUTH_TEST_DATABASE_URL', 'REFLINE_GITHUB_TEST_DATABASE_URL', 'REFLINE_TASK_TEST_DATABASE_URL',
+    'REFLINE_GITHUB_MANAGEMENT_TEST_DATABASE_URL', 'REFLINE_GITHUB_CACHE_TEST_DATABASE_URL',
     'APP_ORIGIN', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'SESSION_SECRET', 'GITHUB_CALLBACK_URL', 'GITHUB_APP_SLUG', 'GITHUB_WEBHOOK_SECRET', 'TOKEN_ENCRYPTION_KEY',
     'REFLINE_SMOKE_FRONTEND_PORT', 'REFLINE_SMOKE_API_PORT', 'REFLINE_TEST_DATABASE_PORT'
 $callerEnvironment = @{}
@@ -138,25 +139,37 @@ try {
     }
     $csrf = (Invoke-Session GET 'me' 200).csrf_token
     $null = Invoke-Session POST 'workspaces' 403 '' '{"name":"Smoke","slug":"smoke"}'
-    $workspace = Invoke-Session POST 'workspaces' 201 $csrf '{"name":"Smoke","slug":"smoke"}'
+    # Creating a workspace now requires a GitHub repository, which this fixture cannot provide. The request must be rejected
+    # on validation, and a workspace that predates GitHub-managed membership is seeded directly for the update step.
+    $null = Invoke-Session POST 'workspaces' 400 $csrf '{"name":"Smoke","slug":"smoke"}'
+    $workspaceSeed = "WITH w AS (INSERT INTO workspaces(id,name,slug) VALUES (uuidv7(),'Smoke','smoke') RETURNING id), m AS (INSERT INTO workspace_members(workspace_id,user_id,role) SELECT w.id,u.id,'owner' FROM w,users u WHERE u.github_id=1001 RETURNING workspace_id) SELECT workspace_id FROM m"
+    $workspaceId = (Invoke-Docker @composeArgs exec -T postgres psql -q -t -A -v ON_ERROR_STOP=1 -U refline -d $env:REFLINE_TEST_DB -c $workspaceSeed | Out-String).Trim()
+    if ($workspaceId -notmatch '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$') { throw 'Smoke workspace seed failed.' }
+    $workspace = [pscustomobject]@{ id = $workspaceId }
     $updated = Invoke-Session PATCH "workspaces/$($workspace.id)" 200 $csrf '{"name":"Smoke renamed"}'
     if ($updated.name -ne 'Smoke renamed' -or $updated.role -ne 'owner') { throw 'Workspace update through the proxy failed.' }
     $null = Invoke-Session POST 'auth/logout' 204 $csrf
     $null = Invoke-Session GET 'me' 401
-    Write-Host 'PASS same-origin session flow through proxy, API and PostgreSQL (CSRF, create, update, logout)'
+    Write-Host 'PASS same-origin session flow through proxy, API and PostgreSQL (CSRF, repository-required create, update, logout)'
 
     $fixtureDb = "refline_test_fixture_$runId"
     $authDb = "refline_test_auth_$runId"
     $githubDb = "refline_test_github_$runId"
     $taskDb = "refline_test_task_$runId"
+    $managementDb = "refline_test_github_management_$runId"
+    $cacheDb = "refline_test_github_cache_$runId"
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $fixtureDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $authDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $githubDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $taskDb
+    Invoke-Docker @composeArgs exec -T postgres createdb -U refline $managementDb
+    Invoke-Docker @composeArgs exec -T postgres createdb -U refline $cacheDb
     $env:REFLINE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${fixtureDb}?sslmode=disable"
     $env:REFLINE_AUTH_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${authDb}?sslmode=disable"
     $env:REFLINE_GITHUB_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${githubDb}?sslmode=disable"
     $env:REFLINE_TASK_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${taskDb}?sslmode=disable"
+    $env:REFLINE_GITHUB_MANAGEMENT_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${managementDb}?sslmode=disable"
+    $env:REFLINE_GITHUB_CACHE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${cacheDb}?sslmode=disable"
 
     Push-Location (Join-Path $repoRoot 'backend')
     try {

@@ -18,9 +18,18 @@ import { useLastOpened } from './last-opened';
 import { FeaturedWorkspace,WorkspaceCard } from './workspace-cards';
 import { WorkspaceDetails } from './workspace-details';
 
-const createSchema=z.object({name:z.string().trim().min(1,'Enter a workspace name').max(80),slug:z.string().min(1,'Enter a workspace slug').max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/,'Use lowercase letters, numbers and hyphens'),task_prefix:z.string().regex(/^[A-Z][A-Z0-9]{1,9}$/,'Use 2–10 uppercase letters or numbers'),github_repo_id:z.string().min(1,'Select a GitHub repository')});
+const createSchema=z.object({name:z.string().trim().min(1,'Enter a workspace name').max(80),github_repo_id:z.string().min(1,'Select a GitHub repository')});
 type CreateValues=z.infer<typeof createSchema>;
-const defaultValues:CreateValues={name:'',slug:'',task_prefix:'REF',github_repo_id:''};
+const defaultValues:CreateValues={name:'',github_repo_id:''};
+
+function workspaceIdentifiers(name:string) {
+  const words=name.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().match(/[a-z0-9]+/g)??[];
+  const base=words.join('-').slice(0,63).replace(/-$/,'')||'workspace';
+  const suffix=crypto.randomUUID().replaceAll('-','').slice(-16);
+  const letters=words.map(word=>word.replace(/^[0-9]+/,'')).filter(Boolean);
+  const prefix=(letters.length>1?letters.map(word=>word[0]).join('').slice(0,10):(letters[0]??'').slice(0,3)).toUpperCase();
+  return {slug:`${base}-${suffix}`,task_prefix:prefix.length>=2?prefix:'REF'};
+}
 
 export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
   const queryClient=useQueryClient();
@@ -40,7 +49,7 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
   const featured=list.items.find(item=>item.id===opened?.id)??list.items[0];
   const term=search.trim().toLowerCase();
   const shown=list.items.filter(item=>`${item.name} ${item.slug} ${item.task_prefix}`.toLowerCase().includes(term));
-  const create=useMutation({mutationFn:(values:CreateValues)=>{const repository=candidates.items.find(item=>item.github_repo_id===values.github_repo_id);if(!repository)throw new Error('Select an available GitHub repository');return withCurrentSession(profile,setProfile,csrf=>api<Workspace>('workspaces',{method:'POST',body:{...values,github_installation_id:repository.github_installation_id},csrf}));},onSuccess:async()=>{dialog.current?.close();form.reset(defaultValues);await queryClient.invalidateQueries({queryKey:['workspaces',profile.user.id]});}});
+  const create=useMutation({mutationFn:(values:CreateValues)=>{const repository=candidates.items.find(item=>item.github_repo_id===values.github_repo_id);if(!repository)throw new Error('Select an available GitHub repository');const body={...values,...workspaceIdentifiers(values.name),github_installation_id:repository.github_installation_id};return withCurrentSession(profile,setProfile,csrf=>api<Workspace>('workspaces',{method:'POST',body,csrf}));},onSuccess:async()=>{dialog.current?.close();form.reset(defaultValues);await queryClient.invalidateQueries({queryKey:['workspaces',profile.user.id]});}});
   const expired=[list.error,create.error].some(err=>err instanceof APIError && err.status===401);
   function openDialog(){create.reset();form.reset(defaultValues);setCreating(true);dialog.current?.showModal();}
   function closeDialog(){dialog.current?.close();}
@@ -67,10 +76,6 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
         <h2 id="create-title">Create workspace</h2>
         <label htmlFor="workspace-name">Name</label><input id="workspace-name" autoFocus {...form.register('name')} aria-invalid={!!form.formState.errors.name}/>
         {form.formState.errors.name && <p className="form-error" role="alert">{form.formState.errors.name.message}</p>}
-        <label htmlFor="workspace-slug">Slug</label><input id="workspace-slug" {...form.register('slug')} aria-invalid={!!form.formState.errors.slug}/>
-        {form.formState.errors.slug && <p className="form-error" role="alert">{form.formState.errors.slug.message}</p>}
-        <label htmlFor="workspace-prefix">Task prefix</label><input id="workspace-prefix" {...form.register('task_prefix')} aria-invalid={!!form.formState.errors.task_prefix}/>
-        {form.formState.errors.task_prefix && <p className="form-error" role="alert">{form.formState.errors.task_prefix.message}</p>}
         <label htmlFor="workspace-repository">GitHub repository</label>
         <select id="workspace-repository" {...form.register('github_repo_id')} aria-invalid={!!form.formState.errors.github_repo_id} disabled={create.isPending||candidates.isPending}>
           <option value="">Choose repository</option>

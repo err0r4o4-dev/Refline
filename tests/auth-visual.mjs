@@ -31,6 +31,8 @@ const fixture=createServer(async (req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
   if (req.method==='GET' && path==='/api/v1/me') return reply(200,profile);
   if (req.method==='GET' && path==='/api/v1/workspaces') return reply(200,{items,next_cursor:null});
+  if (req.method==='GET' && path==='/api/v1/workspaces/github/repositories') return reply(200,{items:[candidate],next_cursor:null});
+  if (req.method==='GET' && path==='/api/v1/workspaces/github/installation-url') return reply(200,{url:'https://github.com/apps/refline-fixture/installations/new'});
   if (req.method==='GET' && path===`/api/v1/workspaces/${items[0]?.id}`) return reply(200,items[0]);
   if (req.method==='GET' && path==='/api/v1/invitations') return reply(200,{items:[],next_cursor:null});
   const workspacePath=`/api/v1/workspaces/${items[0]?.id}`;
@@ -163,9 +165,13 @@ try {
   assert(await evaluate('!document.querySelector(".workspace-header").contains(document.activeElement)'));
   console.log('PASS modal keyboard navigation stays away from background controls');
   await evaluate('document.querySelector("dialog button[type=submit]").click();true');await waitFor('document.body.innerText.includes("Enter a workspace name")');
-  for(const [selector,value] of [['#workspace-name','CodeEnd Studio'],['#workspace-slug','codeend-studio']]){await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus();true`);await send('Input.insertText',{text:value});}
+  await evaluate('document.querySelector("#workspace-name").focus();true');await send('Input.insertText',{text:'CodeEnd Studio'});
+  await waitFor('document.querySelector("#workspace-repository option[value=\\"42\\"]")');
+  await evaluate('(()=>{const select=document.querySelector("#workspace-repository");select.value="42";select.dispatchEvent(new Event("change",{bubbles:true}));return true})()');
+  assert(await evaluate('!document.querySelector("#workspace-slug, #workspace-prefix")'));
+  await checkDialogSizes('create');
   await evaluate('document.querySelector("dialog button[type=submit]").click();true');await waitFor('document.body.innerText.includes("CodeEnd Studio") && !document.querySelector("dialog").open');
-  assert.equal(items.length,1);assert(await evaluate('document.activeElement.textContent==="New workspace"'));
+  assert.equal(items.length,1);assert.match(items[0].slug,/^codeend-studio-[a-f0-9]{16}$/);assert.equal(items[0].task_prefix,'CS');assert(await evaluate('document.activeElement.textContent==="New workspace"'));
   for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`workspaces-list-${width}`);}
   console.log('PASS modal validation, authenticated create via same-origin proxy, focus return');
   await evaluate(`(()=>{const theme=document.querySelector('select[aria-label="Theme"]');theme.value='light';theme.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);await waitFor('getComputedStyle(document.documentElement).colorScheme==="light"');assert.equal(profile.theme,'light');console.log('PASS explicit theme preference persisted');

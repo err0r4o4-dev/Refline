@@ -23,10 +23,15 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();localStorage.clear();vi.unstubAllGlobals();Reflect.deleteProperty(HTMLDialogElement.prototype,'showModal');Reflect.deleteProperty(HTMLDialogElement.prototype,'close');});
 
-it('creates a workspace through the modal and refreshes the list',async()=>{
+it.each([
+  {name:'CodeEnd Studio',slug:/^codeend-studio-[a-f0-9]{16}$/,prefix:'CS'},
+  {name:'ทีมพัฒนา',slug:/^workspace-[a-f0-9]{16}$/,prefix:'REF'},
+  {name:'VELOPOS',slug:/^velopos-[a-f0-9]{16}$/,prefix:'VEL'},
+  {name:'A'.repeat(80),slug:/^a{63}-[a-f0-9]{16}$/,prefix:'AAA'},
+])('creates workspace $name through the modal and refreshes the list',async({name,slug,prefix})=>{
   let items:Workspace[]=[];
   const fetcher=vi.fn(async (_path:RequestInfo|URL,options?:RequestInit)=>{
-    if(options?.method==='POST') {expect(new Headers(options.headers).get('x-csrf-token')).toBe(profile.csrf_token);expect(JSON.parse(String(options.body))).toMatchObject({github_repo_id:candidate.github_repo_id,github_installation_id:candidate.github_installation_id});items=[workspace];return Response.json(workspace,{status:201});}
+    if(options?.method==='POST') {expect(new Headers(options.headers).get('x-csrf-token')).toBe(profile.csrf_token);const body=JSON.parse(String(options.body));expect(body).toMatchObject({name,slug:expect.stringMatching(slug),task_prefix:prefix,github_repo_id:candidate.github_repo_id,github_installation_id:candidate.github_installation_id});const created={...workspace,...body};items=[created];return Response.json(created,{status:201});}
     return Response.json({items,next_cursor:null});
   });
   stubFetch(fetcher);mount();
@@ -35,13 +40,14 @@ it('creates a workspace through the modal and refreshes the list',async()=>{
   expect(screen.getByRole('dialog',{name:'Create workspace'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
   expect(await screen.findByText('Enter a workspace name')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Name'),{target:{value:workspace.name}});
-  fireEvent.change(screen.getByLabelText('Slug'),{target:{value:workspace.slug}});
+  fireEvent.change(screen.getByLabelText('Name'),{target:{value:name}});
+  expect(screen.queryByLabelText('Slug')).toBeNull();
+  expect(screen.queryByLabelText('Task prefix')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
   expect(await screen.findByText('Select a GitHub repository')).toBeTruthy();
   fireEvent.change(await screen.findByLabelText('GitHub repository'),{target:{value:candidate.github_repo_id}});
   fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
-  expect(await screen.findByRole('link',{name:`Open ${workspace.name}`})).toBeTruthy();
+  expect(await screen.findByRole('link',{name:`Open ${name}`})).toBeTruthy();
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
 });
 

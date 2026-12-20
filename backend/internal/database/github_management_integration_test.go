@@ -57,19 +57,29 @@ type managementPreview struct {
 	} `json:"changed"`
 }
 
-func TestGitHubManagementOptInDisposable(t *testing.T) {
-	dsn := os.Getenv("REFLINE_GITHUB_MANAGEMENT_TEST_DATABASE_URL")
+// managementFixture is a disposable database with a fake GitHub that counts reconciliation round trips.
+type managementFixture struct {
+	ctx          context.Context
+	f            fixture04
+	github       *fakeGitHub
+	counting     *countingGitHub
+	repositories *repository.Service
+}
+
+func newManagementFixture(t *testing.T, env string, ttl time.Duration) managementFixture {
+	t.Helper()
+	dsn := os.Getenv(env)
 	parsed, err := url.Parse(dsn)
 	if err != nil || parsed.Hostname() != "127.0.0.1" || parsed.Port() != fixtureDatabasePort(t) || !strings.HasPrefix(parsed.Path, "/refline_test_github_") {
-		t.Skip("set REFLINE_GITHUB_MANAGEMENT_TEST_DATABASE_URL to a fresh disposable refline_test_github_* database")
+		t.Skip("set " + env + " to a fresh disposable refline_test_github_* database")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
+	t.Cleanup(cancel)
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	var exists bool
 	if err := db.QueryRowContext(ctx, "SELECT to_regclass('public.users') IS NOT NULL OR to_regclass('public.goose_db_version') IS NOT NULL").Scan(&exists); err != nil || exists {
 		t.Fatal("database must be fresh")
@@ -85,7 +95,7 @@ func TestGitHubManagementOptInDisposable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 
 	const owner, admin, dev, viewer, outsider = 1, 2, 3, 4, 5
 	github := &fakeGitHub{
@@ -109,9 +119,17 @@ func TestGitHubManagementOptInDisposable(t *testing.T) {
 	workspace.NewService(pool, logger).Register(router, handler.Require)
 	counting := &countingGitHub{fakeGitHub: github}
 	repositories := repository.NewService(pool, counting, service, "refline-test", logger)
-	repositories.SetReconcileTTL(time.Second)
+	repositories.SetReconcileTTL(ttl)
 	repositories.Register(router, handler.Require)
 	f := fixture04{t: t, ctx: ctx, pool: pool, github: github, auth: service, router: router}
+	return managementFixture{ctx: ctx, f: f, github: github, counting: counting, repositories: repositories}
+}
+
+func TestGitHubManagementOptInDisposable(t *testing.T) {
+	m := newManagementFixture(t, "REFLINE_GITHUB_MANAGEMENT_TEST_DATABASE_URL", time.Second)
+	ctx, f, github, counting, repositories := m.ctx, m.f, m.github, m.counting, m.repositories
+	const owner, admin, dev, viewer, outsider = 1, 2, 3, 4, 5
+	_, _ = admin, viewer
 
 	a, b, c, v, x := f.login("owner"), f.login("admin"), f.login("dev"), f.login("viewer"), f.login("outsider")
 	one := decode[workspace.Workspace](t, a.call("POST", "workspaces", `{"name":"One","slug":"one"}`, 201))
@@ -259,4 +277,62 @@ func changedTo(preview managementPreview, username, role string) bool {
 		}
 	}
 	return false
+}
+
+// Every operation that changes a managed workspace must make the next request reconcile again, even inside the TTL.
+// The TTL is long, so a reconciliation after an operation can only come from the cache being forgotten.
+func TestReconcileCacheForgottenAfterWorkspaceChangesDisposable(t *testing.T) {
+	m := newManagementFixture(t, "REFLINE_GITHUB_CACHE_TEST_DATABASE_URL", time.Hour)
+	ctx, f, github, counting, repositories := m.ctx, m.f, m.github, m.counting, m.repositories
+	const outsider = 5
+	github.set(func() { github.repos[101].access[outsider] = repository.Pull })
+
+	a, x := f.login("owner"), f.login("outsider")
+	space := decode[workspace.Workspace](t, a.call("POST", "workspaces", `{"name":"Cache","slug":"cache"}`, 201))
+	base := "workspaces/" + space.ID.String()
+	a.call("POST", base+"/repositories", `{"github_repo_id":"101","github_installation_id":"11"}`, 201)
+	enable := func() { a.call("POST", base+"/github-management", `{"apply":true}`, 200) }
+	enable()
+	if f.count("SELECT count(*) FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 AND removed_at IS NULL", space.ID, x.id) != 1 {
+		t.Fatal("the GitHub reader must be a member before the cache is exercised")
+	}
+
+	reconcile := func() {
+		t.Helper()
+		if err := repositories.ReconcileActor(ctx, x.id, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// forgotten proves that op made the next reconciliation ask GitHub even though the previous one is still fresh.
+	forgotten := func(name string, op func()) {
+		t.Helper()
+		reconcile()
+		calls := counting.installs.Load()
+		reconcile()
+		if counting.installs.Load() != calls {
+			t.Fatalf("%s: precondition failed, a fresh reconciliation must be reused", name)
+		}
+		op()
+		calls = counting.installs.Load()
+		reconcile()
+		if counting.installs.Load() == calls {
+			t.Fatalf("%s: the workspace change did not make the next request reconcile again", name)
+		}
+	}
+
+	var web repository.Repository
+	forgotten("connect", func() {
+		web = decode[repository.Repository](t, a.call("POST", base+"/repositories", `{"github_repo_id":"102","github_installation_id":"11"}`, 201))
+	})
+	forgotten("disconnect", func() {
+		a.call("DELETE", "repositories/"+web.ID.String(), "", 200)
+	})
+	forgotten("sync members", func() {
+		a.call("POST", base+"/members/sync", "", 200)
+	})
+	// Opt-in can only meet a cached entry from an earlier managed period, so the fixture returns the workspace to manual first.
+	forgotten("opt-in", func() {
+		f.exec("DELETE FROM github_managed_workspaces WHERE workspace_id=$1", space.ID)
+		enable()
+	})
 }

@@ -48,7 +48,7 @@ The role matrix and GitHub access requirements are defined in [Security](SECURIT
 | due_date | Optional calendar date |
 | repository_id | Primary repository of the task |
 
-Task numbers are allocated within a workspace and are stable. The default visible workspace prefix is REF; owners can set an alternate prefix when creating the workspace. Archived tasks are hidden from the active board and retain branch and activity history.
+Task numbers are allocated within a workspace and are stable. The workspace creation dialog generates the slug and visible task prefix from the workspace name. REF is the fallback prefix. The API also supports an explicit prefix when creating a workspace. Archived tasks are hidden from the active board and retain branch and activity history.
 
 ## Branch workflow
 
