@@ -30,6 +30,8 @@ const (
 	ProviderDenied      Provider = "denied"
 	ProviderRejected    Provider = "rejected"
 	ProviderRateLimited Provider = "rate_limited"
+	// ProviderDiscoveryDenied is returned when GitHub refuses to list the user's App installations.
+	ProviderDiscoveryDenied Provider = "discovery_denied"
 	// ProviderUnavailable leaves the outcome of a mutation unknown.
 	ProviderUnavailable Provider = "unavailable"
 )
@@ -64,6 +66,9 @@ func Write(logger *slog.Logger, w http.ResponseWriter, operation string, err err
 	case errors.Is(err, ProviderRateLimited):
 		middleware.LogFailure(logger, w, operation, err)
 		middleware.Error(w, 429, "rate_limited", "GitHub is limiting requests. Try again later")
+	case errors.Is(err, ProviderDiscoveryDenied):
+		middleware.LogFailure(logger, w, operation, err)
+		middleware.Error(w, 403, "github_discovery_denied", "GitHub denied repository discovery. Sign in using the Refline GitHub App and check its installation and repository access.")
 	case errors.As(err, &provider), errors.Is(err, auth.ErrProvider):
 		middleware.LogFailure(logger, w, operation, err)
 		middleware.Error(w, 502, "provider_failure", "GitHub is unavailable. Try again later")

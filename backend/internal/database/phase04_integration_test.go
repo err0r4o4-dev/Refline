@@ -59,6 +59,7 @@ type fakeGitHub struct {
 	onRepository func()
 	onScan       func() // runs once, after an installation listing was read
 	scanFault    func(installation int64) error
+	listFault    error
 	listed       int // Installations calls
 	scanned      int // InstallationRepositories calls
 	looked       int // Repository calls
@@ -109,6 +110,9 @@ func (f *fakeGitHub) Installations(_ context.Context, token string) ([]int64, er
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
 	f.listed++
+	if f.listFault != nil {
+		return nil, f.listFault
+	}
 	user, err := f.caller(token)
 	if err != nil {
 		return nil, err
@@ -485,6 +489,15 @@ func TestRepositoryMemberWebhookDisposable(t *testing.T) {
 		v.call("GET", base+path, "", 403)
 		x.call("GET", base+path, "", 404)
 	}
+	github.listFault = apperr.ProviderDenied
+	if got := code(t, a.call("GET", base+"/repositories/available", "", 403)); got != "github_discovery_denied" {
+		t.Fatalf("discovery denial code = %q", got)
+	}
+	github.listFault = apperr.ProviderUnavailable
+	if got := code(t, a.call("GET", base+"/repositories/available", "", 502)); got != "provider_failure" {
+		t.Fatalf("discovery unavailable code = %q", got)
+	}
+	github.listFault = nil
 	candidates := decode[repository.Page[repository.Candidate]](t, a.call("GET", base+"/repositories/available?limit=2", "", 200))
 	if len(candidates.Items) != 2 || candidates.NextCursor == nil {
 		t.Fatalf("first candidate page %+v", candidates)

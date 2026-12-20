@@ -248,6 +248,9 @@ func (s *Service) Available(ctx context.Context, actor, workspace uuid.UUID, lim
 		return Page[Candidate]{}, err
 	}
 	installations, err := s.provider.Installations(ctx, token)
+	if errors.Is(err, apperr.ProviderDenied) {
+		return Page[Candidate]{}, apperr.ProviderDiscoveryDenied
+	}
 	if err != nil {
 		return Page[Candidate]{}, err
 	}
