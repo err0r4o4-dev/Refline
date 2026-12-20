@@ -20,7 +20,7 @@ function details({metadata}:Activity):string {
 export function ActivityPanel({workspaceId,profile}:PanelProps) {
   const list=usePages<Activity>(['activity',profile.user.id,workspaceId],`workspaces/${workspaceId}/activity`);
   return <section aria-labelledby="activity-title">
-    <div className="workspace-heading"><h2 id="activity-title">Activity</h2></div>
+    <div className="workspace-heading"><h1 id="activity-title">Activity</h1></div>
     {list.isPending && <p role="status">Loading activity…</p>}
     <RequestError error={list.error} onRetry={()=>list.refetch()}/>
     {list.isSuccess && list.items.length===0 && !list.hasNextPage && <div className="workspace-state"><h3>No activity to show</h3><p>Changes to repositories and members appear here.</p></div>}

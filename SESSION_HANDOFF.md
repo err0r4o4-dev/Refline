@@ -1,5 +1,56 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261220-160614
+Timestamp: 2026-12-20T16:06:14+07:00
+Branch/Workspace: `feature/phase-4` at `0444cfc`, `D:\!Project\Refline(Web_Application)`. Git status was clean immediately before this handoff. The user committed Phase 06 as `0444cfc`.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. Phase 06 implementation and local verification are complete; formal closure remains pending independent review and live 9Router compatibility. The user intends to work on the UI first in the next session. Preserve Phase 06 and its pending checkpoints while doing the UI work.
+
+Authorized scope in the prior session: Phase 06 implementation and local fixture verification. The user explicitly selected Main-only work with independent review pending. The current request authorizes saving this handoff; the next UI task scope will come from the user's next message.
+
+## 2. Completed And Verified Work
+
+Changed files: committed in `0444cfc`. See [docs/PHASE_06_REVIEW.md](docs/PHASE_06_REVIEW.md) for the implementation and verification record.
+
+- Go 9Router adapter and validated optional server config, branch naming policy, suggestion endpoint, durable quota reservations and migration `00004_ai_suggestions.sql`.
+- Branch name dialog in `frontend/src/features/branches/branch-name-dialog.tsx`, integrated into `frontend/src/features/tasks/tasks-panel.tsx`. Generate/regenerate, manual input and copy work with the existing Refline modal system.
+- Current-session evidence (2026-12-20): `go test -count=1 ./...`, `go vet ./...`, `go vet -tags=integration ./...`, `go build ./...`, `sqlc diff` and `gofmt -l` passed. Four disposable PostgreSQL 18.7 integration tests passed (2.900s final run), including denial, cross-tenant, concurrency and unknown-outcome cases.
+- Vitest 46 tests across 10 files, Next typegen, `tsc --noEmit`, ESLint and `next build` passed. Chrome fixture `tests/auth-visual.mjs` passed using desktop and touch emulation at 1280/390/360 CSS pixels, Light/Dark/System, 200% zoom, and generation error, manual entry, generate/regenerate. Screenshots: `C:\Users\title\AppData\Local\Temp\refline-auth-visual-aMPM9e` (synthetic data).
+- OpenAPI lint, generated TypeScript consistency, five contract tests, fixture Compose config, diff/format checks and masked credential-pattern scan passed.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) remains the tracker. Phase 06's three local checkpoints are checked; independent review and live 9Router verification stay open. Phase 07 branch creation is pending and should wait while the user works on UI. The user has not yet described the next UI changes. Read `docs/DESIGN_SYSTEM.md`, `docs/PRD.md` and current frontend code when the next task is defined.
+
+## 4. Verified Decisions
+
+- Preserve the existing light/dark/system themes, centered dialogs, responsive detail panel and semantic design tokens. The current branch naming dialog uses the chosen repository's default branch; explicit base selection and branch creation belong to Phase 07.
+- `AI_MODEL` selected identifier is `LLM-Model`. Configure `AI_BASE_URL` ending in `/v1`, `AI_API_KEY`, `AI_TIMEOUT` (positive duration up to 10s) and `AI_DAILY_LIMIT`. All five blank disables generation while manual names remain usable. Backend only; no real credentials were accessed.
+- Quota counts each workspace/day UTC reservation, even failed or uncertain attempts. No automatic provider retry. Preserve existing Phase 05 repository and workspace lock order, tenant isolation and read-only inactive repo rules.
+- Development database was not migrated by the agent. Migration 00004 was tested on disposable DBs only. Actual dev stack state is unknown.
+
+## 5. Known Failures And Limits
+
+- Main review only. Independent review, actual 9Router endpoint/model compatibility, live GitHub, hosted CI and real devices remain unverified. Full Compose smoke rebuild was not run; the DB tests, frontend build/browser fixture and Compose configuration were verified separately.
+- Initial sandbox Chrome command timed out; host-authorized local browser fixture passed. Initial disposable Postgres readiness race was fixed by waiting for TCP; all task-created disposable containers were removed.
+- Windows CLI paths and other historical limits are recorded below. `backend/.go-cache` remains tracked. Do not read `.env` or credential files. No commits or staging were performed by the agent.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await the user's UI requirements; work on UI first when requested. Maintain Phase 06 status and avoid starting Phase 07 automatically.
+
+Required Approval: any new delegated/independent review, Git writes, live provider calls (including potentially billable 9Router requests), persistent database migration, dev stack changes beyond local fixtures, deployment or external side effects. Handoff is evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261220-160614
+
+The following brief describes the end of Phase 05 and is retained for historical context; its pending work and statuses are superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261220-154413
 Timestamp: 2026-12-20T15:44:13+07:00
 Branch/Workspace: `feature/phase-4` at `a70e7ee`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this file was updated.

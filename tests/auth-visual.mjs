@@ -197,7 +197,7 @@ try {
   await evaluate('document.querySelector("dialog form button.primary-button").click();true');
   await waitFor('document.querySelector("dialog .item-list")?.textContent.includes("Backend")');
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Done").click();true');
-  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="+ New task").click();true');
+  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="New task").click();true');
   await waitFor('!!document.querySelector("#task-title")');
   await checkDialogSizes('task-create');
   const taskTitle='Implement database integrity and tenant isolation '+ 'รายละเอียดภาษาไทย'.repeat(5);
@@ -211,6 +211,29 @@ try {
     await waitFor(`getComputedStyle(document.documentElement).colorScheme===${JSON.stringify(theme)}`);
     for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`task-board-${width}-${theme}`);}
   }
+  await evaluate('document.documentElement.style.zoom="2";true');
+  const boardZoom=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('.hub *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>e.className)})`);
+  assert(boardZoom.scroll<=boardZoom.width+1,JSON.stringify(boardZoom));
+  assert(await evaluate(`['.search-box input','.breadcrumb-repository'].every(selector=>document.querySelector(selector).clientWidth>=80)`),'Search or repository control is too narrow at 200% zoom');
+  await screenshot('task-board-zoom-360');
+  await evaluate('document.documentElement.style.zoom="1";true');
+  assert(await evaluate(`getComputedStyle(document.querySelector('.sidebar')).display==='none'`));
+  await evaluate('document.querySelector(".menu-toggle").focus();document.querySelector(".menu-toggle").click();true');
+  await waitFor(`document.querySelector('dialog[aria-label="Menu"]')?.open`);
+  assert(await evaluate(`[...document.querySelectorAll('.nav-drawer nav a')].every(a=>a.getBoundingClientRect().height>=44)`));
+  await checkDialogSizes('menu');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitFor('!document.querySelector("dialog") && document.activeElement.classList.contains("menu-toggle")');
+  await evaluate('[...document.querySelectorAll(".status-tabs button")][1].click();true');
+  await waitFor(`getComputedStyle(document.querySelector('section[aria-label="To do"]')).display==='none' && getComputedStyle(document.querySelector('section[aria-label="In progress"]')).display!=='none'`);
+  await evaluate('[...document.querySelectorAll(".status-tabs button")][0].click();true');
+  await size(1280);
+  await evaluate('document.querySelector(".sidebar-toggle").click();true');
+  await waitFor('!document.querySelector(".sidebar")');
+  await evaluate('document.querySelector(".sidebar-toggle").click();true');
+  await waitFor('!!document.querySelector(".sidebar nav")');
+  await size(360);
+  console.log('PASS workspace shell, menu dialog, status tabs, sidebar toggle and board at 200% zoom');
   await evaluate('document.querySelector(".task-title-button").click();true');
   await waitFor('document.querySelector(".task-details-dialog")?.open');
   await screenshot('task-detail-360');
@@ -268,7 +291,7 @@ try {
   await waitFor('!!document.querySelector(".task-list .task-card")');
   await evaluate('document.querySelector("input[type=search]").focus();true');await send('Input.insertText',{text:'unmatched'});
   await waitFor('document.body.innerText.includes("No tasks found")');
-  await evaluate('document.querySelector(".mobile-filter-toggle").click();true');
+  await evaluate('document.querySelector(".filter-toggle").click();true');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Clear filters").click();true');
   await waitFor('!!document.querySelector(".task-card")');
   const destination={...repositories[0],id:'019abc00-0000-7000-8000-000000000099',repo_name:'destination'};

@@ -1,0 +1,26 @@
+const tones=5;
+
+function initials(name:string) {
+  const words=name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return (words.length>1?`${words[0][0]}${words[1][0]}`:(words[0]??'?').slice(0,2)).toUpperCase();
+}
+
+function tone(id:string) {
+  let sum=0;
+  for(const character of id)sum=(sum*31+character.charCodeAt(0))%9973;
+  return sum%tones;
+}
+
+export type Person={id:string;name:string};
+
+export function Avatar({id,name}:Person) {
+  return <span className="avatar" data-tone={tone(id)} role="img" aria-label={name} title={name}>{initials(name)}</span>;
+}
+
+export function AvatarGroup({people,max=4,label}:{people:Person[];max?:number;label:string}) {
+  const rest=people.length-max;
+  return <span className="avatar-group" role="group" aria-label={label}>
+    {people.slice(0,max).map(person=><Avatar key={person.id} {...person}/>)}
+    {rest>0&&<span className="avatar" role="img" aria-label={`${rest} more`}>+{rest}</span>}
+  </span>;
+}

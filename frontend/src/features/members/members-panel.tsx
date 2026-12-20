@@ -25,7 +25,7 @@ export function MembersPanel(props:PanelProps) {
   const remove=useMutation({mutationFn:(id:string)=>withCurrentSession(profile,onProfile,csrf=>api<void>(`workspaces/${workspaceId}/members/${id}`,{method:'DELETE',csrf})),onSuccess:async()=>{setRemoving(null);await client.invalidateQueries({queryKey:key});}});
   const manageable=(member:Member)=>manager && roles.some(item=>item===member.role);
   return <section aria-labelledby="members-title">
-    <div className="workspace-heading"><h2 id="members-title">Members</h2>{manager && <button className="primary-button" onClick={()=>setInviting(true)}>Invite member</button>}</div>
+    <div className="workspace-heading"><h1 id="members-title">Members</h1>{manager && <button className="primary-button" onClick={()=>setInviting(true)}>Invite member</button>}</div>
     {members.isPending && <p role="status">Loading members…</p>}
     <RequestError error={members.error} onRetry={()=>members.refetch()}/>
     <RequestError error={changeRole.error}/>

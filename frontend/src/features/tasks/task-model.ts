@@ -29,3 +29,34 @@ export function taskChanges(task:Task,input:TaskCreate):TaskUpdate {
   if(input.label_ids&&JSON.stringify([...input.label_ids].sort())!==JSON.stringify([...task.label_ids].sort()))update.label_ids=input.label_ids;
   return update;
 }
+
+export const sortNames={position:'Board order',priority:'Priority',due_date:'Due date',title:'Title'} as const;
+export type Sort=keyof typeof sortNames;
+
+// Orders loaded tasks only. Ties and the default keep the board position.
+export function sortTasks(tasks:Task[],sort:Sort):Task[] {
+  return [...tasks].sort((a,b)=>{
+    let difference=0;
+    if(sort==='priority')difference=priorities.indexOf(a.priority)-priorities.indexOf(b.priority);
+    if(sort==='title')difference=a.title.localeCompare(b.title);
+    if(sort==='due_date'&&a.due_date!==b.due_date)difference=!a.due_date?1:!b.due_date?-1:a.due_date.localeCompare(b.due_date);
+    return difference||compareTaskPosition(a,b);
+  });
+}
+
+function luminance(hex:string) {
+  const [red,green,blue]=[1,3,5].map(start=>{const value=parseInt(hex.slice(start,start+2),16)/255;return value<=.04045?value/12.92:((value+.055)/1.055)**2.4;});
+  return .2126*red+.7152*green+.0722*blue;
+}
+
+export function labelTextColor(background:string) {
+  const dark='#18181b',light='#ffffff';
+  const contrast=(color:string)=>{const [high,low]=[luminance(color),luminance(background)].sort((a,b)=>b-a);return (high+.05)/(low+.05);};
+  return contrast(dark)>=contrast(light)?dark:light;
+}
+
+const dateFormat=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+const shortDateFormat=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+export function formatDueDate(date:string) { return dateFormat.format(new Date(`${date}T00:00:00Z`)); }
+// Cards have little room, so they show the year only when it is not the current one.
+export function formatCardDate(date:string,now=new Date()) { return date.startsWith(`${now.getFullYear()}-`)?shortDateFormat.format(new Date(`${date}T00:00:00Z`)):formatDueDate(date); }

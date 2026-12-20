@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect,useRef,type ReactNode } from 'react';
+import { useLayoutEffect,useRef,type ReactNode } from 'react';
 import { RequestError } from './request-error';
 
-// Mount to open and unmount to close. The browser keeps focus inside and returns it to the opener.
+// Mount to open and unmount to close. The browser keeps focus inside and returns it to the opener,
+// but only if close() runs while the dialog is still in the document, so this needs a layout effect.
 export function Dialog({title,busy=false,onDismiss,children,className}:{title:string;busy?:boolean;onDismiss:()=>void;children:ReactNode;className?:string}) {
   const dialog=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{const element=dialog.current;element?.showModal();return ()=>element?.close();},[]);
+  useLayoutEffect(()=>{const element=dialog.current;element?.showModal();return ()=>element?.close();},[]);
   return <dialog ref={dialog} className={`workspace-dialog${className?` ${className}`:''}`} aria-label={title} onCancel={event=>{event.preventDefault();if(!busy)onDismiss();}}>
     <h2>{title}</h2>
     {children}

@@ -20,7 +20,7 @@ export function RepositoriesPanel(props:PanelProps) {
   const list=usePages<Repository>(key,`workspaces/${workspaceId}/repositories`);
   const disconnect=useMutation({mutationFn:(id:string)=>withCurrentSession(profile,onProfile,csrf=>api<Repository>(`repositories/${id}`,{method:'DELETE',csrf})),onSuccess:async()=>{setRemoving(null);await client.invalidateQueries({queryKey:key});}});
   return <section aria-labelledby="repositories-title">
-    <div className="workspace-heading"><h2 id="repositories-title">Repositories</h2>{manager && <button className="primary-button" onClick={()=>setConnecting(true)}>Connect repository</button>}</div>
+    <div className="workspace-heading"><h1 id="repositories-title">Repositories</h1>{manager && <button className="primary-button" onClick={()=>setConnecting(true)}>Connect repository</button>}</div>
     {list.isPending && <p role="status">Loading repositories…</p>}
     <RequestError error={list.error} onRetry={()=>list.refetch()}/>
     {list.isSuccess && list.items.length===0 && !list.hasNextPage && <div className="workspace-state"><h3>No repositories to show</h3><p>{manager?'Connect a GitHub repository to use it in this workspace.':'You can see connected repositories that your GitHub account can access.'}</p></div>}
