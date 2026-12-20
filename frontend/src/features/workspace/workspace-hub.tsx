@@ -33,7 +33,7 @@ export function WorkspaceHub({initialProfile,id,section,taskId}:{initialProfile:
   useEffect(()=>{if(loaded)recordOpened(userId,id);},[loaded,userId,id]);
   const props={workspaceId:id,role:workspace.data?.role??'viewer',profile,onProfile:setProfile};
   const tasks=section==='board'||section==='my-tasks';
-  const nav={id,workspace:workspace.data,section,profile,account};
+  const nav={id,workspace:workspace.data,section,profile,account,repositories:<RepositorySelect all={section!=='branches'} workspaceId={id} profile={profile} value={repository} onChange={setRepository}/>};
   return <div className="hub">
     {!collapsed&&<aside className="sidebar" aria-label="Sidebar"><WorkspaceNav {...nav}/></aside>}
     <div className="hub-body">
@@ -42,7 +42,6 @@ export function WorkspaceHub({initialProfile,id,section,taskId}:{initialProfile:
           <button type="button" className="icon-button sidebar-toggle" aria-expanded={!collapsed} onClick={()=>setCollapsed(value=>!value)}><Icon name="menu"/><span className="sr-only">Toggle sidebar</span></button>
           <button type="button" className="icon-button menu-toggle" aria-haspopup="dialog" onClick={()=>setMenuOpen(true)}><Icon name="menu"/><span className="sr-only">Open menu</span></button>
           {workspace.data&&<span className="breadcrumb-workspace">{workspace.data.name}</span>}
-          {workspace.data&&(tasks||section==='branches')&&<><span className="breadcrumb-divider" aria-hidden="true">/</span><RepositorySelect all={tasks} workspaceId={id} profile={profile} value={repository} onChange={setRepository}/></>}
         </div>
         <div className="topbar-actions">
           {tasks&&<TaskSearch value={search} onChange={setSearch}/>}
@@ -77,7 +76,7 @@ function RepositorySelect({all,workspaceId,profile,value,onChange}:{all:boolean;
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
   // Branches belong to one repository, so without a choice the panel shows the first active one.
   const first=repositories.items.find(item=>item.state==='active');
-  return <select className="breadcrumb-repository" aria-label="Repository" value={value} onChange={event=>onChange(event.target.value)}>{all?<option value="">All repositories</option>:!value&&<option value="">{first?`${first.owner_name}/${first.repo_name}`:'No repository'}</option>}{repositories.items.filter(item=>all||(item.state==='active'&&(!!value||item.id!==first?.id))).map(item=><option key={item.id} value={item.id}>{item.owner_name}/{item.repo_name}</option>)}</select>;
+  return <select className="sidebar-repository" aria-label="Repository" value={value} onChange={event=>onChange(event.target.value)}>{all?<option value="">All repositories</option>:!value&&<option value="">{first?`${first.owner_name}/${first.repo_name}`:'No repository'}</option>}{repositories.items.filter(item=>all||(item.state==='active'&&(!!value||item.id!==first?.id))).map(item=><option key={item.id} value={item.id}>{item.owner_name}/{item.repo_name}</option>)}</select>;
 }
 
 function TaskSearch({value,onChange}:{value:string;onChange:(value:string)=>void}) {

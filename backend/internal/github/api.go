@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -73,6 +75,13 @@ func (a *API) Installations(ctx context.Context, token string) ([]int64, error) 
 	for {
 		installations, response, err := client.Apps.ListUserInstallations(ctx, options)
 		if err != nil {
+			// TEMPORARY DEBUG: remove after diagnosing github_discovery_denied.
+			var dbg *gh.ErrorResponse
+			if errors.As(err, &dbg) && dbg.Response != nil {
+				slog.Error("DEBUG github installations failed", "status", dbg.Response.StatusCode, "github_message", dbg.Message, "request_id", dbg.Response.Header.Get("X-GitHub-Request-Id"), "accepted_permissions", dbg.Response.Header.Get("X-Accepted-GitHub-Permissions"))
+			} else {
+				slog.Error("DEBUG github installations failed", "error_type", fmt.Sprintf("%T", err))
+			}
 			return nil, failure(err)
 		}
 		for _, installation := range installations {

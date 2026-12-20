@@ -80,14 +80,14 @@ it('focuses the task search with the shortcut except while a dialog is open',asy
   expect(document.activeElement).not.toBe(search);
 });
 
-it('shows task search and repository context only with tasks',async()=>{
+it('shows task search only with tasks and the repository selector in the sidebar',async()=>{
   mount('activity');
   await screen.findByRole('navigation',{name:'Workspace'});
   expect(screen.queryByRole('searchbox')).toBeNull();
-  expect(screen.queryByRole('combobox',{name:'Repository'})).toBeNull();
+  expect(within(screen.getByRole('complementary',{name:'Sidebar'})).getByRole('combobox',{name:'Repository'})).toBeTruthy();
 });
 
-it('filters by the repository chosen in the top bar and sorts the cards',async()=>{
+it('filters by the repository chosen in the sidebar and sorts the cards',async()=>{
   mount();
   await screen.findByText('First task');
   await screen.findByRole('option',{name:'codeend/api-service'});

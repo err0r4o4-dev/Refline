@@ -26,5 +26,5 @@ function NewTask({workspaceId,profile,onProfile,onClose}:PanelProps&{onClose:(sa
     void client.invalidateQueries({queryKey:['activity',profile.user.id,workspaceId]});
     onClose(task);
   }});
-  return <TaskDialog repositories={repositories} members={members} labels={labels} busy={save.isPending} error={save.error} onDismiss={()=>onClose()} onSave={input=>save.mutate(input)}/>;
+  return <TaskDialog currentUserId={profile.user.id} repositories={repositories} members={members} labels={labels} busy={save.isPending} error={save.error} onDismiss={()=>onClose()} onSave={input=>save.mutate(input)}/>;
 }
