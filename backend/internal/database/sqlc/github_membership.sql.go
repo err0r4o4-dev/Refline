@@ -9,7 +9,20 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const bumpMembershipEpoch = `-- name: BumpMembershipEpoch :exec
+WITH locked AS (
+    SELECT workspace_id FROM github_managed_workspaces WHERE workspace_id = ANY($1::uuid[]) ORDER BY workspace_id FOR UPDATE
+)
+UPDATE github_managed_workspaces g SET membership_epoch = g.membership_epoch + 1 FROM locked WHERE g.workspace_id = locked.workspace_id
+`
+
+func (q *Queries) BumpMembershipEpoch(ctx context.Context, workspaceIds []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, bumpMembershipEpoch, workspaceIds)
+	return err
+}
 
 const countInvitationsSentToGitHub = `-- name: CountInvitationsSentToGitHub :one
 SELECT count(*) FROM invitations i WHERE i.workspace_id = $1 AND i.status = 'pending' AND EXISTS (
@@ -41,6 +54,31 @@ INSERT INTO github_managed_workspaces (workspace_id) VALUES ($1) ON CONFLICT DO 
 func (q *Queries) EnableGitHubMembership(ctx context.Context, workspaceID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, enableGitHubMembership, workspaceID)
 	return err
+}
+
+const getRosterState = `-- name: GetRosterState :one
+SELECT membership_epoch, roster_synced_epoch,
+    (roster_synced_at IS NOT NULL AND roster_synced_at > now() - make_interval(secs => $1::float8)) AS roster_recent
+FROM github_managed_workspaces WHERE workspace_id = $2
+`
+
+type GetRosterStateParams struct {
+	MaxAgeSeconds float64
+	WorkspaceID   uuid.UUID
+}
+
+type GetRosterStateRow struct {
+	MembershipEpoch   int64
+	RosterSyncedEpoch int64
+	RosterRecent      pgtype.Bool
+}
+
+// roster_recent compares against the database clock, so instances with different clocks agree on how old a sync is.
+func (q *Queries) GetRosterState(ctx context.Context, arg GetRosterStateParams) (GetRosterStateRow, error) {
+	row := q.db.QueryRow(ctx, getRosterState, arg.MaxAgeSeconds, arg.WorkspaceID)
+	var i GetRosterStateRow
+	err := row.Scan(&i.MembershipEpoch, &i.RosterSyncedEpoch, &i.RosterRecent)
+	return i, err
 }
 
 const isGitHubManaged = `-- name: IsGitHubManaged :one
@@ -135,7 +173,7 @@ func (q *Queries) ManagedRepositories(ctx context.Context, workspaceID uuid.UUID
 }
 
 const managedWorkspacesForActor = `-- name: ManagedWorkspacesForActor :many
-SELECT g.workspace_id FROM github_managed_workspaces g
+SELECT g.workspace_id, g.membership_epoch FROM github_managed_workspaces g
 JOIN workspaces w ON w.id = g.workspace_id
 WHERE w.archived_at IS NULL AND ($1::boolean OR EXISTS (
     SELECT 1 FROM workspace_members m WHERE m.workspace_id = g.workspace_id AND m.user_id = $2
@@ -147,24 +185,44 @@ type ManagedWorkspacesForActorParams struct {
 	ActorID  uuid.UUID
 }
 
-func (q *Queries) ManagedWorkspacesForActor(ctx context.Context, arg ManagedWorkspacesForActorParams) ([]uuid.UUID, error) {
+type ManagedWorkspacesForActorRow struct {
+	WorkspaceID     uuid.UUID
+	MembershipEpoch int64
+}
+
+func (q *Queries) ManagedWorkspacesForActor(ctx context.Context, arg ManagedWorkspacesForActorParams) ([]ManagedWorkspacesForActorRow, error) {
 	rows, err := q.db.Query(ctx, managedWorkspacesForActor, arg.Discover, arg.ActorID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []uuid.UUID
+	var items []ManagedWorkspacesForActorRow
 	for rows.Next() {
-		var workspace_id uuid.UUID
-		if err := rows.Scan(&workspace_id); err != nil {
+		var i ManagedWorkspacesForActorRow
+		if err := rows.Scan(&i.WorkspaceID, &i.MembershipEpoch); err != nil {
 			return nil, err
 		}
-		items = append(items, workspace_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	return items, nil
+}
+
+const markRosterSynced = `-- name: MarkRosterSynced :exec
+UPDATE github_managed_workspaces SET roster_synced_epoch = GREATEST(roster_synced_epoch, $1::bigint), roster_synced_at = now()
+WHERE workspace_id = $2
+`
+
+type MarkRosterSyncedParams struct {
+	Epoch       int64
+	WorkspaceID uuid.UUID
+}
+
+func (q *Queries) MarkRosterSynced(ctx context.Context, arg MarkRosterSyncedParams) error {
+	_, err := q.db.Exec(ctx, markRosterSynced, arg.Epoch, arg.WorkspaceID)
+	return err
 }
 
 const markUserSignedIn = `-- name: MarkUserSignedIn :exec
@@ -247,4 +305,36 @@ type UpsertGitHubMemberParams struct {
 func (q *Queries) UpsertGitHubMember(ctx context.Context, arg UpsertGitHubMemberParams) error {
 	_, err := q.db.Exec(ctx, upsertGitHubMember, arg.WorkspaceID, arg.UserID, arg.Role)
 	return err
+}
+
+const workspacesForRepository = `-- name: WorkspacesForRepository :many
+SELECT DISTINCT r.workspace_id FROM repositories r
+JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
+WHERE i.github_installation_id = $1 AND r.github_repo_id = $2
+ORDER BY r.workspace_id
+`
+
+type WorkspacesForRepositoryParams struct {
+	GithubInstallationID int64
+	GithubRepoID         int64
+}
+
+func (q *Queries) WorkspacesForRepository(ctx context.Context, arg WorkspacesForRepositoryParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, workspacesForRepository, arg.GithubInstallationID, arg.GithubRepoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var workspace_id uuid.UUID
+		if err := rows.Scan(&workspace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, workspace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

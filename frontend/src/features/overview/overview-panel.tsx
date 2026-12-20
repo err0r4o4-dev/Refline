@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { AvatarGroup } from '@/components/avatar';
 import { LoadingState } from '@/components/loading-state';
 import { Icon,type IconName } from '@/components/icon';
 import { RequestError } from '@/components/request-error';
@@ -10,6 +9,7 @@ import { usePages } from '@/lib/use-pages';
 import { ActivityItem } from '../activity/activity-feed';
 import type { Activity,Member,PanelProps,Repository } from '../auth/api';
 import { NewTaskButton } from '../tasks/new-task-button';
+import { WorkspaceMembers } from '../workspace/workspace-members';
 import { LabelPills,PriorityBadge,StatusIcon } from '../tasks/task-badges';
 import { sortTasks,statusNames,type Label,type Status,type Task } from '../tasks/task-model';
 
@@ -30,7 +30,7 @@ export function OverviewPanel(props:PanelProps) {
   const open=sortTasks(mine.items.filter(task=>task.status!=='done'),'due_date').slice(0,shown);
   const link=(section:string)=>`/workspaces/${workspaceId}/${section}`;
   return <section aria-labelledby="overview-title">
-    <div className="workspace-heading"><h1 id="overview-title">Overview</h1><div className="heading-actions">{members.items.length>0&&<AvatarGroup people={members.items.map(item=>({id:item.user.id,name:item.user.username,imageUrl:item.user.avatar_url}))} label="Workspace members"/>}<NewTaskButton {...props}/></div></div>
+    <div className="workspace-heading"><h1 id="overview-title">Overview</h1><div className="heading-actions"><WorkspaceMembers workspaceId={workspaceId} profile={profile}/><NewTaskButton {...props}/></div></div>
     <RequestError error={tasks.error} onRetry={()=>tasks.refetch()}/>
     <dl className="stats">
       <Stat label="Tasks completed" value={status('done')}><StatusIcon status="done"/></Stat>

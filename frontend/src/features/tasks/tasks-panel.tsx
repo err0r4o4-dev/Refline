@@ -12,6 +12,7 @@ import { usePages } from '@/lib/use-pages';
 import { api,APIError,withCurrentSession,type Member,type PanelProps,type Repository } from '../auth/api';
 import { BranchNameDialog,type Suggestion,type SuggestionInput } from '../branches/branch-name-dialog';
 import { BranchOperations,type BranchCreate,type BranchOperation } from '../branches/branch-operation';
+import { WorkspaceMembers } from '../workspace/workspace-members';
 import { LabelsDialog } from './labels-dialog';
 import { MoveTaskDialog } from './move-task-dialog';
 import { LabelPills,PriorityBadge,StatusIcon,TaskTypeBadge } from './task-badges';
@@ -163,7 +164,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   </div>;
   return <section className={`tasks-panel${active&&!overlay&&!full?' has-detail':''}`} aria-labelledby="tasks-title">
     {full?fullPage:<div className="tasks-main">
-    <div className="workspace-heading"><h1 id="tasks-title">{mine?'My tasks':'Project board'}</h1><div className="heading-actions">{!mine&&members.items.length>0&&<AvatarGroup people={members.items.map(item=>({id:item.user.id,name:item.user.username,imageUrl:item.user.avatar_url}))} label="Workspace members"/>}{writable&&<button type="button" className="primary-button" disabled={!canCreate} onClick={()=>startEdit()}><Icon name="plus"/>New task</button>}</div></div>
+    <div className="workspace-heading"><h1 id="tasks-title">{mine?'My tasks':'Project board'}</h1><div className="heading-actions"><WorkspaceMembers workspaceId={workspaceId} profile={profile}/>{writable&&<button type="button" className="primary-button" disabled={!canCreate} onClick={()=>startEdit()}><Icon name="plus"/>New task</button>}</div></div>
     {writable&&!canCreate&&<p className="item-meta" role="status">Select an active repository from the sidebar to create a task.</p>}
     <div className="task-toolbar">
       {!mine&&<div className="task-view-toggle" role="group" aria-label="Task view"><button type="button" aria-pressed={view==='board'} onClick={()=>setView('board')}><Icon name="board"/>Board</button><button type="button" aria-pressed={view==='list'} onClick={()=>setView('list')}><Icon name="list"/>List</button></div>}

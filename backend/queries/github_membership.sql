@@ -5,7 +5,7 @@ INSERT INTO github_managed_workspaces (workspace_id) VALUES ($1) ON CONFLICT DO 
 SELECT EXISTS (SELECT 1 FROM github_managed_workspaces WHERE workspace_id = $1);
 
 -- name: ManagedWorkspacesForActor :many
-SELECT g.workspace_id FROM github_managed_workspaces g
+SELECT g.workspace_id, g.membership_epoch FROM github_managed_workspaces g
 JOIN workspaces w ON w.id = g.workspace_id
 WHERE w.archived_at IS NULL AND (sqlc.arg(discover)::boolean OR EXISTS (
     SELECT 1 FROM workspace_members m WHERE m.workspace_id = g.workspace_id AND m.user_id = sqlc.arg(actor_id)
@@ -56,3 +56,25 @@ UPDATE invitations SET status = 'revoked', updated_at = now() WHERE workspace_id
 -- name: CountInvitationsSentToGitHub :one
 SELECT count(*) FROM invitations i WHERE i.workspace_id = $1 AND i.status = 'pending' AND EXISTS (
     SELECT 1 FROM invitation_repositories ir WHERE ir.invitation_id = i.id AND ir.attempted_at IS NOT NULL AND ir.state IN ('pending', 'unknown'));
+
+-- name: BumpMembershipEpoch :exec
+WITH locked AS (
+    SELECT workspace_id FROM github_managed_workspaces WHERE workspace_id = ANY(sqlc.arg(workspace_ids)::uuid[]) ORDER BY workspace_id FOR UPDATE
+)
+UPDATE github_managed_workspaces g SET membership_epoch = g.membership_epoch + 1 FROM locked WHERE g.workspace_id = locked.workspace_id;
+
+-- name: WorkspacesForRepository :many
+SELECT DISTINCT r.workspace_id FROM repositories r
+JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
+WHERE i.github_installation_id = $1 AND r.github_repo_id = $2
+ORDER BY r.workspace_id;
+
+-- name: GetRosterState :one
+-- roster_recent compares against the database clock, so instances with different clocks agree on how old a sync is.
+SELECT membership_epoch, roster_synced_epoch,
+    (roster_synced_at IS NOT NULL AND roster_synced_at > now() - make_interval(secs => sqlc.arg(max_age_seconds)::float8)) AS roster_recent
+FROM github_managed_workspaces WHERE workspace_id = sqlc.arg(workspace_id);
+
+-- name: MarkRosterSynced :exec
+UPDATE github_managed_workspaces SET roster_synced_epoch = GREATEST(roster_synced_epoch, sqlc.arg(epoch)::bigint), roster_synced_at = now()
+WHERE workspace_id = sqlc.arg(workspace_id);

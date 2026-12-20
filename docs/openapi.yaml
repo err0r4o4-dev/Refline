@@ -2628,12 +2628,23 @@
         ],
         "operationId": "syncGitHubMembers",
         "summary": "Synchronize members with all connected GitHub repositories",
+        "description": "Imports the complete collaborator roster. With if_stale=true the server skips the import, without calling GitHub, when the roster was imported at the current membership epoch within the last 10 minutes. Webhooks for collaborator, installation and repository-access changes advance the epoch.",
         "parameters": [
           {
             "$ref": "#/components/parameters/WorkspaceId"
           },
           {
             "$ref": "#/components/parameters/CsrfToken"
+          },
+          {
+            "name": "if_stale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Synchronize only when the roster is stale. Without it the roster is always imported."
           }
         ],
         "responses": {
@@ -2648,6 +2659,11 @@
                     "synced": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "skipped": {
+                      "type": "boolean",
+                      "const": true,
+                      "description": "Present only when if_stale was true and the roster was already current, so nothing was imported."
                     }
                   },
                   "required": [
@@ -3481,12 +3497,46 @@
           },
           "protected": {
             "type": "boolean"
+          },
+          "author": {
+            "description": "Author of the latest commit on the branch. GitHub does not record who created a branch. Null when unavailable.",
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "avatar_url": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "avatar_url"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "name",
           "sha",
-          "protected"
+          "protected",
+          "author"
         ]
       },
       "Label": {

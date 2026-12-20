@@ -159,6 +159,28 @@ func (a *API) Branches(ctx context.Context, token, owner, name string, page int)
 	return branches, response.NextPage != 0, nil
 }
 
+// CommitAuthor returns the GitHub login of the commit author, or the Git author name when no account is linked.
+func (a *API) CommitAuthor(ctx context.Context, token, owner, name, sha string) (*repository.CommitAuthor, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return nil, err
+	}
+	commit, _, err := client.Repositories.GetCommit(ctx, owner, name, sha, &gh.ListOptions{PerPage: 1, Page: 1})
+	if err != nil {
+		return nil, failure(err)
+	}
+	author := &repository.CommitAuthor{Name: commit.GetAuthor().GetLogin()}
+	if author.Name == "" {
+		author.Name = commit.GetCommit().GetAuthor().GetName()
+	} else if avatar := commit.GetAuthor().GetAvatarURL(); strings.HasPrefix(avatar, "https://") {
+		author.AvatarURL = &avatar
+	}
+	if author.Name == "" {
+		return nil, nil
+	}
+	return author, nil
+}
+
 func refSHA(ref *gh.Reference, branch string) (string, error) {
 	if ref == nil || ref.GetRef() != "refs/heads/"+branch || ref.Object == nil || ref.Object.GetType() != "commit" {
 		return "", apperr.ProviderUnavailable

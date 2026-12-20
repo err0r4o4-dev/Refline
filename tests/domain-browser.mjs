@@ -108,7 +108,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     for(const [name,width,height,mobile] of [['desktop-1280',1280,800,false],['mobile-390',390,844,true],['mobile-360',360,740,true]]) {
       await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
       await navigate(`${optIn}/members`);
-      assert.ok(await evaluate(`!!(${button('Use GitHub for membership')})&&!(${button('Sync members')})`),`${name}: a manual workspace offers opt-in, not sync`);
+      assert.ok(await evaluate(`!!(${button('Use GitHub for membership')})&&!/Syncing members|Members synchronized/.test(document.body.innerText)`),`${name}: a manual workspace offers opt-in and never synchronizes`);
       assert.ok(await evaluate(fits),`${name}: members page overflows horizontally`);
       await shot(`${name}-members-manual`);
       await open();
@@ -125,7 +125,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
         await waitFor(`!${dialog}`);
       } else {
         await click('Enable GitHub membership');
-        await waitFor(`!${dialog}&&!!(${button('Sync members')})&&!(${button('Use GitHub for membership')})`);
+        await waitFor(`!${dialog}&&document.body.innerText.includes('Members synchronized.')&&!(${button('Use GitHub for membership')})`);
         assert.ok(await evaluate(`!document.body.innerText.includes('Invite member')`),'Manual invitation controls must disappear after opt-in');
         await shot(`${name}-members-managed`);
       }
@@ -138,9 +138,10 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
     await login('owner');
     await navigate(`${workspace}/members`);
-    await click('Sync members');
-    await waitFor('document.body.innerText.includes("Members synchronized.")');
+    // The roster was imported moments ago by the HTTP phase, so opening the page needs no button press and the
+    // server skips the import quietly. The import itself is covered above, after the opt-in.
     await waitFor('document.body.innerText.includes("browserdev")');
+    assert.ok(await evaluate(`!/Syncing members|Members synchronized/.test(document.body.innerText)&&!(${button('Sync members')})&&!(${button('Try sync again')})`),'a current roster is neither re-imported nor offered a manual sync');
     await login('browserdev');
     await waitFor('!!document.querySelector(".workspace-card")');
     await navigate(`${workspace}/board`);

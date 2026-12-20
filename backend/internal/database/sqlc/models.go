@@ -77,7 +77,10 @@ type GithubInstallation struct {
 }
 
 type GithubManagedWorkspace struct {
-	WorkspaceID uuid.UUID
+	WorkspaceID       uuid.UUID
+	MembershipEpoch   int64
+	RosterSyncedEpoch int64
+	RosterSyncedAt    pgtype.Timestamptz
 }
 
 type GithubUserToken struct {

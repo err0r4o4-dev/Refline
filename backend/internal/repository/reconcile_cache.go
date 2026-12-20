@@ -16,34 +16,46 @@ const maxFreshEntries = 8192
 
 type freshKey struct{ actor, workspace uuid.UUID }
 
+// workspaceEpoch is a managed workspace with the membership epoch that PostgreSQL held when the request began.
+// Webhooks bump the epoch, so a change made through another server instance still makes this one reconcile again.
+type workspaceEpoch struct {
+	ID    uuid.UUID
+	Epoch int64
+}
+
+type freshEntry struct {
+	at    time.Time
+	epoch int64
+}
+
 // freshness remembers when an actor's membership of a workspace was last reconciled against GitHub.
 // It is process-local and only ever suppresses work. A nil freshness reconciles every time.
 type freshness struct {
 	mu   sync.Mutex
 	ttl  time.Duration
 	now  func() time.Time
-	seen map[freshKey]time.Time
+	seen map[freshKey]freshEntry
 	// gen holds one small entry per workspace that was ever changed. It is deliberately never pruned: dropping an entry
 	// could let a reconciliation that began before a change record itself as fresh.
 	gen map[uuid.UUID]uint64
 }
 
 func newFreshness(ttl time.Duration) *freshness {
-	return &freshness{ttl: ttl, now: time.Now, seen: map[freshKey]time.Time{}, gen: map[uuid.UUID]uint64{}}
+	return &freshness{ttl: ttl, now: time.Now, seen: map[freshKey]freshEntry{}, gen: map[uuid.UUID]uint64{}}
 }
 
-// due returns the workspaces whose reconciliation is missing or older than the TTL.
-func (f *freshness) due(actor uuid.UUID, workspaces []uuid.UUID) []uuid.UUID {
+// due returns the workspaces whose reconciliation is missing, older than the TTL, or recorded at another epoch.
+func (f *freshness) due(actor uuid.UUID, workspaces []workspaceEpoch) []workspaceEpoch {
 	if f == nil || f.ttl <= 0 {
 		return workspaces
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	now := f.now()
-	due := make([]uuid.UUID, 0, len(workspaces))
-	for _, id := range workspaces {
-		if at, ok := f.seen[freshKey{actor, id}]; !ok || now.Sub(at) >= f.ttl || at.After(now) {
-			due = append(due, id)
+	due := make([]workspaceEpoch, 0, len(workspaces))
+	for _, item := range workspaces {
+		if seen, ok := f.seen[freshKey{actor, item.ID}]; !ok || seen.epoch != item.Epoch || now.Sub(seen.at) >= f.ttl || seen.at.After(now) {
+			due = append(due, item)
 		}
 	}
 	return due
@@ -59,9 +71,9 @@ func (f *freshness) generation(workspace uuid.UUID) uint64 {
 	return f.gen[workspace]
 }
 
-// mark records a successful reconciliation that began at the given time. It is ignored when the workspace
+// mark records a successful reconciliation that began at the given time and epoch. It is ignored when the workspace
 // changed after the reconciliation started, because its result may already be out of date.
-func (f *freshness) mark(actor, workspace uuid.UUID, generation uint64, started time.Time) {
+func (f *freshness) mark(actor, workspace uuid.UUID, generation uint64, epoch int64, started time.Time) {
 	if f == nil || f.ttl <= 0 {
 		return
 	}
@@ -72,8 +84,8 @@ func (f *freshness) mark(actor, workspace uuid.UUID, generation uint64, started 
 	}
 	if len(f.seen) >= maxFreshEntries {
 		now := f.now()
-		for key, at := range f.seen {
-			if now.Sub(at) >= f.ttl {
+		for key, seen := range f.seen {
+			if now.Sub(seen.at) >= f.ttl {
 				delete(f.seen, key)
 			}
 		}
@@ -81,7 +93,7 @@ func (f *freshness) mark(actor, workspace uuid.UUID, generation uint64, started 
 			clear(f.seen) // forcing extra reconciliations is always safe
 		}
 	}
-	f.seen[freshKey{actor, workspace}] = started
+	f.seen[freshKey{actor, workspace}] = freshEntry{at: started, epoch: epoch}
 }
 
 // forgetWorkspace makes every actor reconcile this workspace again on their next request.

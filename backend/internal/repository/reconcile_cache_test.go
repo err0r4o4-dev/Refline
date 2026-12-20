@@ -7,25 +7,50 @@ import (
 	"github.com/google/uuid"
 )
 
+// epochs lists workspaces that are all at one membership epoch.
+func epochs(epoch int64, ids ...uuid.UUID) []workspaceEpoch {
+	list := make([]workspaceEpoch, 0, len(ids))
+	for _, id := range ids {
+		list = append(list, workspaceEpoch{ID: id, Epoch: epoch})
+	}
+	return list
+}
+
 func TestFreshnessSkipsRecentReconciliationOnly(t *testing.T) {
 	f := newFreshness(time.Minute)
 	clock := time.Unix(1000, 0)
 	f.now = func() time.Time { return clock }
 	actor, other, a, b := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 
-	if got := f.due(actor, []uuid.UUID{a, b}); len(got) != 2 {
+	if got := f.due(actor, epochs(0, a, b)); len(got) != 2 {
 		t.Fatalf("unseen workspaces are due: %v", got)
 	}
-	f.mark(actor, a, f.generation(a), clock)
-	if got := f.due(actor, []uuid.UUID{a, b}); len(got) != 1 || got[0] != b {
+	f.mark(actor, a, f.generation(a), 0, clock)
+	if got := f.due(actor, epochs(0, a, b)); len(got) != 1 || got[0].ID != b {
 		t.Fatalf("only the unseen workspace is due: %v", got)
 	}
-	if got := f.due(other, []uuid.UUID{a}); len(got) != 1 {
+	if got := f.due(other, epochs(0, a)); len(got) != 1 {
 		t.Fatal("freshness belongs to one actor")
 	}
 	clock = clock.Add(time.Minute)
-	if got := f.due(actor, []uuid.UUID{a}); len(got) != 1 {
+	if got := f.due(actor, epochs(0, a)); len(got) != 1 {
 		t.Fatal("an expired entry is due again")
+	}
+}
+
+func TestFreshnessDueWhenEpochChanges(t *testing.T) {
+	f := newFreshness(time.Hour)
+	actor, ws := uuid.New(), uuid.New()
+	f.mark(actor, ws, f.generation(ws), 3, f.clock())
+	if got := f.due(actor, epochs(3, ws)); len(got) != 0 {
+		t.Fatal("a reconciliation at the current epoch is reusable")
+	}
+	if got := f.due(actor, epochs(4, ws)); len(got) != 1 || got[0].Epoch != 4 {
+		t.Fatalf("a webhook bump from any instance must make the actor reconcile again: %v", got)
+	}
+	f.mark(actor, ws, f.generation(ws), 4, f.clock())
+	if got := f.due(actor, epochs(3, ws)); len(got) != 1 {
+		t.Fatal("any epoch other than the recorded one is due, so a lower epoch never extends freshness")
 	}
 }
 
@@ -34,28 +59,28 @@ func TestFreshnessForgetWorkspaceAndStaleMark(t *testing.T) {
 	actor, ws := uuid.New(), uuid.New()
 	started := f.generation(ws)
 	f.forgetWorkspace(ws) // the workspace changed while a reconciliation was running
-	f.mark(actor, ws, started, f.clock())
-	if got := f.due(actor, []uuid.UUID{ws}); len(got) != 1 {
+	f.mark(actor, ws, started, 0, f.clock())
+	if got := f.due(actor, epochs(0, ws)); len(got) != 1 {
 		t.Fatal("a reconciliation that began before a change must not suppress the next one")
 	}
-	f.mark(actor, ws, f.generation(ws), f.clock())
-	if got := f.due(actor, []uuid.UUID{ws}); len(got) != 0 {
+	f.mark(actor, ws, f.generation(ws), 0, f.clock())
+	if got := f.due(actor, epochs(0, ws)); len(got) != 0 {
 		t.Fatal("a reconciliation after the change is reusable")
 	}
 	f.forgetWorkspace(ws)
-	if got := f.due(actor, []uuid.UUID{ws}); len(got) != 1 {
+	if got := f.due(actor, epochs(0, ws)); len(got) != 1 {
 		t.Fatal("forgetting a workspace makes every actor reconcile again")
 	}
 }
 
 func TestFreshnessDisabledAndNil(t *testing.T) {
-	ws := []uuid.UUID{uuid.New()}
+	ws := epochs(0, uuid.New())
 	for name, f := range map[string]*freshness{"nil": nil, "zero ttl": newFreshness(0)} {
-		f.mark(uuid.New(), ws[0], f.generation(ws[0]), time.Now())
+		f.mark(uuid.New(), ws[0].ID, f.generation(ws[0].ID), 0, time.Now())
 		if got := f.due(uuid.New(), ws); len(got) != 1 {
 			t.Errorf("%s: every request reconciles", name)
 		}
-		f.forgetWorkspace(ws[0])
+		f.forgetWorkspace(ws[0].ID)
 	}
 }
 
@@ -64,7 +89,7 @@ func TestFreshnessStaysBounded(t *testing.T) {
 	actor := uuid.New()
 	for range maxFreshEntries + 10 {
 		ws := uuid.New()
-		f.mark(actor, ws, f.generation(ws), f.clock())
+		f.mark(actor, ws, f.generation(ws), 0, f.clock())
 	}
 	if len(f.seen) > maxFreshEntries {
 		t.Fatalf("cache grew to %d", len(f.seen))
@@ -76,9 +101,9 @@ func TestFreshnessIgnoresFutureTimestamps(t *testing.T) {
 	actor, ws := uuid.New(), uuid.New()
 	clock := time.Unix(5000, 0)
 	f.now = func() time.Time { return clock }
-	f.mark(actor, ws, 0, clock)
+	f.mark(actor, ws, 0, 0, clock)
 	clock = clock.Add(-time.Hour) // a clock that moved backwards must not extend freshness
-	if got := f.due(actor, []uuid.UUID{ws}); len(got) != 1 {
+	if got := f.due(actor, epochs(0, ws)); len(got) != 1 {
 		t.Fatal("an entry from the future is due")
 	}
 }
@@ -90,15 +115,15 @@ func TestFreshnessPrunesExpiredEntriesBeforeClearing(t *testing.T) {
 	actor := uuid.New()
 	for range maxFreshEntries {
 		ws := uuid.New()
-		f.mark(actor, ws, f.generation(ws), clock)
+		f.mark(actor, ws, f.generation(ws), 0, clock)
 	}
 	clock = clock.Add(2 * time.Minute)
 	keep := uuid.New()
-	f.mark(actor, keep, f.generation(keep), clock)
+	f.mark(actor, keep, f.generation(keep), 0, clock)
 	if len(f.seen) != 1 {
 		t.Fatalf("expired entries must be pruned first, have %d", len(f.seen))
 	}
-	if got := f.due(actor, []uuid.UUID{keep}); len(got) != 0 {
+	if got := f.due(actor, epochs(0, keep)); len(got) != 0 {
 		t.Fatal("the new entry must survive pruning")
 	}
 }

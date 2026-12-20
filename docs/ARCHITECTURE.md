@@ -68,6 +68,7 @@ Domain packages depend on interfaces for external integrations. Adapters handle 
 - The browser accesses `/api/v1` on the Next.js origin. Next.js forwards requests to the configured private Go origin, preserving approved cookies, methods and origin context. Use an explicit allowlist of forwarded headers and paths.
 - OAuth redirects and session cookies must target the canonical browser origin. Validate callback, cookie and CSRF behavior end-to-end.
 - GitHub webhooks may target a dedicated Go HTTPS ingress with signed requests.
+- The GitHub App must subscribe to the `member` event (collaborator added, removed or edited), besides installation and repository events, so that a permission change on GitHub advances the workspace's `membership_epoch`. Without it, a changed collaborator list is picked up only by a manager's page-open synchronization, at most `MaxRosterAge` (10 minutes) after the last import. Subscription is a GitHub App setting and has not been verified against a live App.
 - Production proposal uses Vercel for Next.js, Railway for Go and PostgreSQL, Cloudflare for DNS. Configure DNS/proxy choices according to verified provider compatibility. Keep PostgreSQL private.
 - Use GitHub Actions for local-style checks in CI. Actual deployment requires a separately approved target and rollback plan.
 

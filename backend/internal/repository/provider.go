@@ -27,9 +27,21 @@ type Remote struct {
 }
 
 type RemoteBranch struct {
-	Name      string `json:"name"`
-	SHA       string `json:"sha"`
-	Protected bool   `json:"protected"`
+	Name      string        `json:"name"`
+	SHA       string        `json:"sha"`
+	Protected bool          `json:"protected"`
+	Author    *CommitAuthor `json:"author"`
+}
+
+// CommitAuthor is the author of a branch's latest commit. GitHub does not record who created a branch.
+type CommitAuthor struct {
+	Name      string  `json:"name"`
+	AvatarURL *string `json:"avatar_url"`
+}
+
+// CommitAuthors is an optional Provider capability. Lookups are best effort: a missing SHA is simply absent.
+type CommitAuthors interface {
+	CommitAuthor(ctx context.Context, token, owner, name, sha string) (*CommitAuthor, error)
 }
 
 // PageSize is the provider page size. Cursors address positions inside provider pages.

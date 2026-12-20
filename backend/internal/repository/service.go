@@ -846,6 +846,7 @@ func (s *Service) Branches(ctx context.Context, actor, id uuid.UUID, limit int, 
 	query = strings.ToLower(query)
 	page := Page[RemoteBranch]{Items: []RemoteBranch{}}
 	finish := func() (Page[RemoteBranch], error) {
+		s.attachAuthors(ctx, current.token, remote.Owner, remote.Name, page.Items)
 		row, err := s.memberRepository(ctx, actor, id, false)
 		if err != nil {
 			return Page[RemoteBranch]{}, err
@@ -882,4 +883,25 @@ func (s *Service) Branches(ctx context.Context, actor, id uuid.UUID, limit int, 
 	next := at.String()
 	page.NextCursor = &next
 	return finish()
+}
+
+// attachAuthors adds the latest commit author to each branch. It is best effort and never fails the listing.
+func (s *Service) attachAuthors(ctx context.Context, token, owner, name string, items []RemoteBranch) {
+	lookup, ok := s.provider.(CommitAuthors)
+	if !ok {
+		return
+	}
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for i := range items {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer func() { <-slots; wg.Done() }()
+			if author, err := lookup.CommitAuthor(ctx, token, owner, name, items[i].SHA); err == nil {
+				items[i].Author = author
+			}
+		}()
+	}
+	wg.Wait()
 }

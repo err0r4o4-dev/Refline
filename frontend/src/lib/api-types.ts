@@ -593,7 +593,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Synchronize members with all connected GitHub repositories */
+        /**
+         * Synchronize members with all connected GitHub repositories
+         * @description Imports the complete collaborator roster. With if_stale=true the server skips the import, without calling GitHub, when the roster was imported at the current membership epoch within the last 10 minutes. Webhooks for collaborator, installation and repository-access changes advance the epoch.
+         */
         post: operations["syncGitHubMembers"];
         delete?: never;
         options?: never;
@@ -803,6 +806,11 @@ export interface components {
             name: string;
             sha: string;
             protected: boolean;
+            /** @description Author of the latest commit on the branch. GitHub does not record who created a branch. Null when unavailable. */
+            author: {
+                name: string;
+                avatar_url: string | null;
+            } | null;
         };
         Label: {
             /**
@@ -2652,7 +2660,10 @@ export interface operations {
     };
     syncGitHubMembers: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Synchronize only when the roster is stale. Without it the roster is always imported. */
+                if_stale?: boolean;
+            };
             header: {
                 /** @description Session-bound CSRF token returned by GET /me. */
                 "X-CSRF-Token": components["parameters"]["CsrfToken"];
@@ -2673,6 +2684,11 @@ export interface operations {
                     "application/json": {
                         /** @constant */
                         synced: true;
+                        /**
+                         * @description Present only when if_stale was true and the roster was already current, so nothing was imported.
+                         * @constant
+                         */
+                        skipped?: true;
                     };
                 };
             };

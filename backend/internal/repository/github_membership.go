@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
@@ -187,44 +188,75 @@ func (s *Service) CreateManaged(ctx context.Context, actor uuid.UUID, input work
 	return workspace.Workspace{ID: row.ID, Name: row.Name, Slug: row.Slug, TaskPrefix: row.TaskPrefix, BranchTemplate: row.BranchTemplate, Role: "owner", CreatedAt: row.CreatedAt.UTC(), GitHubManaged: true}, nil
 }
 
+// MaxRosterAge bounds how long an imported roster is trusted without a webhook, which covers events GitHub never delivered.
+const MaxRosterAge = 10 * time.Minute
+
+// rosterCurrent reports whether the last import started from the current epoch and is younger than MaxRosterAge.
+func rosterCurrent(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID) (sqlc.GetRosterStateRow, bool, error) {
+	state, err := q.GetRosterState(ctx, sqlc.GetRosterStateParams{MaxAgeSeconds: MaxRosterAge.Seconds(), WorkspaceID: workspaceID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return state, false, apperr.ErrForbidden // the workspace stopped being GitHub-managed
+	}
+	return state, err == nil && state.RosterSyncedEpoch == state.MembershipEpoch && state.RosterRecent.Bool, err
+}
+
 // SyncMembers imports a complete roster only after proving administration access to every connected repository.
-func (s *Service) SyncMembers(ctx context.Context, actor, workspaceID uuid.UUID) error {
+// With onlyIfStale it does nothing, and does not call GitHub, when the roster was imported at the current membership
+// epoch within MaxRosterAge; skipped then reports true.
+func (s *Service) SyncMembers(ctx context.Context, actor, workspaceID uuid.UUID, onlyIfStale bool) (skipped bool, err error) {
 	if err := requireManager(ctx, s.queries, actor, workspaceID); err != nil {
-		return err
+		return false, err
 	}
 	managed, err := s.queries.IsGitHubManaged(ctx, workspaceID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !managed {
-		return apperr.ErrForbidden
+		return false, apperr.ErrForbidden
+	}
+	if onlyIfStale {
+		if _, current, err := rosterCurrent(ctx, s.queries, workspaceID); err != nil || current {
+			return err == nil, err
+		}
 	}
 	token, err := s.tokens.GitHubToken(ctx, actor)
 	if err != nil {
-		return err
+		return false, err
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := s.queries.WithTx(tx)
 	if _, err := q.LockWorkspace(ctx, workspaceID); errors.Is(err, pgx.ErrNoRows) {
-		return apperr.ErrNotFound
+		return false, apperr.ErrNotFound
 	} else if err != nil {
-		return err
+		return false, err
 	}
 	if err := requireManager(ctx, q, actor, workspaceID); err != nil {
-		return err
+		return false, err
+	}
+	// The epoch is read before any GitHub call. A webhook that bumps it during the import leaves the roster stale.
+	// A second manager who waited for the lock finds the first manager's import current and does not repeat it.
+	state, current, err := rosterCurrent(ctx, q, workspaceID)
+	if err != nil {
+		return false, err
+	}
+	if onlyIfStale && current {
+		return true, nil
 	}
 	if err := s.syncConnectedRoster(ctx, q, workspaceID, token); err != nil {
-		return err
+		return false, err
+	}
+	if err := q.MarkRosterSynced(ctx, sqlc.MarkRosterSyncedParams{WorkspaceID: workspaceID, Epoch: state.MembershipEpoch}); err != nil {
+		return false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return err
+		return false, err
 	}
 	s.fresh.forgetWorkspace(workspaceID)
-	return nil
+	return false, nil
 }
 
 func (s *Service) syncConnectedRoster(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID, token string) error {
@@ -269,11 +301,16 @@ func (s *Service) connectedRoster(ctx context.Context, q *sqlc.Queries, workspac
 // ReconcileActor refreshes current GitHub-derived membership before a protected request.
 // Never use a public Repository GET as evidence of explicit membership.
 func (s *Service) ReconcileActor(ctx context.Context, actor uuid.UUID, discover bool) error {
-	workspaces, err := s.queries.ManagedWorkspacesForActor(ctx, sqlc.ManagedWorkspacesForActorParams{Discover: discover, ActorID: actor})
-	if err != nil || len(workspaces) == 0 {
+	rows, err := s.queries.ManagedWorkspacesForActor(ctx, sqlc.ManagedWorkspacesForActorParams{Discover: discover, ActorID: actor})
+	if err != nil || len(rows) == 0 {
 		return err
 	}
+	workspaces := make([]workspaceEpoch, 0, len(rows))
+	for _, row := range rows {
+		workspaces = append(workspaces, workspaceEpoch{ID: row.WorkspaceID, Epoch: row.MembershipEpoch})
+	}
 	// A reconciliation is reused for DefaultReconcileTTL, so ordinary requests do not call GitHub or take the workspace lock.
+	// A webhook that bumps the workspace's membership epoch ends that reuse in every server instance at once.
 	// Failures are never cached: after the TTL a GitHub outage fails the request closed, as before.
 	due := s.fresh.due(actor, workspaces)
 	if len(due) == 0 {
@@ -284,8 +321,8 @@ func (s *Service) ReconcileActor(ctx context.Context, actor uuid.UUID, discover 
 	// younger than the data it describes.
 	started := s.fresh.clock()
 	generations := make(map[uuid.UUID]uint64, len(due))
-	for _, id := range due {
-		generations[id] = s.fresh.generation(id)
+	for _, item := range due {
+		generations[item.ID] = s.fresh.generation(item.ID)
 	}
 	token, err := s.tokens.GitHubToken(ctx, actor)
 	if err != nil {
@@ -295,11 +332,11 @@ func (s *Service) ReconcileActor(ctx context.Context, actor uuid.UUID, discover 
 	if err != nil {
 		return err
 	}
-	for _, id := range due {
-		if err := s.reconcileWorkspace(ctx, actor, id, token, installations); err != nil {
+	for _, item := range due {
+		if err := s.reconcileWorkspace(ctx, actor, item.ID, token, installations); err != nil {
 			return err
 		}
-		s.fresh.mark(actor, id, generations[id], started)
+		s.fresh.mark(actor, item.ID, generations[item.ID], item.Epoch, started)
 	}
 	return nil
 }

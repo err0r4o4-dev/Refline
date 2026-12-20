@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation,useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect,useRef,useState } from 'react';
 import { Avatar } from '@/components/avatar';
 import { LoadingState } from '@/components/loading-state';
 import { ConfirmDialog } from '@/components/dialog';
@@ -34,7 +34,17 @@ export function MembersPanel(props:PanelProps) {
   const changeRole=useMutation({mutationFn:({id,next}:{id:string;next:InvitedRole})=>withCurrentSession(profile,onProfile,csrf=>api<Member>(`workspaces/${workspaceId}/members/${id}`,{method:'PATCH',body:{role:next},csrf})),
     onSettled:()=>client.invalidateQueries({queryKey:key})});
   const remove=useMutation({mutationFn:(id:string)=>withCurrentSession(profile,onProfile,csrf=>api<void>(`workspaces/${workspaceId}/members/${id}`,{method:'DELETE',csrf})),onSuccess:async()=>{setRemoving(null);await client.invalidateQueries({queryKey:key});}});
-  const sync=useMutation({mutationFn:()=>withCurrentSession(profile,onProfile,csrf=>api<{synced:boolean}>(`workspaces/${workspaceId}/members/sync`,{method:'POST',csrf})),onSuccess:()=>client.invalidateQueries({queryKey:key})});
+  // The server imports the roster only when it is stale (a webhook changed access, or the last import is old), so opening this page is cheap.
+  // A retry after a failure always imports.
+  const sync=useMutation({mutationFn:(force:boolean)=>withCurrentSession(profile,onProfile,csrf=>api<{synced:boolean;skipped?:boolean}>(`workspaces/${workspaceId}/members/sync${force?'':'?if_stale=true'}`,{method:'POST',csrf})),
+    onSuccess:data=>data.skipped?undefined:client.invalidateQueries({queryKey:key})});
+  const autoSynced=useRef<string|null>(null);
+  const {mutate:startSync}=sync;
+  useEffect(()=>{
+    if (!githubManaged||!manager||autoSynced.current===workspaceId) return;
+    autoSynced.current=workspaceId;
+    startSync(false);
+  },[githubManaged,manager,workspaceId,startSync]);
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`,!!githubManaged);
   const manageable=(member:Member)=>canManageLocal && roles.some(item=>item===member.role);
   const shown=members.items.filter(member=>(!roleFilter||member.role===roleFilter)&&member.user.username.toLowerCase().includes(search.trim().toLowerCase()));
@@ -56,9 +66,9 @@ export function MembersPanel(props:PanelProps) {
     <LoadMore query={members}/>
   </>;
   return <section aria-labelledby="members-title">
-    <div className="workspace-heading"><h1 id="members-title">Members</h1><div className="heading-actions">{canManageLocal && <button className="primary-button" onClick={()=>setInviting(true)}><Icon name="plus"/>Invite member</button>}{!githubManaged&&role==='owner'&&<button className="secondary-button" onClick={()=>setEnablingGitHub(true)}>Use GitHub for membership</button>}{githubManaged&&manager&&<button className="primary-button" disabled={sync.isPending} onClick={()=>sync.mutate()}>{sync.isPending?'Syncing…':'Sync members'}</button>}</div></div>
+    <div className="workspace-heading"><h1 id="members-title">Members</h1><div className="heading-actions">{canManageLocal && <button className="primary-button" onClick={()=>setInviting(true)}><Icon name="plus"/>Invite member</button>}{!githubManaged&&role==='owner'&&<button className="secondary-button" onClick={()=>setEnablingGitHub(true)}>Use GitHub for membership</button>}</div></div>
     {canManageLocal?<Tabs name="members" label="Members" tabs={[{id:'members',label:`Members${members.isSuccess?` (${members.items.length}${members.hasNextPage?'+':''})`:''}`},{id:'invites',label:'Invitations'}]} value={tab} onChange={setTab}>{tab==='members'?list:<WorkspaceInvitations {...props}/>}</Tabs>:list}
-    <RequestError error={sync.error}/>{sync.isSuccess&&<p role="status">Members synchronized.</p>}{githubManaged&&manager&&<div className="panel-card"><p>Membership and roles follow connected GitHub repositories.</p>{repositories.items.filter(item=>item.state==='active').map(item=><p key={item.id}><a href={`${item.html_url}/settings/access`} target="_blank" rel="noreferrer">Manage access on GitHub · {item.owner_name}/{item.repo_name}</a></p>)}</div>}
+    {sync.isPending&&<p role="status" className="item-meta">Syncing members…</p>}<RequestError error={sync.error}/>{sync.isError&&<button className="secondary-button" onClick={()=>sync.mutate(true)}>Try sync again</button>}{sync.isSuccess&&!sync.data.skipped&&<p role="status">Members synchronized.</p>}{githubManaged&&manager&&<div className="panel-card"><p>Membership and roles follow connected GitHub repositories.</p>{repositories.items.filter(item=>item.state==='active').map(item=><p key={item.id}><a href={`${item.html_url}/settings/access`} target="_blank" rel="noreferrer">Manage access on GitHub · {item.owner_name}/{item.repo_name}</a></p>)}</div>}
     <p className="panel-card permissions-note"><Icon name="info"/><span><strong>Permissions:</strong> Owners and admins manage members, repositories and settings. Members work on tasks. Viewers have read-only access.</span></p>
     {enablingGitHub && !githubManaged && <GitHubManagementDialog workspaceId={workspaceId} profile={profile} onProfile={onProfile} onClose={()=>setEnablingGitHub(false)}/>}
     {inviting && <InviteDialog {...props} roles={roles} onClose={()=>setInviting(false)}/>}

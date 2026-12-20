@@ -40,7 +40,7 @@ async function expectPictures(containers:()=>HTMLElement[]) {
   await waitFor(()=>{
     const found=containers();
     expect(found.length).toBeGreaterThan(0);
-    for(const container of found)expect(within(container).getByRole('img',{name:'title'}).querySelector('img')?.getAttribute('src')).toBe(avatarUrl);
+    for(const container of found)expect((within(container).queryByRole('img',{name:'title'})??within(container).getByRole('button',{name:'title'})).querySelector('img')?.getAttribute('src')).toBe(avatarUrl);
   });
 }
 
@@ -55,7 +55,7 @@ it('shows the profile picture in profile settings',async()=>{
   await expectPictures(()=>[screen.getByRole('link',{name:/View GitHub profile/}).parentElement!.parentElement!]);
 });
 
-it.each(['overview','board'] as const)('shows member pictures in the %s heading',async section=>{
+it.each(['overview','my-tasks','board','activity'] as const)('shows member pictures in the %s heading',async section=>{
   mount(section);
   await expectPictures(()=>screen.getAllByRole('group',{name:'Workspace members'}));
 });
@@ -74,4 +74,12 @@ it('shows member pictures on workspace cards',async()=>{
   const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
   render(<QueryClientProvider client={client}><WorkspaceCard workspace={workspace} userId={profile.user.id} onDetails={vi.fn()}/></QueryClientProvider>);
   await expectPictures(()=>[screen.getByRole('group',{name:'Members of CodeEnd Studio'})]);
+});
+
+it.each(['overview','my-tasks','board','activity'] as const)('names a member on click in the %s heading',async section=>{
+  mount(section);
+  const button=await screen.findByRole('button',{name:'title',pressed:false});
+  fireEvent.click(button);
+  expect(button.getAttribute('aria-pressed')).toBe('true');
+  expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toBe('title');
 });

@@ -86,7 +86,7 @@ Use TLS and suitable cookie configuration. Configure Cloudflare DNS initially an
 | CSRF/CORS | Missing or incorrect token, disallowed origin, legitimate same-origin mutation |
 | RBAC | Owner/Admin/Member/Viewer positive and negative cases, role escalation and last owner |
 | Tenant isolation | Cross-tenant task, branch, member, repo, label and activity ID attempts |
-| GitHub | Revoked access, invalid webhook signature, repeated delivery, invitation partial success, distinct repository IDs, role escalation, read/write permission mismatch and unsupported provider permission |
+| GitHub | Revoked access, invalid webhook signature, repeated delivery, invitation partial success, distinct repository IDs, role escalation, read/write permission mismatch, unsupported provider permission, webhook-driven membership invalidation across instances, a webhook racing a roster import and a failed automatic sync that must not remove members |
 | Branches | Duplicate, simultaneous request, idempotency payload mismatch, timeout reconciliation |
 | AI | Malformed output, invalid branch name, timeout, quota enforcement and manual fallback |
 | Logs | No credential/session/token exposure, safe error envelopes |

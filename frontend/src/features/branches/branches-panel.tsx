@@ -48,7 +48,7 @@ function BranchList({repository,userId}:{repository:Repository;userId:string}) {
       <ul className="data-rows">{list.items.map(branch=><li key={branch.name}>
         <div className="branch-name"><Icon name="branch"/><code>{branch.name}</code></div>
         <div className="row-chips">{branch.name===repository.default_branch&&<span className="chip">Default</span>}{branch.protected&&<span className="chip" data-tone="accent"><Icon name="lock"/>Protected</span>}</div>
-        <code className="item-meta">{branch.sha.slice(0,7)}</code>
+        <span className="item-meta" title="Author of the latest commit">{branch.author?.name??'Unknown author'} · <code>{branch.sha.slice(0,7)}</code></span>
         <div className="row-actions"><button type="button" className="icon-button" title="Copy branch name" onClick={()=>copy(branch.name)}><Icon name="copy"/><span className="sr-only">Copy {branch.name}</span></button><a className="icon-button" title="Open on GitHub" href={`${repository.html_url}/tree/${branch.name.split('/').map(encodeURIComponent).join('/')}`} target="_blank" rel="noreferrer"><Icon name="external"/><span className="sr-only">Open {branch.name} on GitHub</span></a></div>
       </li>)}</ul>
     </div>}

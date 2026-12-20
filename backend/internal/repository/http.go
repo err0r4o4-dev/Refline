@@ -162,8 +162,19 @@ func (s *Service) onboardingHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) syncMembersHTTP(_ http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
-	err := s.SyncMembers(r.Context(), actor, id)
-	return 200, map[string]bool{"synced": err == nil}, err
+	onlyIfStale := false
+	if values, ok := r.URL.Query()["if_stale"]; ok {
+		if len(values) != 1 || (values[0] != "true" && values[0] != "false") {
+			return 0, nil, apperr.ErrInvalid
+		}
+		onlyIfStale = values[0] == "true"
+	}
+	skipped, err := s.SyncMembers(r.Context(), actor, id, onlyIfStale)
+	result := map[string]bool{"synced": err == nil}
+	if skipped {
+		result["skipped"] = true
+	}
+	return 200, result, err
 }
 
 func (s *Service) enableManagementHTTP(w http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {

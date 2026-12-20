@@ -19,6 +19,7 @@ import (
 	"refline/backend/internal/auth"
 	"refline/backend/internal/health"
 	"refline/backend/internal/repository"
+	"refline/backend/internal/webhook"
 	"refline/backend/internal/workspace"
 	"refline/backend/migrations"
 )
@@ -29,6 +30,19 @@ type countingGitHub struct {
 	installs atomic.Int32
 	// during runs once, inside the next Installations call, to model a change that lands mid-reconciliation.
 	during func()
+	// collaborators counts roster reads, which only a full member synchronization makes.
+	collaborators atomic.Int32
+	// duringCollaborators runs once, inside the next Collaborators call, to model a change that lands mid-synchronization.
+	duringCollaborators func()
+}
+
+func (c *countingGitHub) Collaborators(ctx context.Context, token, owner, name string, page int) ([]repository.Collaborator, bool, error) {
+	c.collaborators.Add(1)
+	if hook := c.duringCollaborators; hook != nil {
+		c.duringCollaborators = nil
+		hook()
+	}
+	return c.fakeGitHub.Collaborators(ctx, token, owner, name, page)
 }
 
 func (c *countingGitHub) Installations(ctx context.Context, token string) ([]int64, error) {
@@ -122,7 +136,9 @@ func newManagementFixture(t *testing.T, env string, ttl time.Duration) managemen
 	repositories := repository.NewService(pool, counting, service, "refline-test", logger)
 	repositories.SetReconcileTTL(ttl)
 	repositories.Register(router, handler.Require)
-	f := fixture04{t: t, ctx: ctx, pool: pool, github: github, auth: service, router: router}
+	secret := []byte(strings.Repeat("w", 32))
+	webhook.NewHandler(pool, secret, logger).Register(router)
+	f := fixture04{t: t, ctx: ctx, pool: pool, github: github, auth: service, router: router, secret: secret}
 	return managementFixture{ctx: ctx, f: f, github: github, counting: counting, repositories: repositories}
 }
 
@@ -264,7 +280,7 @@ func TestGitHubManagementOptInDisposable(t *testing.T) {
 	if counting.installs.Load() != calls {
 		t.Fatal("a fresh reconciliation must be reused")
 	}
-	if err := repositories.SyncMembers(ctx, a.id, one.ID); err != nil {
+	if _, err := repositories.SyncMembers(ctx, a.id, one.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	reconcile(x)
@@ -275,7 +291,7 @@ func TestGitHubManagementOptInDisposable(t *testing.T) {
 	// A change that lands while a reconciliation is already running must keep that result from being reused.
 	time.Sleep(1300 * time.Millisecond)
 	counting.during = func() {
-		if err := repositories.SyncMembers(ctx, a.id, one.ID); err != nil {
+		if _, err := repositories.SyncMembers(ctx, a.id, one.ID, false); err != nil {
 			t.Error(err)
 		}
 	}
