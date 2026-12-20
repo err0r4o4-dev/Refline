@@ -20,6 +20,8 @@ export const th:Record<MessageKey,string>={
   'nav.openMenu':'เปิดเมนู',
   'nav.closeMenu':'ปิดเมนู',
   'nav.menu':'เมนู',
+  'account.language':'ภาษา',
+  'account.theme':'ธีม',
   'account.signOut':'ออกจากระบบ',
   'account.signingOut':'กำลังออกจากระบบ…',
   'workspace.one':'พื้นที่ทำงาน',

@@ -19,6 +19,8 @@ export const en={
   'nav.openMenu':'Open menu',
   'nav.closeMenu':'Close menu',
   'nav.menu':'Menu',
+  'account.language':'Language',
+  'account.theme':'Theme',
   'account.signOut':'Sign out',
   'account.signingOut':'Signing out…',
   'workspace.one':'Workspace',
