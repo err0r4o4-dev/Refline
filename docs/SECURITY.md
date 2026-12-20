@@ -13,13 +13,14 @@ All repository-scoped operations also require the necessary GitHub access.
 | Action | Owner | Admin | Member | Viewer |
 | --- | --- | --- | --- | --- |
 | View authorized tasks and branches | Yes | Yes | Yes | Yes |
-| Create/edit/archive tasks and labels | Yes | Yes | Yes | No |
+| Create/edit/archive tasks | Yes | Yes | Yes | No |
 | Generate/manual-edit branch names | Yes | Yes | Yes | No |
 | Create branch | Yes | Yes | Yes | No |
 | Invite/revoke pending invitations | Yes | Yes | No | No |
 | Manage members | Yes | Yes* | No | No |
 | Connect/disconnect repositories | Yes | Yes | No | No |
 | Update workspace settings | Yes | Yes | No | No |
+| Archive workspace | Yes | No | No | No |
 
 *Admins manage Member and Viewer roles only. Owners manage Admin, Member and Viewer roles. No endpoint can remove or promote an owner by ordinary role editing. Workspace hard deletion and owner transfer are deferred pending separate designs.
 
@@ -27,16 +28,20 @@ All repository-scoped operations also require the necessary GitHub access.
 
 - Validate OAuth state, exact registered callback and the verified GitHub identity. Use PKCE when supported by the selected flow. Restrict post-login redirect destinations.
 - Generate cryptographically random opaque session tokens, persist only token hashes and rotate the session on login. Use Secure, HttpOnly cookies in HTTPS environments and appropriate SameSite settings.
-- Validate idle/absolute session behavior and revocation. The draft absolute lifetime is seven days; finalize duration before coding.
+- Enforce a seven-day absolute session lifetime and a 24-hour idle timeout. Update activity only for a valid session, without extending the fixed absolute expiry or reviving expired or revoked sessions.
 - Return a fresh CSRF token through the authenticated session API, validate it on browser mutations, and check allowed Origin for unsafe requests.
 - Logout revokes the server session and expires the browser cookie.
 
 ## Authorization and tenant isolation
 
 - Resolve the authenticated user from the session and verify membership per request.
-- Use resource-specific queries scoped to workspace ID. Validate related task, repository, assignee, invitation and label UUIDs against the same workspace.
+- Use resource-specific queries scoped to workspace ID. Validate related task, repository, assignee and invitation UUIDs against the same workspace.
 - Treat a connected GitHub App installation as a workspace capability that still requires user-level authorization. Do not let installation tokens bypass a member's necessary repository rights.
+- Enforce the permanent repository association in the Connect service and PostgreSQL. Check current manager permissions before revealing association conflicts. Reconnection cannot change the GitHub repository identity or use a repository from another workspace. Legacy additional associations remain subject to existing repository-specific permission checks.
 - Validate effective GitHub access when reading private repository-scoped information and immediately before remote mutations. Select the least-privileged provider credential compatible with the operation.
+- For a task's primary repository change, verify the actor's task-update role and required effective access to its current and destination repositories. Validate the destination and retained task associations within the workspace, enforce the current task version, and keep existing branch-history visibility subject to each branch repository's independent access checks.
+- Keep tasks in an inactive (unavailable or disconnected) repository readable to members who pass the same GitHub and App installation check as for an active repository. While the App is suspended, uninstalled or lacks the repository, its tasks stay hidden. Reject changes except a move to an active existing repository in a legacy multi-repository workspace. Deleting a label used by such tasks requires the Owner or Admin role.
+- Choose the repositories to check for a task list without using task content, so that GitHub errors, call counts and timing do not reveal matches in repositories the actor cannot read. Leave out tasks whose repository could not be checked and mark the list as incomplete.
 - Return an authorization-safe error for cross-tenant lookups, without leaking resource existence.
 - Recheck membership and relevant permissions after external waits where local state may have changed.
 - Redact repository/task metadata from activity or workspace lists for actors without access to the related repository.
@@ -44,6 +49,8 @@ All repository-scoped operations also require the necessary GitHub access.
 ## GitHub
 
 Validate app installation identity and repository identity with GitHub, bind each connected repository to its authorized workspace, and use the API permissions necessary for selected operations. Recheck permissions when connecting, inviting or creating a branch. Document the exact token type, permissions and provider behavior during integration against official documentation. Organizations may require additional policy or administrator approval.
+
+Invitation expiry is seven days. An Owner can invite Admin, Member or Viewer, and an Admin can invite Member or Viewer. Each selected repository has a separately requested GitHub permission of pull (read) or push (write). Validate distinct same-workspace repository IDs and actor authorization for every target before any provider mutation, record requested permissions and preserve them in the idempotency fingerprint. Verify actual effective access before recording granted or accepting the invitation. If a personal or organization repository cannot grant the requested access, report the per-repository failure without granting broader access. Existing sufficient access can satisfy the request without a provider mutation; do not downgrade existing access as a side effect.
 
 Verify webhook signatures over the raw body, enforce size limits, deduplicate delivery IDs in durable storage and process only supported event types. Invalid signatures or unsupported payloads must not modify data.
 
@@ -75,11 +82,11 @@ Use TLS and suitable cookie configuration. Configure Cloudflare DNS initially an
 
 | Test area | Cases |
 | --- | --- |
-| Login/session | Invalid OAuth state, unauthenticated requests, expired/revoked session, login rotation |
+| Login/session | Invalid OAuth state, unauthenticated requests, seven-day absolute and 24-hour idle expiry, expired/revoked session, login rotation |
 | CSRF/CORS | Missing or incorrect token, disallowed origin, legitimate same-origin mutation |
 | RBAC | Owner/Admin/Member/Viewer positive and negative cases, role escalation and last owner |
-| Tenant isolation | Cross-tenant task, branch, member, repo, label and activity ID attempts |
-| GitHub | Revoked access, invalid webhook signature, repeated delivery, invitation partial success |
+| Tenant isolation | Cross-tenant task, branch, member, repo and activity ID attempts |
+| GitHub | Revoked access, invalid webhook signature, repeated delivery, invitation partial success, distinct repository IDs, role escalation, read/write permission mismatch, unsupported provider permission, webhook-driven membership invalidation across instances, a webhook racing a roster import and a failed automatic sync that must not remove members |
 | Branches | Duplicate, simultaneous request, idempotency payload mismatch, timeout reconciliation |
 | AI | Malformed output, invalid branch name, timeout, quota enforcement and manual fallback |
 | Logs | No credential/session/token exposure, safe error envelopes |

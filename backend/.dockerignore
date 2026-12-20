@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+*.key
+*.pem
+secrets/
+credentials/
+bin/
+tmp/
+api
+api.exe
+coverage.out
+testdata/

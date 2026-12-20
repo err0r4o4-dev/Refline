@@ -1,0 +1,15 @@
+{
+  "name": "refline-openapi-tools",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "validate": "redocly lint --extends=spec ../../docs/openapi.yaml",
+    "generate": "openapi-typescript ../../docs/openapi.yaml -o ../../frontend/src/lib/api-types.ts",
+    "check-types": "openapi-typescript ../../docs/openapi.yaml -o ../../frontend/src/lib/api-types.ts --check"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.97.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

@@ -47,7 +47,7 @@
 
 **Interfaces** — OAuth begin/callback, session profile/logout, workspace list/create/detail/settings in the contract. Session middleware exposes verified identity. Every workspace service receives actor and workspace UUID.
 
-- [ ] Test invalid OAuth state, expired/revoked token, session rotation and CSRF failure with fake OAuth provider.
+- [ ] Test invalid OAuth state, seven-day absolute and 24-hour idle expiry, expired/revoked token, session rotation and CSRF failure with fake OAuth provider.
 - [ ] Implement session and identity schema using UUID v7, constrained workspace membership, OAuth adapter and cookie handling.
 - [ ] Test workspace creation transaction, role matrix, cross-tenant UUID lookup and last-owner rules.
 - [ ] Implement workspace APIs and login/onboarding modal flows with error recovery.
@@ -63,8 +63,8 @@
 
 - [ ] Confirm GitHub OAuth/App token sources, installation flow, applicable permissions, invitation API and organization limitations.
 - [ ] Test invalid repo/installation mapping, revoked permissions, cross-workspace access and read-only roles.
-- [ ] Implement scoped repository connection and discovery. Store installation identity and connection state.
-- [ ] Test invitations with matching/mismatched GitHub identities, partial success, expiry and repeated requests. Implement durable per-repository outcomes and membership transitions.
+- [ ] Implement scoped repository connection and discovery. Store installation identity and connection state. Bind newly created workspaces to a single permanent repository, reject new associations, and allow reconnection of existing repositories. Preserve legacy multi-repository records during migration.
+- [ ] Test invitations with matching/mismatched GitHub identities, partial success, seven-day expiry, repeated requests, distinct repository IDs, role escalation and unsupported or insufficient requested repository access. Implement durable per-repository requested permissions, outcomes and membership transitions.
 - [ ] Test webhook signature, raw body size and duplicate delivery. Implement only supported events and durable deduplication.
 - [ ] Build repository and member dialog experiences, pending states and actionable errors.
 - [ ] Verify local mock integration and permission regression coverage. Live GitHub tests require an authorized test repository and explicit approval.
@@ -75,9 +75,9 @@
 
 **Create** `backend/internal/task/`, task/label migration and query files, `frontend/src/components/ui/`, `frontend/src/components/layout/`, `frontend/src/features/tasks/` and board/list pages.
 
-**Interfaces** — task CRUD/archive, labels, status, position and version; list filters and cursor pagination. A task contains display_id and scoped assignee/label UUIDs.
+**Interfaces** — task CRUD/archive, labels, status, position and version; list filters and cursor pagination. A task contains display_id and scoped assignee/label UUIDs. TaskUpdate optionally changes the primary repository subject to same-workspace access and optimistic concurrency checks.
 
-- [ ] Write tests for concurrent task numbers, cross-workspace associations, invalid statuses/fields, stale versions and transaction rollback.
+- [ ] Write tests for concurrent task numbers, cross-workspace associations, invalid statuses/fields, stale versions, primary repository moves with inaccessible or cross-workspace destinations, retained branch history and transaction rollback.
 - [ ] Implement task persistence, workspace counter and validation, then task/label APIs.
 - [ ] Implement semantic design tokens, theme switch, shell, cards, board/list and popup forms.
 - [ ] Implement status updates through drag/drop and accessible status control. Handle stale versions by refreshing and presenting conflict feedback.
@@ -110,7 +110,7 @@
 - [ ] Implement durable reservations, base SHA capture, bounded remote ref creation and safe outcome reconciliation.
 - [ ] Record activity with confirmed actor/outcome and no secrets. Scope activity visibility to actor permissions and repository access.
 - [ ] Build a confirmation modal with base selection, name and branch preview. Disable duplicate submission and show pending/unknown/conflict status.
-- [ ] Render a validated switch command and GitHub link only for confirmed created branches. Verify multiple branches per task and cross-repo choice within workspace.
+- [ ] Render a validated switch command and GitHub link only for confirmed created branches. Verify multiple branches per task and cross-repository choices only for legacy multi-repository workspaces.
 - [ ] Verify all fake-provider tests and reconcile simulated lost response without assuming success.
 
 **Acceptance** — no silent duplicate creation, unresolved operations remain visible, and only confirmed created branches show checkout guidance.

@@ -32,7 +32,7 @@ backend/
   internal/workspace/          workspace, settings and policies
   internal/member/             member and invitation workflows
   internal/repository/         repository access and installation mapping
-  internal/task/               task and label operations
+  internal/task/               task operations
   internal/branch/             suggestions, create and reconciliation
   internal/activity/           activity queries and recording
   internal/github/             GitHub adapter
@@ -68,6 +68,7 @@ Domain packages depend on interfaces for external integrations. Adapters handle 
 - The browser accesses `/api/v1` on the Next.js origin. Next.js forwards requests to the configured private Go origin, preserving approved cookies, methods and origin context. Use an explicit allowlist of forwarded headers and paths.
 - OAuth redirects and session cookies must target the canonical browser origin. Validate callback, cookie and CSRF behavior end-to-end.
 - GitHub webhooks may target a dedicated Go HTTPS ingress with signed requests.
+- The GitHub App must subscribe to the `member` event (collaborator added, removed or edited), besides installation and repository events, so that a permission change on GitHub advances the workspace's `membership_epoch`. Without it, a changed collaborator list is picked up only by a manager's page-open synchronization, at most `MaxRosterAge` (10 minutes) after the last import. Subscription is a GitHub App setting and has not been verified against a live App.
 - Production proposal uses Vercel for Next.js, Railway for Go and PostgreSQL, Cloudflare for DNS. Configure DNS/proxy choices according to verified provider compatibility. Keep PostgreSQL private.
 - Use GitHub Actions for local-style checks in CI. Actual deployment requires a separately approved target and rollback plan.
 
@@ -79,16 +80,20 @@ Mutating browser endpoints require CSRF tokens and authenticated sessions. Exter
 
 ## Authentication and invitations
 
-GitHub OAuth authenticates the person. GitHub App installation scopes repository availability. Workspace membership grants application roles independently from GitHub repository access. The server must establish both where required.
+Each new workspace is created with one permanent GitHub repository association. Additional repository identities require a separate workspace. Repository discovery within an existing workspace returns only reconnectable existing associations. The Connect service checks the association before contacting GitHub and again within the locked workspace transaction. PostgreSQL reserves one repository binding per workspace and rejects inserts for new identities after the first association. Reconnection preserves the repository UUID and history across installation changes. Existing multi-repository workspaces keep all existing associations and may reconnect them, but cannot add another repository.
 
-The invitation targets a GitHub identity and selected workspace repositories. Record the invitation before attempting external repository access changes, track results individually and make retries safe. Accept only as the matching verified GitHub account, with required repository access confirmed. Organization-specific invitation permissions and APIs are a compatibility check during implementation.
+GitHub App web authorization authenticates the person and yields their user access token. App installation scopes repository availability. Workspace membership grants application roles independently from GitHub repository access. The server checks the current user, workspace membership and App installation before protected repository operations. The server encrypts access and refresh tokens at rest and serializes refresh-token rotation in PostgreSQL.
+
+The invitation targets a GitHub identity and selected workspace repositories, each with an independent requested pull or push permission. Record the invitation with a seven-day expiry before attempting external repository access changes, track results individually and make retries safe. Authorize each provider attempt in a workspace transaction that checks the inviter's current role, invitation status and connected repository state. The committed reservation starts an in-flight operation. A subsequent role change blocks new reservations and acceptance; a pending GitHub invitation can be withdrawn through invitation revocation. Accept only as the matching verified GitHub account, with sufficient effective access for the requested permissions confirmed and repository availability checked again under transaction locks. Reject unsupported permission changes without granting broader permissions. Organization-specific and personal-repository invitation behavior remains a compatibility check during implementation.
+
+Sessions use a fixed seven-day absolute lifetime and a 24-hour idle timeout, with server-side activity tracking and revocation.
 
 ## Branch creation and consistency
 
 1. Validate session, workspace role, repository access and task/repository relationship.
 2. Validate base ref and target name and check naming policy.
-3. Create or reuse a durable operation reservation under a unique repository/name key and idempotency key.
-4. Resolve the base branch to a commit SHA and record it before the external create attempt.
+3. Resolve the base branch to a commit SHA and check whether the target ref exists.
+4. Create or reuse a durable operation reservation under a unique repository/name key and idempotency key. Atomically record the base SHA and attempt timestamp before the external create attempt.
 5. Attempt the remote ref creation through an authorized GitHub adapter.
 6. Record the confirmed outcome and activity in a database transaction.
 7. For timeout or ambiguous responses, keep the operation pending reconciliation. An existing ref does not by itself prove that this operation created it. Verify evidence and surface conflict or unresolved status rather than inventing success.
@@ -111,11 +116,11 @@ Planned environment variable names (values supplied through local environment or
 | --- | --- |
 | Frontend server | API_INTERNAL_URL, APP_ORIGIN |
 | Go | PORT, APP_ORIGIN, API_PUBLIC_URL, DATABASE_URL, SESSION_SECRET |
-| GitHub OAuth | GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_CALLBACK_URL |
-| GitHub App | GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_WEBHOOK_SECRET |
+| GitHub App web authorization | GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_CALLBACK_URL |
+| GitHub App integration | GITHUB_APP_SLUG, GITHUB_WEBHOOK_SECRET, TOKEN_ENCRYPTION_KEY |
 | 9Router | AI_BASE_URL, AI_API_KEY, AI_MODEL, AI_TIMEOUT, AI_DAILY_LIMIT |
 
-Variable names are the design contract. Resolve exact mandatory values and compatible service endpoints during configuration implementation. Validate settings on startup and report missing variable names safely. Production secrets must remain server-side.
+Phase 04 uses the GitHub App client ID and secret to obtain and refresh user access tokens for all provider operations. The user selected `LLM-Model` as the 9Router model identifier for `AI_MODEL`. Configure it through the environment and verify the user's instance compatibility before live use. Validate settings on startup and report missing variable names safely. Production secrets must remain server-side.
 
 ## Reliability and observations
 

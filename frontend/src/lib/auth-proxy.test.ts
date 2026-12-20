@@ -1,0 +1,140 @@
+import { describe, expect, it, vi } from 'vitest';
+import { forwardBrowserAPI } from './auth-proxy';
+
+const origin = 'http://api:8080';
+describe('browser API forwarding', () => {
+  it('forwards only approved cookies and mutation headers', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ theme: 'dark' }));
+    const request = new Request('http://localhost:3100/api/v1/me', {method:'PATCH',headers:{cookie:'refline_session=fixture; unrelated=private',origin:'http://localhost:3100','x-csrf-token':'fixture-csrf','content-type':'application/json',authorization:'unapproved'},body:'{"theme":"dark"}'});
+    const response=await forwardBrowserAPI(request,['me'],origin,fetcher);
+    expect(response.status).toBe(200);
+    const [url,options]=fetcher.mock.calls[0];
+    expect(String(url)).toBe(`${origin}/api/v1/me`);
+    const headers=new Headers(options?.headers);
+    expect(headers.get('cookie')).toBe('refline_session=fixture');
+    expect(headers.get('origin')).toBe('http://localhost:3100');
+    expect(headers.get('x-csrf-token')).toBe('fixture-csrf');
+    expect(headers.has('authorization')).toBe(false);
+    expect(options?.redirect).toBe('manual');
+    expect(response.headers.get('cache-control')).toContain('no-store');
+  });
+  it('rejects non-allowlisted routes and methods without fetching',async()=>{
+    const fetcher=vi.fn<typeof fetch>();
+    expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/private'),['private'],origin,fetcher)).status).toBe(404);
+    expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/me',{method:'DELETE'}),['me'],origin,fetcher)).status).toBe(405);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('forwards workspace deletion with CSRF and the exact workspace ID',async()=>{
+    const id='019abc00-0000-7000-8000-000000000002';
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:204}));
+    const response=await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/workspaces/${id}`,{method:'DELETE',headers:{'x-csrf-token':'fixture-csrf',origin:'http://localhost:3100'}}),['workspaces',id],origin,fetcher);
+    expect(response.status).toBe(204);
+    expect(String(fetcher.mock.calls[0][0])).toBe(`${origin}/api/v1/workspaces/${id}`);
+    expect(fetcher.mock.calls[0][1]?.method).toBe('DELETE');
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('x-csrf-token')).toBe('fixture-csrf');
+  });
+  it('preserves approved OAuth redirect and cookies without following it',async()=>{
+    const headers=new Headers({location:'https://github.com/login/oauth/authorize?state=fixture'});
+    headers.append('set-cookie','refline_oauth=fixture; HttpOnly; Path=/');
+    headers.append('set-cookie','unrelated=fixture; Path=/');
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers}));
+    const response=await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/auth/github'),['auth','github'],origin,fetcher);
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('https://github.com/login/oauth/authorize?state=fixture');
+    expect(response.headers.getSetCookie()).toEqual(['refline_oauth=fixture; HttpOnly; Path=/']);
+  });
+  it('rejects unexpected redirect destinations and oversized mutations',async()=>{
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'https://attacker.invalid'}}));
+    expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/auth/github'),['auth','github'],origin,fetcher)).headers.get('location')).toBe('/login?error=oauth_failed');
+    const before=fetcher.mock.calls.length;
+    expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/me',{method:'PATCH',body:'x'.repeat(17000)}),['me'],origin,fetcher)).status).toBe(400);
+    expect(fetcher.mock.calls.length).toBe(before);
+  });
+  it.each(['oauth_denied','oauth_expired','oauth_failed'])('preserves the callback login error %s',async code=>{
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:`/login?error=${code}`}}));
+    const response=await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/auth/github/callback'),['auth','github','callback'],origin,fetcher);
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(`/login?error=${code}`);
+  });
+  it.each(['oauth_expired','oauth_failed'])('preserves the login start error %s',async code=>{
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:`/login?error=${code}`}}));
+    const response=await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/auth/github'),['auth','github'],origin,fetcher);
+    expect(response.headers.get('location')).toBe(`/login?error=${code}`);
+  });
+  it('never treats a login start as a completed sign-in',async()=>{
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'/workspaces'}}));
+    const response=await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/auth/github'),['auth','github'],origin,fetcher);
+    expect(response.headers.get('location')).toBe('/login?error=oauth_failed');
+  });
+  it.each([['auth','github'],['auth','github','callback']].map(path=>[path.join('/'),path] as const))('redirects %s to login when the API is unavailable or unexpected',async(_name,path)=>{
+    const callback=(fetcher:typeof fetch,query='')=>forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/${path.join('/')}${query}`),[...path],origin,fetcher);
+    const responses=[
+      await callback(vi.fn<typeof fetch>().mockRejectedValue(new Error('private detail'))),
+      await callback(vi.fn<typeof fetch>().mockResolvedValue(Response.json({code:'failure'},{status:500}))),
+      await callback(vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'https://attacker.invalid'}}))),
+      await callback(vi.fn<typeof fetch>(),`?code=${'x'.repeat(5000)}`),
+    ];
+    for(const response of responses){
+      expect(response.status).toBe(302);
+      expect(response.headers.get('location')).toBe('/login?error=oauth_failed');
+      expect(response.headers.get('cache-control')).toContain('no-store');
+    }
+  });
+
+  it('passes only the prefixed cookies used over HTTPS',async()=>{
+    const session='__Host-refline_session=fixture; Path=/; HttpOnly; Secure; SameSite=Lax';
+    const headers=new Headers({location:'/workspaces'});headers.append('set-cookie',session);
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers}));
+    const response=await forwardBrowserAPI(new Request('https://refline.example/api/v1/auth/github/callback',{headers:{cookie:'__Host-refline_oauth=fixture; __Host-other=private'}}),['auth','github','callback'],origin,fetcher);
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('cookie')).toBe('__Host-refline_oauth=fixture');
+    expect(response.headers.getSetCookie()).toEqual([session]);
+  });
+});
+
+it('forwards a task description at the contract Unicode limit and blocks oversized task bodies',async()=>{
+  const id='019abc00-0000-7000-8000-000000000001';
+  const route=['workspaces',id,'tasks'];
+  const url=`http://localhost:3100/api/v1/${route.join('/')}`;
+  const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>Response.json({id},{status:201}));
+  const body=JSON.stringify({repository_id:id,title:'Task',description:'🚀'.repeat(6000)});
+  expect((await forwardBrowserAPI(new Request(url,{method:'POST',body}),route,origin,fetcher)).status).toBe(201);
+  expect((await forwardBrowserAPI(new Request(url,{method:'POST',body:'x'.repeat(100000)}),route,origin,fetcher)).status).toBe(400);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('forwards branch suggestion POST only',async()=>{
+  const id='019abc00-0000-7000-8000-000000000002';
+  const segments=['tasks',id,'branch-suggestions'];
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response('{}',{status:201,headers:{'content-type':'application/json'}}));
+  expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/'+segments.join('/'),{method:'POST',body:'{}'}),segments,origin,fetcher)).status).toBe(201);
+  expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/'+segments.join('/')),segments,origin,fetcher)).status).toBe(405);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('forwards branch creation and status reads with a stable idempotency key and CSRF header',async()=>{
+  const id='019abc00-0000-7000-8000-000000000002';
+  const route=['tasks',id,'branches'];
+  const url='http://localhost:3100/api/v1/'+route.join('/');
+  const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>Response.json({status:'unknown'},{status:202}));
+  const key='019abc00-0000-4000-8000-000000000003';
+  const response=await forwardBrowserAPI(new Request(url,{method:'POST',headers:{'Idempotency-Key':key,'X-CSRF-Token':'fixture-csrf'},body:'{}'}),route,origin,fetcher);
+  expect(response.status).toBe(202);
+  const headers=new Headers(fetcher.mock.calls[0][1]?.headers);
+  expect(headers.get('idempotency-key')).toBe(key);
+  expect(headers.get('x-csrf-token')).toBe('fixture-csrf');
+  expect((await forwardBrowserAPI(new Request(url,{method:'DELETE'}),route,origin,fetcher)).status).toBe(405);
+  for(const segments of [route,['branches',id],['workspaces',id,'branches']]){
+    expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/'+segments.join('/')),segments,origin,fetcher)).status).toBe(202);
+  }
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});
+
+it('forwards GitHub management POST only',async()=>{
+  const id='019abc00-0000-7000-8000-000000000002';
+  const segments=['workspaces',id,'github-management'];
+  const url='http://localhost:3100/api/v1/'+segments.join('/');
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response('{}',{status:200,headers:{'content-type':'application/json'}}));
+  expect((await forwardBrowserAPI(new Request(url,{method:'POST',body:'{"apply":false}'}),segments,origin,fetcher)).status).toBe(200);
+  expect((await forwardBrowserAPI(new Request(url,{method:'GET'}),segments,origin,fetcher)).status).toBeGreaterThanOrEqual(400);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

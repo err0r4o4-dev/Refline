@@ -4,60 +4,91 @@ Track project milestones here. Mark only verified implementation outcomes comple
 
 ## Phase 01 — Planning and design
 
-- [ ] Review and approve PRD, architecture, database, security and API draft
-- [ ] Confirm provider permissions, 9Router compatibility and model choice
-- [ ] Finalize logo assets and visual mockups in Light/Dark/Mobile
-- [ ] Resolve package versions and implementation decisions
+- [x] Review and approve PRD, architecture, database, security and API draft
+- [x] Confirm provider permissions, 9Router compatibility and model choice
+- [x] Finalize logo assets and visual mockups in Light/Dark/Mobile
+- [x] Resolve package versions and implementation decisions
+
+Phase 01 planning evidence is recorded in [PHASE_01_REVIEW.md](docs/PHASE_01_REVIEW.md). Provider feasibility is documented and the model is selected. Actual account/instance verification and dependency locking remain in their owning implementation phases.
 
 ## Phase 02 — Foundation
 
-- [ ] Scaffold Next.js + Go + PostgreSQL project
-- [ ] Configure Docker Compose on 3100, 8100 and 5433
-- [ ] Add baseline lint, tests, builds, migrations and CI
+- [x] Scaffold Next.js + Go + PostgreSQL project
+- [x] Configure Docker Compose on 3100, 8100 and 5433
+- [x] Add baseline lint, tests, builds, migrations and CI
+
+Phase 02 local verification and independent review are recorded in [PHASE_02_REVIEW.md](docs/PHASE_02_REVIEW.md). CI is defined and its local checks passed. Hosted CI execution remains pending authorized Git operations.
 
 ## Phase 03 — Auth and workspace
 
-- [ ] GitHub OAuth, session, CSRF
-- [ ] Workspace onboarding and RBAC
-- [ ] Tenant isolation and negative permission tests
+- [x] GitHub OAuth, session, CSRF
+- [x] Workspace onboarding and RBAC
+- [x] Tenant isolation and negative permission tests
+- [x] Authorized independent review of authentication, RBAC and tenant isolation, with findings fixed
+- [x] Redirect a failed login start to the login page
+- [x] Redirect failed OAuth callbacks to the login page
+
+Phase 03 local verification with a fake OAuth provider is recorded in [PHASE_03_REVIEW.md](docs/PHASE_03_REVIEW.md). The user confirmed a live local GitHub login on 2026-12-20.
 
 ## Phase 04 — Repositories and members
 
-- [ ] GitHub App connection and repo access
-- [ ] Member invitations and role management
-- [ ] Webhook verification and activity history
+- [x] GitHub App connection and repo access (local fake-provider verification)
+- [x] Member invitations and role management (local fake-provider verification)
+- [x] Webhook verification and activity history (local signed fixtures)
+
+Phase 04 local verification and scoped independent review are recorded in [PHASE_04_REVIEW.md](docs/PHASE_04_REVIEW.md). Live GitHub App installation, repository mutation and webhook delivery require an authorized test repository and provider configuration. Live verification remains pending.
 
 ## Phase 05 — Task management and UI
 
-- [ ] Task CRUD, assignment, labels, due date and priority
-- [ ] Kanban, List, Search, Filter and My Tasks
-- [ ] Refline shell, themes, responsive modal forms
-- [ ] Database integrity checks and conflict handling
+- [x] Task CRUD, assignment, labels, due date and priority
+- [x] Kanban, List, Search, Filter and My Tasks (local browser fixture)
+- [x] Refline shell, themes, responsive modal forms (local browser fixture)
+- [x] Database integrity checks and conflict handling
+- [x] Final disposable PostgreSQL integration rerun after repository installation authorization changes
+- [x] Authorized independent review of task authorization and database integrity, with findings fixed (High and Medium fixes re-reviewed; Low fixes checked by Main)
+
+Phase 05 implementation and local verification evidence are recorded in [PHASE_05_REVIEW.md](docs/PHASE_05_REVIEW.md). Final PostgreSQL integration passed. All review findings are fixed. Live GitHub, real-device and hosted CI checks were not run.
 
 ## Phase 06 — AI branch names
 
-- [ ] 9Router adapter and configuration
-- [ ] Naming templates, validated suggestions and manual entry
-- [ ] Usage limits and fake provider tests
+- [x] 9Router adapter and configuration (local fake-provider verification)
+- [x] Naming templates, validated suggestions and manual entry (local API and browser fixtures)
+- [x] Usage limits and fake provider tests (disposable PostgreSQL verification)
+- [x] Authorized independent review and review fixes (scoped Phase 08 review, no verified defects)
+- [ ] Authorized live 9Router instance and model verification
+
+Phase 06 implementation and local evidence are recorded in [PHASE_06_REVIEW.md](docs/PHASE_06_REVIEW.md). The scoped independent review is recorded in [PHASE_08_REVIEW.md](docs/PHASE_08_REVIEW.md). Live 9Router verification remains open.
 
 ## Phase 07 — Branch creation
 
-- [ ] Base branch selection and explicit confirmation
-- [ ] Idempotent GitHub operations and reconciliation
-- [ ] Multiple task branches, branch list and switch command
-- [ ] Activity log and permission checks
+- [x] Base branch selection and explicit confirmation (local browser fixture)
+- [x] Idempotent GitHub operations and reconciliation (disposable PostgreSQL and fake-provider verification)
+- [x] Multiple task branches, branch list and switch command (local API and browser fixture verification)
+- [x] Activity log and permission checks (disposable PostgreSQL verification)
+- [x] Authorized independent review and review fixes (scoped Phase 08 review, no verified defects)
+
+Phase 07 implementation and local verification are recorded in [PHASE_07_REVIEW.md](docs/PHASE_07_REVIEW.md). The scoped independent review is recorded in [PHASE_08_REVIEW.md](docs/PHASE_08_REVIEW.md). Live GitHub branch creation and App Contents write permission remain unverified.
 
 ## Phase 08 — Validation
 
-- [ ] OpenAPI and frontend/backend contract checks
-- [ ] Unit, integration, migration, E2E, security tests
-- [ ] Desktop/mobile, keyboard, zoom and theme validation
-- [ ] Authorized independent review
+- [x] OpenAPI and frontend/backend contract checks (local contract fixtures)
+- [x] Unit, integration, migration, E2E, security tests (local fake-provider and browser fixtures)
+- [x] Desktop/mobile, keyboard, zoom and theme validation (local browser emulation)
+- [x] Authorized independent review (scoped architecture/security review, no verified defects)
+- [x] Full disposable Compose smoke rebuild
+- [x] Full-stack domain E2E across frontend, Go and PostgreSQL with fake providers
+- [x] Runtime request/response contract drift checks (all 42 documented operations exercised)
+- [x] Independent review of the new E2E, contract validator and CI changes (three findings fixed and re-reviewed)
+
+Phase 08 local verification and independent review are recorded in [PHASE_08_REVIEW.md](docs/PHASE_08_REVIEW.md). The domain E2E and runtime contract coverage gaps have been addressed, and all three follow-up review findings were fixed and re-reviewed. Live provider verification remains open.
 
 ## Phase 09 — Deployment
 
+- [ ] Limit login starts per client using a trusted client address
 - [ ] Confirm hosting budget, Vercel/Railway/Cloudflare setup
+- [ ] Decide the hosting target: planned Vercel + Railway, or self-hosting with `docker compose` behind Cloudflare Tunnel (Cloudflare DNS only; Tunnel preferred over port forwarding), and choose the real domain and access scope (public or team only, optionally Cloudflare Access)
+- [ ] Production configuration for the chosen domain: GitHub OAuth callback URL, allowed origins, HTTPS and secure cookies, real secrets from environment variables only, PostgreSQL port never exposed
 - [ ] Restore and rollback validation
 - [ ] Authorized live smoke tests and production release
 
-The draft documentation exists at the planning stage. No application or integration is marked implemented. See [PLANS.md](docs/PLANS.md) for the sequence.
+See [PLANS.md](docs/PLANS.md) for the implementation sequence.

@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+.npmrc
+*.key
+*.pem
+secrets/
+credentials/
+node_modules/
+.next/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
