@@ -157,10 +157,9 @@ it('never repeats a change as a different signed-in user',async()=>{
 it('reports theme and sign out failures without leaving the page',async()=>{
   route({'GET workspaces':listed,'PATCH me':()=>Response.json({message:'Theme unavailable'},{status:503}),'POST auth/logout':()=>Response.json({message:'Sign out unavailable'},{status:503})});
   mount();
-  fireEvent.click(screen.getByRole('button',{name:profile.user.username}));
-  fireEvent.change(await screen.findByLabelText('Theme'),{target:{value:'dark'}});
+  fireEvent.click(screen.getByRole('button',{name:'Switch between light and dark'}));
   expect(await screen.findByText('Theme unavailable')).toBeTruthy();
-  expect(screen.getByLabelText<HTMLSelectElement>('Theme').value).toBe('system');
+  fireEvent.click(screen.getByRole('button',{name:profile.user.username}));
   fireEvent.click(screen.getByRole('button',{name:'Sign out'}));
   expect(await screen.findByText('Sign out unavailable')).toBeTruthy();
   expect(screen.getByRole('button',{name:'Sign out'})).toBeTruthy();
@@ -174,7 +173,7 @@ it('opens account actions from the username and dismisses them with Escape or an
   expect(screen.queryByRole('button',{name:'Sign out'})).toBeNull();
   fireEvent.click(account);
   expect(account.getAttribute('aria-expanded')).toBe('true');
-  expect(screen.getByRole('combobox',{name:'Theme'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Sign out'})).toBeTruthy();
   fireEvent.keyDown(screen.getByRole('button',{name:'Sign out'}),{key:'Escape'});
   expect(screen.queryByRole('button',{name:'Sign out'})).toBeNull();
   expect(document.activeElement).toBe(account);
