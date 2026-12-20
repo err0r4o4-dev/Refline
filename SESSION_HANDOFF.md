@@ -1,5 +1,70 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261220-154413
+Timestamp: 2026-12-20T15:44:13+07:00
+Branch/Workspace: `feature/phase-4` at `a70e7ee`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this file was updated.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. Phase 05 (task management) is closed on local evidence in [TODO.md](TODO.md). Phase 06 has not started.
+
+Authorized scope in this session: the PostgreSQL integration rerun, one read-only independent review with re-reviews, fixes for its findings, the move dialog fix and closing Phase 05. This is complete. The user made all commits.
+
+## 2. Completed And Verified Work
+
+Changed files: everything is in commits `334ec9e`, `0c88c69`, `c837179` and `a70e7ee`. Findings, fixes and evidence are in [docs/PHASE_05_REVIEW.md](docs/PHASE_05_REVIEW.md).
+
+Results on the final code, 2026-12-20:
+
+- `tests/foundation-smoke.ps1 -FrontendPort 13100 -ApiPort 18100 -DatabasePort 15433`: exit 0. Four integration tests passed on disposable PostgreSQL 18.7 (3.003s).
+- Backend: `go test -count=1 ./...`, `go vet ./...`, `go vet -tags=integration ./...`, `go build ./...`, `sqlc diff` and `gofmt -l internal` passed.
+- Frontend: `tsc --noEmit`, ESLint and Vitest (43 tests in 9 files) passed.
+- Contract: OpenAPI lint, generated types check and 5 node tests passed.
+
+Earlier in this session, before the Low fixes: the browser fixture `tests/auth-visual.mjs` and a standalone `next build` passed. The browser fixture was not rerun, because the Low fixes changed no frontend runtime code.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is the tracker. The next milestone is Phase 06, AI branch names, described in [docs/PLANS.md](docs/PLANS.md). `docs/PLANS.md` checkboxes are not maintained, even for closed phases.
+
+Not verified: live GitHub App behaviour and webhook delivery, real devices and hosted CI. Retained branch history belongs to Phase 07.
+
+## 4. Verified Decisions
+
+- Tasks stay hidden while the GitHub App has no access to their repository (user decision). They return when access returns. Giving Owners or Admins access without GitHub proof was rejected.
+- Tasks in an inactive repository that the App can still access are read-only, except for a move to an active repository. Other changes return 409 `repository_unavailable`.
+- An Owner or Admin can delete a label used in inactive repositories. Active repositories still need the actor's GitHub access.
+- Task writes take `FOR NO KEY UPDATE` on the workspace and membership, then lock repositories in ID order. Task reads use a read-only `REPEATABLE READ` snapshot. Keep this order to avoid webhook deadlocks.
+- A task list returns `incomplete: true` when an installation cannot be checked.
+- A `before_task_id` outside the resulting column returns 409 `board_changed`.
+- Migration `00003_tasks_labels.sql` was tested on disposable databases only. The agent did not migrate the development database.
+
+Tool notes: `pnpm` is not on the Git Bash PATH, so run tools through `node node_modules/...`. Use the alternate smoke ports above.
+
+## 5. Known Failures And Limits
+
+- The Low fixes were checked by Main only. The task UI was not independently reviewed, apart from the parts changed for findings.
+- Workspace, available repository and branch lists still accept an empty `cursor`, unlike the contract. They are outside Phase 05.
+- A possible webhook-to-webhook deadlock in `UpdateRepositoryMetadata` predates Phase 05 and has not been reproduced.
+- Remaining test gaps are listed in the review document.
+- `backend/.go-cache` files are tracked in Git. Removing them needs user authorization.
+- The development containers were stopped when last checked (exit 255). The agent did not stop them, and the cause is unknown.
+- `.env` files were not read. Never read, print or edit them.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. The suggested next step is Phase 06, starting with the 9Router protocol and model configuration.
+
+Required Approval: starting Phase 06, each Git operation, any new subagent or independent review, live GitHub or 9Router calls (9Router use can cost quota), and any change to the development stack or database.
+
+---
+
+## Historical brief — superseded by HND-20261220-154413
+
+The following brief describes the end of Phase 04 and is preserved for historical context. Its pending work and statuses are not current.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261220-061844
 Timestamp: 2026-12-20T06:18:44+07:00
 Branch/Workspace: `feature/phase-4` at `743a8f2`, `D:\!Project\Refline(Web_Application)`. The Phase 04 working tree has 28 modified tracked paths and 28 untracked entries (including this brief). The changes remain uncommitted.
