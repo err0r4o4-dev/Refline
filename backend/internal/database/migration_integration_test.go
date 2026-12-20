@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,10 +16,23 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
+func fixtureDatabasePort(t *testing.T) string {
+	t.Helper()
+	port := os.Getenv("REFLINE_TEST_DATABASE_PORT")
+	if port == "" {
+		return "5433"
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil || number < 1024 || number > 65535 || strconv.Itoa(number) != port {
+		t.Fatal("invalid disposable fixture database port")
+	}
+	return port
+}
+
 func TestDisposableMigrationRoundTrip(t *testing.T) {
 	dsn := os.Getenv("REFLINE_TEST_DATABASE_URL")
 	parsed, err := url.Parse(dsn)
-	if err != nil || parsed.Hostname() != "127.0.0.1" || parsed.Port() != "5433" || !strings.HasPrefix(parsed.Path, "/refline_test_") {
+	if err != nil || parsed.Hostname() != "127.0.0.1" || parsed.Port() != fixtureDatabasePort(t) || !strings.HasPrefix(parsed.Path, "/refline_test_") {
 		t.Fatal("REFLINE_TEST_DATABASE_URL must identify the disposable local Refline test database")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

@@ -43,12 +43,16 @@ func (f *fakeOAuth) Exchange(_ context.Context, code, verifier string) (auth.Ide
 	}
 	switch code {
 	case "first":
-		return auth.Identity{GitHubID: 1001, Username: "first"}, nil
+		return auth.Identity{GitHubID: 1001, Username: "first", Token: auth.Token{Access: "first-token"}}, nil
 	case "second":
-		return auth.Identity{GitHubID: 1002, Username: "second"}, nil
+		return auth.Identity{GitHubID: 1002, Username: "second", Token: auth.Token{Access: "second-token"}}, nil
 	default:
 		return auth.Identity{}, errors.New("provider failed")
 	}
+}
+
+func (f *fakeOAuth) Refresh(context.Context, string) (auth.Token, error) {
+	return auth.Token{}, errors.New("unexpected refresh")
 }
 
 func violates(err error, code, constraint string) bool {
@@ -59,7 +63,7 @@ func violates(err error, code, constraint string) bool {
 func TestAuthWorkspaceDisposable(t *testing.T) {
 	dsn := os.Getenv("REFLINE_AUTH_TEST_DATABASE_URL")
 	parsed, err := url.Parse(dsn)
-	if err != nil || parsed.Hostname() != "127.0.0.1" || parsed.Port() != "5433" || !strings.HasPrefix(parsed.Path, "/refline_test_auth_") {
+	if err != nil || parsed.Hostname() != "127.0.0.1" || parsed.Port() != fixtureDatabasePort(t) || !strings.HasPrefix(parsed.Path, "/refline_test_auth_") {
 		t.Fatal("auth integration requires a disposable local Refline test database")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -80,7 +84,7 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 	if _, err := provider.Up(ctx); err != nil {
 		t.Fatalf("schema up failed: %T", err)
 	}
-	if _, err := provider.Down(ctx); err != nil {
+	if _, err := provider.DownTo(ctx, 0); err != nil {
 		t.Fatal("schema down failed")
 	}
 	if err := db.QueryRowContext(ctx, "SELECT to_regclass('public.users') IS NOT NULL").Scan(&exists); err != nil || exists {
@@ -96,7 +100,11 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 	defer pool.Close()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	fake := &fakeOAuth{}
-	service := auth.NewService(pool, fake, make([]byte, 32), "http://localhost:3100")
+	cipher, err := auth.NewTokenCipher(make([]byte, 32))
+	if err != nil {
+		t.Fatal("token cipher failed")
+	}
+	service := auth.NewService(pool, fake, make([]byte, 32), "http://localhost:3100", cipher)
 	handler := auth.NewHandler(service, false, logger)
 	workspaces := workspace.NewService(pool, logger)
 	router := health.NewRouter(pool, logger)
@@ -395,7 +403,7 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 	}
 	unavailable.Close()
 	var logs bytes.Buffer
-	offline := auth.NewHandler(auth.NewService(unavailable, fake, make([]byte, 32), origin), false, slog.New(slog.NewJSONHandler(&logs, nil)))
+	offline := auth.NewHandler(auth.NewService(unavailable, fake, make([]byte, 32), origin, cipher), false, slog.New(slog.NewJSONHandler(&logs, nil)))
 	offlineRouter := health.NewRouter(unavailable, logger)
 	offline.Register(offlineRouter)
 	failedStart := httptest.NewRecorder()

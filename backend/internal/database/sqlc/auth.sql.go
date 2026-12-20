@@ -40,6 +40,24 @@ func (q *Queries) DeleteExpiredOAuthStates(ctx context.Context) error {
 	return err
 }
 
+const deleteGitHubToken = `-- name: DeleteGitHubToken :exec
+DELETE FROM github_user_tokens WHERE user_id = $1
+`
+
+func (q *Queries) DeleteGitHubToken(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteGitHubToken, userID)
+	return err
+}
+
+const deleteGitHubTokenByGitHubID = `-- name: DeleteGitHubTokenByGitHubID :exec
+DELETE FROM github_user_tokens USING users WHERE users.id = github_user_tokens.user_id AND users.github_id = $1
+`
+
+func (q *Queries) DeleteGitHubTokenByGitHubID(ctx context.Context, githubID int64) error {
+	_, err := q.db.Exec(ctx, deleteGitHubTokenByGitHubID, githubID)
+	return err
+}
+
 const deleteStaleSessions = `-- name: DeleteStaleSessions :exec
 DELETE FROM sessions WHERE expires_at <= statement_timestamp() - INTERVAL '30 days'
 `
@@ -47,6 +65,46 @@ DELETE FROM sessions WHERE expires_at <= statement_timestamp() - INTERVAL '30 da
 func (q *Queries) DeleteStaleSessions(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteStaleSessions)
 	return err
+}
+
+const deleteUnusedGitHubToken = `-- name: DeleteUnusedGitHubToken :exec
+DELETE FROM github_user_tokens t WHERE t.user_id = $1 AND NOT EXISTS (
+    SELECT 1 FROM sessions s WHERE s.user_id = t.user_id AND s.revoked_at IS NULL
+      AND s.expires_at > statement_timestamp() AND s.last_seen_at > statement_timestamp() - INTERVAL '24 hours')
+`
+
+func (q *Queries) DeleteUnusedGitHubToken(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUnusedGitHubToken, userID)
+	return err
+}
+
+const deleteUnusedGitHubTokens = `-- name: DeleteUnusedGitHubTokens :exec
+DELETE FROM github_user_tokens t WHERE t.updated_at < statement_timestamp() - INTERVAL '5 minutes' AND NOT EXISTS (
+    SELECT 1 FROM sessions s WHERE s.user_id = t.user_id AND s.revoked_at IS NULL
+      AND s.expires_at > statement_timestamp() AND s.last_seen_at > statement_timestamp() - INTERVAL '24 hours')
+`
+
+func (q *Queries) DeleteUnusedGitHubTokens(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteUnusedGitHubTokens)
+	return err
+}
+
+const getGitHubToken = `-- name: GetGitHubToken :one
+SELECT user_id, access_token, access_expires_at, refresh_token, refresh_expires_at, updated_at FROM github_user_tokens WHERE user_id = $1
+`
+
+func (q *Queries) GetGitHubToken(ctx context.Context, userID uuid.UUID) (GithubUserToken, error) {
+	row := q.db.QueryRow(ctx, getGitHubToken, userID)
+	var i GithubUserToken
+	err := row.Scan(
+		&i.UserID,
+		&i.AccessToken,
+		&i.AccessExpiresAt,
+		&i.RefreshToken,
+		&i.RefreshExpiresAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const insertOAuthState = `-- name: InsertOAuthState :exec
@@ -92,6 +150,36 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 		arg.ExpiresAt,
 	)
 	return err
+}
+
+const lockGitHubToken = `-- name: LockGitHubToken :one
+SELECT user_id, access_token, access_expires_at, refresh_token, refresh_expires_at, updated_at FROM github_user_tokens WHERE user_id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockGitHubToken(ctx context.Context, userID uuid.UUID) (GithubUserToken, error) {
+	row := q.db.QueryRow(ctx, lockGitHubToken, userID)
+	var i GithubUserToken
+	err := row.Scan(
+		&i.UserID,
+		&i.AccessToken,
+		&i.AccessExpiresAt,
+		&i.RefreshToken,
+		&i.RefreshExpiresAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockSessionUser = `-- name: LockSessionUser :one
+SELECT users.id FROM users JOIN sessions ON sessions.user_id = users.id
+WHERE sessions.token_hash = $1 FOR UPDATE OF users
+`
+
+func (q *Queries) LockSessionUser(ctx context.Context, tokenHash []byte) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockSessionUser, tokenHash)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const revokeSession = `-- name: RevokeSession :exec
@@ -163,6 +251,32 @@ func (q *Queries) UpdateUserTheme(ctx context.Context, arg UpdateUserThemeParams
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const upsertGitHubToken = `-- name: UpsertGitHubToken :exec
+INSERT INTO github_user_tokens (user_id, access_token, access_expires_at, refresh_token, refresh_expires_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (user_id) DO UPDATE SET access_token = EXCLUDED.access_token, access_expires_at = EXCLUDED.access_expires_at,
+    refresh_token = EXCLUDED.refresh_token, refresh_expires_at = EXCLUDED.refresh_expires_at, updated_at = now()
+`
+
+type UpsertGitHubTokenParams struct {
+	UserID           uuid.UUID
+	AccessToken      []byte
+	AccessExpiresAt  pgtype.Timestamptz
+	RefreshToken     []byte
+	RefreshExpiresAt pgtype.Timestamptz
+}
+
+func (q *Queries) UpsertGitHubToken(ctx context.Context, arg UpsertGitHubTokenParams) error {
+	_, err := q.db.Exec(ctx, upsertGitHubToken,
+		arg.UserID,
+		arg.AccessToken,
+		arg.AccessExpiresAt,
+		arg.RefreshToken,
+		arg.RefreshExpiresAt,
+	)
+	return err
 }
 
 const upsertUser = `-- name: UpsertUser :one

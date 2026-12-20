@@ -1,6 +1,6 @@
 # Refline Design System
 
-Status — visual and interaction specification. The user approved the Refline name, orange identity and supplied the preferred dark board and logo reference on December 20, 2026. The [interactive mockup](mockups/index.html) and [branch mark](mockups/refline-mark.svg) implement that direction for review.
+Status — visual and interaction specification. The user approved the Refline name, orange identity and supplied the preferred dark board and logo reference on December 20, 2026. The [interactive mockup](mockups/index.html) and [branch mark](mockups/refline-mark.svg) implement that direction for review. On the same day the user supplied 18 screen designs (`Refline-18-Screens`, kept outside the repository) as the latest reference. Screens follow them where the API provides the data.
 
 ## Direction
 
@@ -20,14 +20,14 @@ These are proposed production token values based on the agreed palette. Verify c
 
 | Token | Light | Dark |
 | --- | --- | --- |
-| canvas | #F7F8FA | #121315 |
-| surface | #FFFFFF | #1B1C1E |
-| surface-muted | #F0F2F5 | #25262A |
-| text | #18181B | #FAFAFA |
-| text-muted | #5E6571 | #A1A1AA |
-| border | #E4E4E7 | #303033 |
-| control-border | #8A8D95 | #777A82 |
-| accent | #FF6B35 | #FF783D |
+| canvas | #FAFAFA | #090B0E |
+| surface | #FFFFFF | #101215 |
+| surface-muted | #F1F1F3 | #1C1E22 |
+| text | #18181B | #F4F4F5 |
+| text-muted | #62666F | #A1A1AA |
+| border | #E6E6E9 | #26292E |
+| control-border | #8A8D95 | #666A73 |
+| accent | #FF6B35 | #FF6B1A |
 | accent-foreground | #21140E | #21140E |
 | accent-text | #AC350B | #FF9865 |
 | focus | #2563EB | #93B4FF |
@@ -45,13 +45,18 @@ Use dark foreground on orange primary controls. Use a contrast-safe accent-text 
 | --- | --- |
 | UI font | Inter for Latin text, IBM Plex Sans Thai for Thai text, with system fallbacks |
 | Branch and ID font | Geist Mono, system monospace fallback |
-| Page title | 28–38px depending on viewport, semibold/bold |
-| Section title | 16–20px, semibold |
-| Body | 14–16px, comfortable line height |
-| Metadata | 12–14px, readable contrast |
-| Spacing | 4px increments, common values 8/12/16/24/32 |
-| Radius | 8px controls, 10–12px cards and dialogs |
-| Icons | Lucide, consistent 16–20px default |
+| Page title | 20–22px, semibold |
+| Section title | 14–15px, semibold |
+| Body | 14px, 15px on touch and narrow screens |
+| Metadata | 11–13px, readable contrast |
+| Control height | 32px, 28px in toolbars, 44px on touch and narrow screens |
+| Page edge | `--edge`: 20px, 16px below 768px. Top, left and right of every page, the topbar, the task detail, dialogs and the workspace banner |
+| Heading to content | `--stack`: 16px |
+| Between blocks and cards | `--gap`: 12px |
+| Inside cards | `--inset`: 14px |
+| List rows | `--row`: 8px above and below |
+| Radius | 6–7px controls, 8–12px cards and dialogs |
+| Icons | Lucide, 16px default |
 | Motion | 150–200ms subtle state and dialog transitions |
 
 Avoid decorative gradients, heavy shadows, excessive badges and redundant text. Use shadows for dialogs or meaningful separation only.
@@ -60,8 +65,13 @@ Avoid decorative gradients, heavy shadows, excessive badges and redundant text. 
 
 Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with search and theme switch, a board/list toolbar, three Kanban columns and an optional right detail panel. The sidebar contains Overview, My tasks, Project board, Repositories, Branches, Members, Activity and Settings. Keep the project board the primary work surface.
 
-- Desktop sidebar approximately 232–260px. Detail panel approximately 360–440px where space permits.
+- Desktop sidebar approximately 204–224px. Detail panel approximately 300–360px where space permits.
+- Reserve the accent for primary actions, the selected item and link arrows. Active navigation, toggles and filters use neutral surfaces.
+- The workspace list opens with the workspace last opened in this browser, then all workspaces as a grid or list with search.
 - Group navigation into Workspace (Overview, My tasks, Project board, Activity) and Development (Repositories, Branches, Members). Anchor Settings and the profile at the bottom of the sidebar.
+- Show the repository select on task pages and Branches only. The topbar button switches between light and dark; Settings offers Light, Dark and System.
+- Group My tasks into Overdue, Today, Upcoming, No due date and Completed. Show counts that cover only loaded pages with a plus sign.
+- Do not show controls or figures that the API cannot back.
 - Keep the topbar above both the board and the detail panel. Place repository context at the left and global task search and theme controls at the right. Put Board/List, Filter and Sort above the three status columns.
 - Show the selected task and its detail panel alongside the board when viewport width permits. Put task properties first, followed by a dotted branch diagram, base branch and branch-name previews, and the primary branch creation action.
 - Keep selected task clearly outlined with the brand accent.

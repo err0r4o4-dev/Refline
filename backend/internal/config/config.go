@@ -1,9 +1,11 @@
 package config
 
 import (
+	"encoding/hex"
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -60,6 +62,43 @@ func LoadAuth(lookup func(string) (string, bool), origin string) (AuthConfig, er
 	}
 	if len(invalid) > 0 {
 		return AuthConfig{}, fmt.Errorf("missing or invalid configuration: %s", strings.Join(invalid, ", "))
+	}
+	return cfg, nil
+}
+
+// GitHubAppConfig holds settings for the GitHub App integration. Its user access tokens use the client ID
+// and secret in AuthConfig, so the App private key is not needed.
+type GitHubAppConfig struct {
+	Slug          string
+	WebhookSecret []byte
+	TokenKey      []byte
+}
+
+var appSlug = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+func LoadGitHubApp(lookup func(string) (string, bool)) (GitHubAppConfig, error) {
+	var cfg GitHubAppConfig
+	var invalid []string
+	value, _ := lookup("GITHUB_APP_SLUG")
+	if len(value) > 100 || !appSlug.MatchString(value) {
+		invalid = append(invalid, "GITHUB_APP_SLUG")
+	} else {
+		cfg.Slug = value
+	}
+	value, _ = lookup("GITHUB_WEBHOOK_SECRET")
+	if len(value) < 32 {
+		invalid = append(invalid, "GITHUB_WEBHOOK_SECRET")
+	} else {
+		cfg.WebhookSecret = []byte(value)
+	}
+	value, _ = lookup("TOKEN_ENCRYPTION_KEY")
+	if key, err := hex.DecodeString(value); err != nil || len(key) != 32 {
+		invalid = append(invalid, "TOKEN_ENCRYPTION_KEY")
+	} else {
+		cfg.TokenKey = key
+	}
+	if len(invalid) > 0 {
+		return GitHubAppConfig{}, fmt.Errorf("missing or invalid configuration: %s", strings.Join(invalid, ", "))
 	}
 	return cfg, nil
 }

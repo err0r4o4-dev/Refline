@@ -1,0 +1,301 @@
+# SESSION HANDOFF BRIEF
+
+Handoff ID: HND-20261220-170658
+Timestamp: 2026-12-20T17:06:58+07:00
+Branch/Workspace: `feature/phase-4` at `d152708`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this file was updated.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. The UI redesign requested by the user is finished; the user confirmed "จัด ui เสร็จแล้ว". It has no entry in [TODO.md](TODO.md).
+
+Authorized scope in this session: frontend UI only, keeping the Phase 06 status. Backend, API contract, database and dependencies were not changed. The user made all commits.
+
+## 2. Completed And Verified Work
+
+Changed files are in four commits:
+
+- `4c7dc65`: workspace shell with sidebar, topbar, board cards and detail panel.
+- `85eed5c`: Overview, Branches and Settings sections, full task view, list rows, grouped My tasks, Activity timeline, Members tabs, Repositories cards and split sign-in page, following the user's 18 screen designs.
+- `b997d1c`: compact minimal style (14px base, 32px controls, 44px on touch) and the Workspaces page with the last opened workspace, search and grid/list views.
+- `d152708`: shared spacing tokens `--edge`, `--stack`, `--gap`, `--inset` and `--row`.
+
+Results on the final code, 2026-12-20, run before this handoff and not repeated for it:
+
+- From `frontend`: `vitest run` passed 67 tests; `eslint .`, `tsc --noEmit` and `next build` exited 0.
+- `tests/auth-visual.mjs` with local Chrome on ports 13100/18100 exited 0 with 14 PASS lines: 1280/390/360 CSS pixels, light/dark/system and 200% zoom. It now also checks the page edges of every workspace section. Data is synthetic.
+- `git diff --check` was clean.
+
+Backend tests were not run in this session. The last backend results are in the brief below.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is the tracker. Open items in Phase 06 are the independent review and live 9Router verification. Phase 07, branch creation, has not started.
+
+Designed screens or parts that were left out because no API or data exists:
+
+- Sign up, Forgot password and Notifications screens, and email/password sign-in.
+- Comments, acceptance criteria, attachments, sprints, pull requests, commits and branch graphs.
+- Profile editing, workspace icons, member email and last activity, repository description and sync time.
+
+The user has not decided whether to add any of these. Email/password needs schema, email delivery and security work. The PRD excludes comments, sprints and PR management from the MVP.
+
+## 4. Verified Decisions
+
+- The UI shows no controls or figures that the API cannot back. Counts of loaded pages carry a plus sign when more pages exist.
+- "Last opened" is stored in browser `localStorage` per user (`features/workspace/last-opened.ts`), because the API does not record visits.
+- The Branches page reads `repositories/:id/remote-branches`, which calls GitHub. Search is debounced. It does not create or link branches.
+- The accent colour is for primary actions, the selected item and small highlights. Change sizes through `font-size` and `--control`, and spacing through the tokens in `frontend/src/app/globals.css`. Rules are in [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
+- No icon library was added. Icons are SVG paths in `frontend/src/components/icon.tsx`.
+- Tool note: `pnpm` is not on the Git Bash PATH. Run tools through `node node_modules/...`.
+
+## 5. Known Failures And Limits
+
+- Not verified: real devices, live GitHub data in the new pages, live 9Router and hosted CI.
+- The redesign was checked by Main only. No independent review was done.
+- The Workspaces page requests members once for each loaded workspace. Its cost with many workspaces was not measured.
+- The development stack on ports 3100 and 8100 belongs to the user and was not touched. Whether it serves the new frontend is unknown. Migration 00004 was not applied to the development database by the agent.
+- `backend/.go-cache` remains tracked in Git. `.env` files were not read.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested next step: Phase 07, starting with base branch selection and explicit confirmation, or the open Phase 06 checks.
+
+Required Approval: starting Phase 07, any new subagent or independent review, each Git write, live GitHub or 9Router calls (9Router may be billable), persistent database migration, development stack changes, deployment and any scope from the undecided list above. This handoff is evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261220-170658
+
+The following brief describes the end of Phase 06, before the UI redesign. Its UI scope is superseded; its Phase 06 evidence and limits still apply.
+
+# SESSION HANDOFF BRIEF (historical)
+
+Handoff ID: HND-20261220-160614
+Timestamp: 2026-12-20T16:06:14+07:00
+Branch/Workspace: `feature/phase-4` at `0444cfc`, `D:\!Project\Refline(Web_Application)`. Git status was clean immediately before this handoff. The user committed Phase 06 as `0444cfc`.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. Phase 06 implementation and local verification are complete; formal closure remains pending independent review and live 9Router compatibility. The user intends to work on the UI first in the next session. Preserve Phase 06 and its pending checkpoints while doing the UI work.
+
+Authorized scope in the prior session: Phase 06 implementation and local fixture verification. The user explicitly selected Main-only work with independent review pending. The current request authorizes saving this handoff; the next UI task scope will come from the user's next message.
+
+## 2. Completed And Verified Work
+
+Changed files: committed in `0444cfc`. See [docs/PHASE_06_REVIEW.md](docs/PHASE_06_REVIEW.md) for the implementation and verification record.
+
+- Go 9Router adapter and validated optional server config, branch naming policy, suggestion endpoint, durable quota reservations and migration `00004_ai_suggestions.sql`.
+- Branch name dialog in `frontend/src/features/branches/branch-name-dialog.tsx`, integrated into `frontend/src/features/tasks/tasks-panel.tsx`. Generate/regenerate, manual input and copy work with the existing Refline modal system.
+- Current-session evidence (2026-12-20): `go test -count=1 ./...`, `go vet ./...`, `go vet -tags=integration ./...`, `go build ./...`, `sqlc diff` and `gofmt -l` passed. Four disposable PostgreSQL 18.7 integration tests passed (2.900s final run), including denial, cross-tenant, concurrency and unknown-outcome cases.
+- Vitest 46 tests across 10 files, Next typegen, `tsc --noEmit`, ESLint and `next build` passed. Chrome fixture `tests/auth-visual.mjs` passed using desktop and touch emulation at 1280/390/360 CSS pixels, Light/Dark/System, 200% zoom, and generation error, manual entry, generate/regenerate. Screenshots: `C:\Users\title\AppData\Local\Temp\refline-auth-visual-aMPM9e` (synthetic data).
+- OpenAPI lint, generated TypeScript consistency, five contract tests, fixture Compose config, diff/format checks and masked credential-pattern scan passed.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) remains the tracker. Phase 06's three local checkpoints are checked; independent review and live 9Router verification stay open. Phase 07 branch creation is pending and should wait while the user works on UI. The user has not yet described the next UI changes. Read `docs/DESIGN_SYSTEM.md`, `docs/PRD.md` and current frontend code when the next task is defined.
+
+## 4. Verified Decisions
+
+- Preserve the existing light/dark/system themes, centered dialogs, responsive detail panel and semantic design tokens. The current branch naming dialog uses the chosen repository's default branch; explicit base selection and branch creation belong to Phase 07.
+- `AI_MODEL` selected identifier is `LLM-Model`. Configure `AI_BASE_URL` ending in `/v1`, `AI_API_KEY`, `AI_TIMEOUT` (positive duration up to 10s) and `AI_DAILY_LIMIT`. All five blank disables generation while manual names remain usable. Backend only; no real credentials were accessed.
+- Quota counts each workspace/day UTC reservation, even failed or uncertain attempts. No automatic provider retry. Preserve existing Phase 05 repository and workspace lock order, tenant isolation and read-only inactive repo rules.
+- Development database was not migrated by the agent. Migration 00004 was tested on disposable DBs only. Actual dev stack state is unknown.
+
+## 5. Known Failures And Limits
+
+- Main review only. Independent review, actual 9Router endpoint/model compatibility, live GitHub, hosted CI and real devices remain unverified. Full Compose smoke rebuild was not run; the DB tests, frontend build/browser fixture and Compose configuration were verified separately.
+- Initial sandbox Chrome command timed out; host-authorized local browser fixture passed. Initial disposable Postgres readiness race was fixed by waiting for TCP; all task-created disposable containers were removed.
+- Windows CLI paths and other historical limits are recorded below. `backend/.go-cache` remains tracked. Do not read `.env` or credential files. No commits or staging were performed by the agent.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await the user's UI requirements; work on UI first when requested. Maintain Phase 06 status and avoid starting Phase 07 automatically.
+
+Required Approval: any new delegated/independent review, Git writes, live provider calls (including potentially billable 9Router requests), persistent database migration, dev stack changes beyond local fixtures, deployment or external side effects. Handoff is evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261220-160614
+
+The following brief describes the end of Phase 05 and is retained for historical context; its pending work and statuses are superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
+Handoff ID: HND-20261220-154413
+Timestamp: 2026-12-20T15:44:13+07:00
+Branch/Workspace: `feature/phase-4` at `a70e7ee`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this file was updated.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. Phase 05 (task management) is closed on local evidence in [TODO.md](TODO.md). Phase 06 has not started.
+
+Authorized scope in this session: the PostgreSQL integration rerun, one read-only independent review with re-reviews, fixes for its findings, the move dialog fix and closing Phase 05. This is complete. The user made all commits.
+
+## 2. Completed And Verified Work
+
+Changed files: everything is in commits `334ec9e`, `0c88c69`, `c837179` and `a70e7ee`. Findings, fixes and evidence are in [docs/PHASE_05_REVIEW.md](docs/PHASE_05_REVIEW.md).
+
+Results on the final code, 2026-12-20:
+
+- `tests/foundation-smoke.ps1 -FrontendPort 13100 -ApiPort 18100 -DatabasePort 15433`: exit 0. Four integration tests passed on disposable PostgreSQL 18.7 (3.003s).
+- Backend: `go test -count=1 ./...`, `go vet ./...`, `go vet -tags=integration ./...`, `go build ./...`, `sqlc diff` and `gofmt -l internal` passed.
+- Frontend: `tsc --noEmit`, ESLint and Vitest (43 tests in 9 files) passed.
+- Contract: OpenAPI lint, generated types check and 5 node tests passed.
+
+Earlier in this session, before the Low fixes: the browser fixture `tests/auth-visual.mjs` and a standalone `next build` passed. The browser fixture was not rerun, because the Low fixes changed no frontend runtime code.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is the tracker. The next milestone is Phase 06, AI branch names, described in [docs/PLANS.md](docs/PLANS.md). `docs/PLANS.md` checkboxes are not maintained, even for closed phases.
+
+Not verified: live GitHub App behaviour and webhook delivery, real devices and hosted CI. Retained branch history belongs to Phase 07.
+
+## 4. Verified Decisions
+
+- Tasks stay hidden while the GitHub App has no access to their repository (user decision). They return when access returns. Giving Owners or Admins access without GitHub proof was rejected.
+- Tasks in an inactive repository that the App can still access are read-only, except for a move to an active repository. Other changes return 409 `repository_unavailable`.
+- An Owner or Admin can delete a label used in inactive repositories. Active repositories still need the actor's GitHub access.
+- Task writes take `FOR NO KEY UPDATE` on the workspace and membership, then lock repositories in ID order. Task reads use a read-only `REPEATABLE READ` snapshot. Keep this order to avoid webhook deadlocks.
+- A task list returns `incomplete: true` when an installation cannot be checked.
+- A `before_task_id` outside the resulting column returns 409 `board_changed`.
+- Migration `00003_tasks_labels.sql` was tested on disposable databases only. The agent did not migrate the development database.
+
+Tool notes: `pnpm` is not on the Git Bash PATH, so run tools through `node node_modules/...`. Use the alternate smoke ports above.
+
+## 5. Known Failures And Limits
+
+- The Low fixes were checked by Main only. The task UI was not independently reviewed, apart from the parts changed for findings.
+- Workspace, available repository and branch lists still accept an empty `cursor`, unlike the contract. They are outside Phase 05.
+- A possible webhook-to-webhook deadlock in `UpdateRepositoryMetadata` predates Phase 05 and has not been reproduced.
+- Remaining test gaps are listed in the review document.
+- `backend/.go-cache` files are tracked in Git. Removing them needs user authorization.
+- The development containers were stopped when last checked (exit 255). The agent did not stop them, and the cause is unknown.
+- `.env` files were not read. Never read, print or edit them.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. The suggested next step is Phase 06, starting with the 9Router protocol and model configuration.
+
+Required Approval: starting Phase 06, each Git operation, any new subagent or independent review, live GitHub or 9Router calls (9Router use can cost quota), and any change to the development stack or database.
+
+---
+
+## Historical brief — superseded by HND-20261220-154413
+
+The following brief describes the end of Phase 04 and is preserved for historical context. Its pending work and statuses are not current.
+
+# SESSION HANDOFF BRIEF (historical)
+
+Handoff ID: HND-20261220-061844
+Timestamp: 2026-12-20T06:18:44+07:00
+Branch/Workspace: `feature/phase-4` at `743a8f2`, `D:\!Project\Refline(Web_Application)`. The Phase 04 working tree has 28 modified tracked paths and 28 untracked entries (including this brief). The changes remain uncommitted.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. Phase 04 local development and verification are complete in [TODO.md](TODO.md).
+
+The user authorized Phase 04 development on the existing working tree, one read-only independent reviewer for that phase, local Docker and browser tests, necessary public dependency downloads for the local smoke build, and editing the two environment example files. Retain these as historical scope evidence. Obtain current authorization for the next task and any additional external or sensitive actions.
+
+## 2. Completed And Verified Work
+
+- Backend: GitHub App user authorization and encrypted token rotation, repository discovery and connection, role management, per-repository invitations, signed webhooks, activity and tenant isolation. New migration `backend/migrations/00002_github_members_activity.sql`; SQL sources and generated sqlc files are present.
+- Frontend: repository/member dialogs, invitation history and retry, activity views, same-origin routes, responsive light/dark layouts and modal scroll locking.
+- Authorization fixes: revalidate membership and role after remote reads; lock invitation repository/installation state during acceptance; verify inviter authority before reservation; check live installation mapping and stable GitHub identity before protected operations.
+- Infrastructure: Compose maps GitHub App settings; smoke fixtures use isolated ports and disposable PostgreSQL with cleanup. Provider setup is documented in README and the two example files.
+
+Current session evidence is in [docs/PHASE_04_REVIEW.md](docs/PHASE_04_REVIEW.md).
+
+- `go test ./...`, `go vet -tags=integration ./...`, `go build ./cmd/api`, and sqlc 1.31.1 `diff` passed.
+- Frontend Vitest passed 39 tests in 7 files; ESLint, Next type generation, `tsc --noEmit`, and Next.js production build passed.
+- Redocly OpenAPI spec validation, generated TypeScript consistency and 5 contract tests passed.
+- `tests/foundation-smoke.ps1 -FrontendPort 13105 -ApiPort 18105 -DatabasePort 15435` passed using Docker Desktop and Go 1.27.5. PostgreSQL 18.7 tmpfs fixtures passed `TestDisposableMigrationRoundTrip`, `TestAuthWorkspaceDisposable` and `TestRepositoryMemberWebhookDisposable` (1.354s total in final smoke run). Health, CSRF proxy flow and readiness failure passed; temporary containers, network and task-owned image tags were removed.
+- Chrome `tests/auth-visual.mjs` passed at 1280, 390 and 360 CSS pixels with touch emulation, Light/Dark/System, 200% zoom, long content, modal scroll locking, loading/error/recovery and invitation retry. Final screenshot directory: `C:\Users\title\AppData\Local\Temp\refline-auth-visual-gWOZd4` (fixture data only).
+- `git diff --check` and changed-file credential-pattern checks passed. Scoped independent reviewer found two authorization races, reviewed the fixes and reported no further concrete defect within the supplied excerpts. Full system review remains in Phase 08.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is the progress tracker. Phase 04 live GitHub App registration, installation, repository/collaborator operations and actual webhook delivery remain pending. Phase 05 task management and UI are the next implementation milestone in [docs/PLANS.md](docs/PLANS.md), subject to user direction. The live Phase 03 OAuth login is historical evidence.
+
+## 4. Verified Decisions
+
+- Phase 04 uses GitHub App user access tokens. Set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL`, `GITHUB_APP_SLUG`, `GITHUB_WEBHOOK_SECRET`, and persistent `TOKEN_ENCRYPTION_KEY` (32 bytes in hex). See README and the examples for names. Provider setup is required before a live check.
+- App permissions for Phase 04 are Metadata read, Contents read and Administration write. Personal repository invitations grant write; unsupported read requests fail unless sufficient access already exists. Reservation commits the authorized in-flight attempt; acceptance still requires the inviter's current authority.
+- Development stack ports remain 3100, 8100 and 5433. Migration 00001 is historically applied to the user's dev database; migration 00002 was tested on disposable databases only.
+- Windows tools may require explicit paths. Docker CLI is `C:\Users\title\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe`; its bin directory must be on process PATH for the credential helper. Local Go 1.27.5 is under `C:\Users\title\go\pkg\mod\golang.org\toolchain@v0.0.1-go1.27.5.windows-amd64\bin\go.exe`; sqlc is `C:\Users\title\go\bin\sqlc.exe`. Node is under `C:\Program Files\nodejs`; local Node 24.22.3 was used, pinned Node 24.24.0 in Docker.
+
+## 5. Known Failures And Limits
+
+- Docker directory and WSL access were denied in sandbox. Authorized host escalation allowed local Docker and Chrome fixture runs. Ordinary sandbox Chrome/Edge timed out on `Page.enable`; the escalated Chrome fixture passed. Do not bypass controls.
+- Hosted CI execution, real device testing and live provider behavior remain unverified. Local review covered scoped authorization changes, with broader review planned for Phase 08.
+- The existing dev stack was preserved. Live `.env` files remain uninspected. Only the explicitly authorized example files were updated, with empty values for the new variables. Never read credentials without current user authorization.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Read `AGENTS.md`, this brief, `TODO.md`, `docs/PHASE_04_REVIEW.md`, and relevant current code/plan before proceeding. Reconcile current Git status with this snapshot and preserve existing working-tree changes.
+
+Required Approval: Phase 05 implementation or live Phase 04 test scope, Git operations, any new delegation/independent review, external calls, credential access and any action affecting the user's running dev stack. A handoff records evidence and decisions but does not grant authorization.
+
+---
+
+## Historical brief — superseded by HND-20261220-061844
+
+The following earlier brief describes the end of Phase 03 and is preserved for historical context.
+
+# SESSION HANDOFF BRIEF (historical)
+
+Handoff ID: HND-20261220-041141
+Timestamp: 2026-12-20T04:11:41+07:00
+Branch/Workspace: `feature/phase-4` at `743a8f2`, `d:\!Project\Refline(Web_Application)`. The same commit is `develop` and `origin/develop`. The working tree was clean before this file was added.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. Phase 03 tasks in [TODO.md](TODO.md) are complete. Phase 04 has not started.
+
+Authorized scope: Phase 03 work, its review fixes and this handoff. The user created the `feature/phase-4` branch but has not yet asked for Phase 04 implementation.
+
+## 2. Completed And Verified Work
+
+Changed files: everything is in commit `743a8f2`, made and pushed by the user. Phase 03 covers GitHub OAuth, sessions, CSRF, workspaces, RBAC, tenant isolation, the same-origin proxy and the login and workspace UI. Evidence is in [docs/PHASE_03_REVIEW.md](docs/PHASE_03_REVIEW.md).
+
+Test results from this session, on the final code:
+
+- Frontend: `vitest run` 38 passed. `eslint .`, `next typegen`, `tsc --noEmit` and `next build` exit 0.
+- Backend: `go test ./...`, `go vet ./...` (also with `-tags=integration`) and `go build ./cmd/api` exit 0.
+- Contract: OpenAPI lint, `check-types` and 5 contract tests passed. `sqlc diff` was clean before the last change, which did not touch SQL.
+- Integration tests passed on disposable PostgreSQL 18.7 in an isolated container.
+- `tests/auth-visual.mjs` and the smoke flow passed from temporary copies on alternate host ports.
+
+Checked at handoff time: the development stack was recreated after the last code change, readiness returns 200, and an invalid `return_to` redirects to `/login?error=oauth_expired`.
+
+Reported by the user: a live GitHub login succeeded. This was before the review fixes. A repeat on the rebuilt stack has not been reported.
+
+## 3. Pending Work
+
+See Phase 04 in [TODO.md](TODO.md) and [docs/PLANS.md](docs/PLANS.md). Open Phase 03 limits are listed under "Open issues" in the review document.
+
+## 4. Verified Decisions
+
+- Failures of `/auth/github` and its callback return a 302 to `/login` with `oauth_denied`, `oauth_expired` or `oauth_failed`. The user approved both contract changes.
+- Sessions are deleted 30 days after absolute expiry. The agent chose this value and reported it. The user has not objected or confirmed it.
+- Migration `00001_auth_workspace.sql` is applied to the user's development database. Add new migrations instead of editing it.
+- `pnpm` is not on PATH. Use `corepack pnpm@12.30.1` or `frontend/node_modules/.bin`.
+
+## 5. Known Failures And Limits
+
+- The independent review found no critical or high defects. The fixes made after it have not been reviewed again.
+- The login start limit of 120 per minute is shared by all clients of one API process. A per-client limit is tracked in Phase 09.
+- The final `tests/foundation-smoke.ps1` has not run on its own ports, because the development stack uses 3100, 8100 and 5433. Its integration tests only accept port 5433.
+- The hosted CI result for the pushed commit is unknown. It was not checked. The `sqlc diff` and browser steps are new.
+- Eleven older `refline-smoke-*` Docker images from earlier sessions were left in place.
+- `.env` exists, is ignored by Git and holds live secrets. Never read, print or edit it.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. The suggested next step is Phase 04, starting with confirming GitHub App token sources, permissions, installation flow and the invitation API from official documentation.
+
+Required Approval:
+
+- Starting Phase 04 implementation.
+- Each Git operation, subagent or further independent review.
+- Live GitHub calls, which need an authorized test repository.
+- Stopping the user's running development stack.

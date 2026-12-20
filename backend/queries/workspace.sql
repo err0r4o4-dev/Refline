@@ -23,7 +23,7 @@ SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created
 FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
 WHERE w.id = sqlc.arg(workspace_id) AND m.user_id = sqlc.arg(actor_id)
   AND m.removed_at IS NULL AND w.archived_at IS NULL
-FOR UPDATE OF w, m;
+FOR NO KEY UPDATE OF w, m;
 
 -- name: UpdateAccessibleWorkspace :one
 UPDATE workspaces w SET name = COALESCE(sqlc.narg(name), w.name),

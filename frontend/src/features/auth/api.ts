@@ -6,14 +6,24 @@ export type Workspace = components['schemas']['Workspace'];
 export type WorkspacePage = components['schemas']['WorkspacePage'];
 export type WorkspaceCreate = components['schemas']['WorkspaceCreate'];
 
+export type Repository = components['schemas']['Repository'];
+export type Candidate = components['schemas']['RepositoryCandidate'];
+export type Member = components['schemas']['Member'];
+export type Invitation = components['schemas']['Invitation'];
+export type InvitationCreate = components['schemas']['InvitationCreate'];
+export type InvitedRole = InvitationCreate['role'];
+export type Activity = components['schemas']['Activity'];
+export type PanelProps = {workspaceId:string;role:Workspace['role'];profile:Profile;onProfile:(profile:Profile)=>void};
+
 export class APIError extends Error {
   constructor(public readonly status:number,message:string) { super(message); }
 }
 
-export async function api<T>(path:string,options?:{method?:string;body?:unknown;csrf?:string}):Promise<T> {
+export async function api<T>(path:string,options?:{method?:string;body?:unknown;csrf?:string;idempotencyKey?:string}):Promise<T> {
   const headers=new Headers();
   if (options?.body!==undefined) headers.set('Content-Type','application/json');
   if (options?.csrf) headers.set('X-CSRF-Token',options.csrf);
+  if (options?.idempotencyKey) headers.set('Idempotency-Key',options.idempotencyKey);
   const response=await fetch(`/api/v1/${path}`,{method:options?.method??'GET',headers,body:options?.body===undefined?undefined:JSON.stringify(options.body),credentials:'same-origin',cache:'no-store'});
   if (!response.ok) {
     const fallback='Something went wrong. Please try again.';

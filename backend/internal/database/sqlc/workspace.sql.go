@@ -157,7 +157,7 @@ SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created
 FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
 WHERE w.id = $1 AND m.user_id = $2
   AND m.removed_at IS NULL AND w.archived_at IS NULL
-FOR UPDATE OF w, m
+FOR NO KEY UPDATE OF w, m
 `
 
 type LockAccessibleWorkspaceParams struct {

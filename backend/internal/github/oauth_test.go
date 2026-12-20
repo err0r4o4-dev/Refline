@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/oauth2"
 	"refline/backend/internal/auth"
@@ -72,7 +73,7 @@ func TestExchangeSendsVerifierAndKeepsUsersSeparate(t *testing.T) {
 	})
 	for _, want := range []auth.Identity{{GitHubID: 1, Username: "one"}, {GitHubID: 2, Username: "two"}, {GitHubID: 1, Username: "one"}} {
 		got, err := provider.Exchange(context.Background(), want.Username, "verifier-"+want.Username)
-		if err != nil || got != want {
+		if token := got.Token.Access; err != nil || token != "token-"+want.Username || got.GitHubID != want.GitHubID || got.Username != want.Username {
 			t.Fatalf("identity = %+v, %v; want %+v", got, err, want)
 		}
 	}
@@ -106,5 +107,49 @@ func TestExchangeReportsSafeFailureStage(t *testing.T) {
 				t.Fatal("provider detail leaked into the error")
 			}
 		})
+	}
+}
+
+func TestTokenExpiryAndRefresh(t *testing.T) {
+	provider := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/user" {
+			w.Write([]byte(`{"id":1,"login":"one"}`))
+			return
+		}
+		if r.FormValue("grant_type") == "refresh_token" {
+			if r.FormValue("client_secret") != "fixture-secret" {
+				t.Error("refresh must authenticate the App")
+			}
+			switch r.FormValue("refresh_token") {
+			case "used":
+				w.Write([]byte(`{"error":"bad_refresh_token"}`))
+				return
+			case "outage":
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+		}
+		w.Write([]byte(`{"access_token":"a","token_type":"bearer","expires_in":28800,"refresh_token":"r","refresh_token_expires_in":15897600}`))
+	})
+	ctx := context.Background()
+	identity, err := provider.Exchange(ctx, "code", "verifier")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refreshed, err := provider.Refresh(ctx, "current")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []auth.Token{identity.Token, refreshed} {
+		if token.Access != "a" || token.Refresh != "r" || time.Until(token.AccessExpiresAt) < 7*time.Hour || time.Until(token.RefreshExpiresAt) < 180*24*time.Hour {
+			t.Fatal("token lifetimes were not kept")
+		}
+	}
+	if _, err := provider.Refresh(ctx, "used"); !errors.Is(err, auth.ErrGitHubAuthorization) {
+		t.Fatalf("rejected refresh = %v", err)
+	}
+	if _, err := provider.Refresh(ctx, "outage"); !errors.Is(err, auth.ErrProvider) || errors.Is(err, auth.ErrGitHubAuthorization) {
+		t.Fatalf("refresh outage = %v", err)
 	}
 }

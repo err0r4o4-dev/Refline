@@ -10,11 +10,18 @@ import (
 	"syscall"
 	"time"
 
+	"refline/backend/internal/activity"
+	"refline/backend/internal/ai"
 	"refline/backend/internal/auth"
+	"refline/backend/internal/branch"
 	"refline/backend/internal/config"
 	"refline/backend/internal/database"
 	"refline/backend/internal/github"
 	"refline/backend/internal/health"
+	"refline/backend/internal/member"
+	"refline/backend/internal/repository"
+	"refline/backend/internal/task"
+	"refline/backend/internal/webhook"
 	"refline/backend/internal/workspace"
 )
 
@@ -45,6 +52,18 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	appConfig, err := config.LoadGitHubApp(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	aiConfig, err := config.LoadAI(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	cipher, err := auth.NewTokenCipher(appConfig.TokenKey)
+	if err != nil {
+		return err
+	}
 	pool, err := database.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -53,9 +72,23 @@ func run(logger *slog.Logger) error {
 
 	router := health.NewRouter(pool, logger)
 	provider := github.NewOAuth(authConfig.ClientID, authConfig.ClientSecret, authConfig.CallbackURL)
-	authHandler := auth.NewHandler(auth.NewService(pool, provider, authConfig.SessionSecret, cfg.AppOrigin), authConfig.SecureCookies, logger)
+	authService := auth.NewService(pool, provider, authConfig.SessionSecret, cfg.AppOrigin, cipher)
+	authHandler := auth.NewHandler(authService, authConfig.SecureCookies, logger)
 	authHandler.Register(router)
 	workspace.NewService(pool, logger).Register(router, authHandler.Require)
+	api := github.NewAPI()
+	repositories := repository.NewService(pool, api, authService, appConfig.Slug, logger)
+	repositories.Register(router, authHandler.Require)
+	task.NewService(pool, repositories, logger).Register(router, authHandler.Require)
+	var namingProvider branch.Provider
+	if aiConfig.Enabled {
+		namingProvider = ai.NewClient(aiConfig.BaseURL, aiConfig.APIKey, aiConfig.Model, aiConfig.Timeout)
+	}
+	branch.NewService(pool, repositories, namingProvider, aiConfig.Model, aiConfig.DailyLimit, logger).Register(router, authHandler.Require)
+	branch.NewCreationService(pool, repositories, api, logger).Register(router, authHandler.Require)
+	member.NewService(pool, api, authService, logger).Register(router, authHandler.Require)
+	activity.NewService(pool, repositories, logger).Register(router, authHandler.Require)
+	webhook.NewHandler(pool, appConfig.WebhookSecret, logger).Register(router)
 	server := &http.Server{
 		Addr: cfg.Address, Handler: router,
 		ReadHeaderTimeout: 5 * time.Second,

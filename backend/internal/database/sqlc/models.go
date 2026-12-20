@@ -11,11 +11,139 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type ActivityLog struct {
+	ID           uuid.UUID
+	WorkspaceID  uuid.UUID
+	ActorID      pgtype.UUID
+	Action       string
+	ResourceType string
+	ResourceID   pgtype.UUID
+	RepositoryID pgtype.UUID
+	Outcome      string
+	Metadata     []byte
+	CreatedAt    time.Time
+}
+
+type AiRequest struct {
+	ID          uuid.UUID
+	WorkspaceID uuid.UUID
+	TaskID      uuid.UUID
+	ActorID     uuid.UUID
+	Model       string
+	QuotaDate   pgtype.Date
+	Status      string
+	StartedAt   time.Time
+	CompletedAt pgtype.Timestamptz
+}
+
+type Branch struct {
+	ID                 uuid.UUID
+	WorkspaceID        uuid.UUID
+	TaskID             uuid.UUID
+	RepositoryID       uuid.UUID
+	BaseBranch         string
+	BaseSha            string
+	BranchName         string
+	IdempotencyKey     uuid.UUID
+	RequestFingerprint []byte
+	Status             string
+	CreatedBy          uuid.UUID
+	AttemptedAt        time.Time
+	RemoteSha          pgtype.Text
+	ErrorCode          pgtype.Text
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+type BranchSuggestion struct {
+	ID           uuid.UUID
+	WorkspaceID  uuid.UUID
+	TaskID       uuid.UUID
+	RepositoryID uuid.UUID
+	BaseBranch   string
+	BranchName   string
+	Model        string
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+}
+
+type GithubInstallation struct {
+	ID                   uuid.UUID
+	WorkspaceID          uuid.UUID
+	GithubInstallationID int64
+	State                string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+}
+
+type GithubUserToken struct {
+	UserID           uuid.UUID
+	AccessToken      []byte
+	AccessExpiresAt  pgtype.Timestamptz
+	RefreshToken     []byte
+	RefreshExpiresAt pgtype.Timestamptz
+	UpdatedAt        time.Time
+}
+
+type GithubWebhookDelivery struct {
+	ID          uuid.UUID
+	DeliveryID  string
+	EventType   string
+	ProcessedAt time.Time
+}
+
+type Invitation struct {
+	ID                 uuid.UUID
+	WorkspaceID        uuid.UUID
+	GithubUserID       int64
+	GithubUsername     string
+	Role               string
+	InvitedBy          uuid.UUID
+	Status             string
+	IdempotencyKey     uuid.UUID
+	RequestFingerprint []byte
+	ExpiresAt          time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+type InvitationRepository struct {
+	WorkspaceID          uuid.UUID
+	InvitationID         uuid.UUID
+	RepositoryID         uuid.UUID
+	RequestedPermission  string
+	ProviderInvitationID pgtype.Int8
+	State                string
+	AttemptedAt          pgtype.Timestamptz
+	UpdatedAt            time.Time
+}
+
+type Label struct {
+	ID          uuid.UUID
+	WorkspaceID uuid.UUID
+	Name        string
+	Color       string
+	CreatedAt   time.Time
+}
+
 type OauthState struct {
 	StateHash   []byte
 	BrowserHash []byte
 	ReturnPath  string
 	ExpiresAt   time.Time
+}
+
+type Repository struct {
+	ID             uuid.UUID
+	WorkspaceID    uuid.UUID
+	InstallationID uuid.UUID
+	GithubRepoID   int64
+	OwnerName      string
+	RepoName       string
+	DefaultBranch  pgtype.Text
+	State          string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 type Session struct {
@@ -26,6 +154,37 @@ type Session struct {
 	LastSeenAt time.Time
 	RevokedAt  pgtype.Timestamptz
 	CreatedAt  time.Time
+}
+
+type Task struct {
+	ID           uuid.UUID
+	WorkspaceID  uuid.UUID
+	RepositoryID uuid.UUID
+	TaskNumber   int64
+	Title        string
+	Description  string
+	Status       string
+	Priority     string
+	DueDate      pgtype.Date
+	Position     int64
+	Version      int64
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	ArchivedAt   pgtype.Timestamptz
+}
+
+type TaskAssignee struct {
+	WorkspaceID uuid.UUID
+	TaskID      uuid.UUID
+	UserID      uuid.UUID
+	AssignedAt  time.Time
+}
+
+type TaskLabel struct {
+	WorkspaceID uuid.UUID
+	TaskID      uuid.UUID
+	LabelID     uuid.UUID
 }
 
 type User struct {

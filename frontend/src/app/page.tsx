@@ -6,7 +6,7 @@ export default function Home() {
     <main className="foundation">
       <section className="foundation-panel" aria-labelledby="foundation-title">
         <div className="foundation-brand">
-          <Image src="/refline-mark.svg" alt="" width={48} height={48} priority />
+          <Image src="/refline-mark.svg" alt="" width={34} height={34} priority />
           <h1 id="foundation-title">Refline</h1>
         </div>
         <p className="foundation-description">Developer workspace foundation</p>

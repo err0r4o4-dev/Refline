@@ -32,29 +32,42 @@ Phase 03 local verification with a fake OAuth provider is recorded in [PHASE_03_
 
 ## Phase 04 — Repositories and members
 
-- [ ] GitHub App connection and repo access
-- [ ] Member invitations and role management
-- [ ] Webhook verification and activity history
+- [x] GitHub App connection and repo access (local fake-provider verification)
+- [x] Member invitations and role management (local fake-provider verification)
+- [x] Webhook verification and activity history (local signed fixtures)
+
+Phase 04 local verification and scoped independent review are recorded in [PHASE_04_REVIEW.md](docs/PHASE_04_REVIEW.md). Live GitHub App installation, repository mutation and webhook delivery require an authorized test repository and provider configuration. Live verification remains pending.
 
 ## Phase 05 — Task management and UI
 
-- [ ] Task CRUD, assignment, labels, due date and priority
-- [ ] Kanban, List, Search, Filter and My Tasks
-- [ ] Refline shell, themes, responsive modal forms
-- [ ] Database integrity checks and conflict handling
+- [x] Task CRUD, assignment, labels, due date and priority
+- [x] Kanban, List, Search, Filter and My Tasks (local browser fixture)
+- [x] Refline shell, themes, responsive modal forms (local browser fixture)
+- [x] Database integrity checks and conflict handling
+- [x] Final disposable PostgreSQL integration rerun after repository installation authorization changes
+- [x] Authorized independent review of task authorization and database integrity, with findings fixed (High and Medium fixes re-reviewed; Low fixes checked by Main)
+
+Phase 05 implementation and local verification evidence are recorded in [PHASE_05_REVIEW.md](docs/PHASE_05_REVIEW.md). Final PostgreSQL integration passed. All review findings are fixed. Live GitHub, real-device and hosted CI checks were not run.
 
 ## Phase 06 — AI branch names
 
-- [ ] 9Router adapter and configuration
-- [ ] Naming templates, validated suggestions and manual entry
-- [ ] Usage limits and fake provider tests
+- [x] 9Router adapter and configuration (local fake-provider verification)
+- [x] Naming templates, validated suggestions and manual entry (local API and browser fixtures)
+- [x] Usage limits and fake provider tests (disposable PostgreSQL verification)
+- [ ] Authorized independent review and review fixes
+- [ ] Authorized live 9Router instance and model verification
+
+Phase 06 implementation and local evidence are recorded in [PHASE_06_REVIEW.md](docs/PHASE_06_REVIEW.md). Independent review is pending at the user's direction.
 
 ## Phase 07 — Branch creation
 
-- [ ] Base branch selection and explicit confirmation
-- [ ] Idempotent GitHub operations and reconciliation
-- [ ] Multiple task branches, branch list and switch command
-- [ ] Activity log and permission checks
+- [x] Base branch selection and explicit confirmation (local browser fixture)
+- [x] Idempotent GitHub operations and reconciliation (disposable PostgreSQL and fake-provider verification)
+- [x] Multiple task branches, branch list and switch command (local API and browser fixture verification)
+- [x] Activity log and permission checks (disposable PostgreSQL verification)
+- [ ] Authorized independent review and review fixes
+
+Phase 07 implementation and local verification are recorded in [PHASE_07_REVIEW.md](docs/PHASE_07_REVIEW.md). Independent review is pending at the user's direction. Live GitHub branch creation and App Contents write permission remain unverified.
 
 ## Phase 08 — Validation
 
