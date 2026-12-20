@@ -1,33 +1,32 @@
 'use client';
 
+import { useState } from 'react';
+import { Icon,type IconName } from '@/components/icon';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { usePages } from '@/lib/use-pages';
-import type { Activity,PanelProps } from '../auth/api';
+import type { Activity,Member,PanelProps } from '../auth/api';
+import { NewTaskButton } from '../tasks/new-task-button';
+import { ActivityItem,groupByDay } from './activity-feed';
 
-const actions:Record<string,string>={
-  'repository.connected':'Repository connected','repository.disconnected':'Repository disconnected','repository.unavailable':'Repository became unavailable on GitHub','repository.available':'Repository available again',
-  'member.role_changed':'Member role changed','member.removed':'Member removed','member.joined':'Member joined',
-  'invitation.created':'Invitation created','invitation.revoked':'Invitation revoked','invitation.repository_access':'Repository access updated',
-};
-const outcomes={success:'Succeeded',failure:'Failed',pending:'Pending'} as const;
+const filters:{id:string;label:string;icon?:IconName}[]=[{id:'',label:'All activity'},{id:'task',label:'Tasks',icon:'checkSquare'},{id:'repository',label:'Repositories',icon:'database'},{id:'member',label:'Members',icon:'users'}];
 
-function details({metadata}:Activity):string {
-  const text=(key:string)=>{const value=metadata[key];return typeof value==='string'?value:'';};
-  return [text('username'),text('repository'),text('from')&&text('to')?`${text('from')} to ${text('to')}`:text('role')].filter(Boolean).join(' · ');
-}
-
-export function ActivityPanel({workspaceId,profile}:PanelProps) {
-  const list=usePages<Activity>(['activity',profile.user.id,workspaceId],`workspaces/${workspaceId}/activity`);
+export function ActivityPanel(props:PanelProps) {
+  const {workspaceId,profile}=props;
+  const [type,setType]=useState('');
+  const list=usePages<Activity>(['activity',profile.user.id,workspaceId,type],`workspaces/${workspaceId}/activity${type?`?resource_type=${type}`:''}`);
+  const members=usePages<Member>(['members',profile.user.id,workspaceId],`workspaces/${workspaceId}/members`);
   return <section aria-labelledby="activity-title">
-    <div className="workspace-heading"><h1 id="activity-title">Activity</h1></div>
+    <div className="workspace-heading"><h1 id="activity-title">Activity</h1><div className="heading-actions"><NewTaskButton {...props}/></div></div>
+    <div className="filter-chips" role="group" aria-label="Activity type">{filters.map(filter=><button key={filter.id} type="button" aria-pressed={type===filter.id} onClick={()=>setType(filter.id)}>{filter.icon&&<Icon name={filter.icon}/>}{filter.label}</button>)}</div>
     {list.isPending && <p role="status">Loading activity…</p>}
     <RequestError error={list.error} onRetry={()=>list.refetch()}/>
-    {list.isSuccess && list.items.length===0 && !list.hasNextPage && <div className="workspace-state"><h3>No activity to show</h3><p>Changes to repositories and members appear here.</p></div>}
-    <ol className="item-list">{list.items.map(item=><li key={item.id}>
-      <div><strong>{actions[item.action]??item.action}</strong><p className="item-meta">{[details(item),item.actor_id?'':'GitHub'].filter(Boolean).join(' · ')}</p></div>
-      <p className="item-meta">{item.outcome!=='success' && <>{outcomes[item.outcome]} · </>}<time dateTime={item.created_at}>{new Intl.DateTimeFormat('en',{dateStyle:'medium',timeStyle:'short'}).format(new Date(item.created_at))}</time></p>
-    </li>)}</ol>
+    <RequestError error={members.error} onRetry={()=>members.refetch()}/>
+    {list.isSuccess && list.items.length===0 && !list.hasNextPage && <div className="workspace-state"><h2>No activity to show</h2><p>Changes to tasks, repositories and members appear here.</p></div>}
+    {list.items.length>0 && <div className="panel-card timeline">{groupByDay(list.items).map(group=><section key={group.day} aria-label={group.label||group.day}>
+      <h2>{group.label||group.day}{group.label&&<span>{group.day}</span>}</h2>
+      <ol>{group.items.map(item=><ActivityItem key={item.id} item={item} members={members.items}/>)}</ol>
+    </section>)}</div>}
     <LoadMore query={list}/>
   </section>;
 }

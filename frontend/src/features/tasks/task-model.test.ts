@@ -1,5 +1,5 @@
 import { describe,expect,it } from 'vitest';
-import { compareTaskPosition,formatCardDate,labelTextColor,sortTasks,type Task } from './task-model';
+import { groupTasks,compareTaskPosition,formatCardDate,labelTextColor,sortTasks,type Task } from './task-model';
 
 describe('board ordering',()=>{
   it('compares bigint positions without losing precision',()=>{
@@ -30,4 +30,11 @@ it('picks the label text color with the higher contrast',()=>{
   expect(labelTextColor('#ffffff')).toBe('#18181b');
   expect(labelTextColor('#1d3fbc')).toBe('#ffffff');
   expect(labelTextColor('#000000')).toBe('#ffffff');
+});
+
+it('groups tasks by due date and keeps completed tasks last',()=>{
+  const task=(id:string,due_date:string|null,status='todo')=>({id,due_date,status}) as Task;
+  const groups=groupTasks([task('a','2026-12-19'),task('b','2026-12-20'),task('c','2026-12-21'),task('d',null),task('e','2026-12-01','done')],'2026-12-20');
+  expect(groups.map(group=>[group.id,group.tasks.map(item=>item.id)])).toEqual([['overdue',['a']],['today',['b']],['upcoming',['c']],['unscheduled',['d']],['completed',['e']]]);
+  expect(groupTasks([],'2026-12-20')).toEqual([]);
 });

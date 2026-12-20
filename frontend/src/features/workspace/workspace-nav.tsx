@@ -10,7 +10,7 @@ export function WorkspaceNav({id,workspace,section,profile,account,onNavigate}:{
   return <>
     <Link href="/workspaces" className="sidebar-brand" onClick={onNavigate}><Image src="/refline-mark.svg" alt="" width={40} height={40}/><span>refline</span></Link>
     <Link href="/workspaces" className="sidebar-workspace" onClick={onNavigate}><Icon name="box"/><strong>{workspace?.name??'Workspaces'}</strong><span className="sr-only">, switch workspace</span><Icon name="chevron"/></Link>
-    {workspace&&<nav className="sidebar-nav" aria-label="Workspace">{sectionGroups.map(group=><div key={group.label} role="group" aria-label={group.label}>
+    {workspace&&<nav className="sidebar-nav" aria-label="Workspace">{sectionGroups.map(group=><div key={group.label} role="group" aria-label={group.label} data-group={group.label}>
       <p className="sidebar-label" aria-hidden="true">{group.label}</p>
       {group.items.map(item=><Link key={item.id} href={`/workspaces/${id}/${item.id}`} aria-current={item.id===section?'page':undefined} onClick={onNavigate}><Icon name={item.icon}/>{item.label}</Link>)}
     </div>)}</nav>}

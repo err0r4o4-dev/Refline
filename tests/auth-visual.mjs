@@ -41,6 +41,7 @@ const fixture=createServer(async (req,res)=>{
   if (req.method==='GET' && path===`${workspacePath}/members`) return reply(200,{items:[{workspace_id:items[0].id,role:'owner',user:profile.user,joined_at:'2026-12-20T00:00:00Z'}],next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/invitations`) return reply(200,{items:invitations,next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/activity`) return reply(200,{items:activity,next_cursor:null});
+  if (req.method==='GET' && path===`/api/v1/repositories/${repositories[0]?.id}/remote-branches`) return reply(200,{items:[{name:'main',sha:'1234567890abcdef',protected:true},{name:'feature/001-'+'long-'.repeat(20)+'slug',sha:'abcdef1234567890',protected:false}],next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/labels`) return reply(200,{items:labels,next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/tasks`) {
     if(taskRequests++===0){await new Promise(resolve=>setTimeout(resolve,350));return reply(502,{message:'Tasks unavailable'});}
@@ -168,6 +169,8 @@ try {
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Done").click();true');
   assert.equal(repositories.length,1);
   await send('Page.navigate',{url:sectionPath+'/members'});
+  await waitFor('!!document.querySelector("#members-tab-invites")');
+  await evaluate('document.querySelector("#members-tab-invites").click();true');
   await waitFor('document.body.innerText.includes("No invitations yet")');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Invite member").click();true');
   await waitFor('document.querySelector("dialog")?.open && !!document.querySelector("select[id^=access-]")');
@@ -183,7 +186,7 @@ try {
   await waitFor('document.querySelector("dialog")?.textContent.includes("Access confirmed")');
   assert.equal(invitations.length,1);
   await send('Page.navigate',{url:sectionPath+'/activity'});
-  await waitFor('document.body.innerText.includes("Repository connected")');
+  await waitFor('document.body.innerText.includes("connected a repository")');
   assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
   await screenshot('activity-360');
   console.log('PASS repository and invitation dialogs, loading/error/recovery, light/dark, 200% zoom and activity (1280/390/360 CSS pixels)');
@@ -260,6 +263,12 @@ try {
   await waitFor('!!document.querySelector("aside.task-detail")');
   assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
   await screenshot('task-detail-1280');
+  await evaluate('[...document.querySelectorAll(".detail-top button")].find(b=>b.textContent==="Open full view").click();true');
+  await waitFor('!!document.querySelector(".task-page") && !document.querySelector("aside.task-detail")');
+  assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
+  await screenshot('task-full-1280');
+  await evaluate('document.querySelector(".back-link").click();true');
+  await waitFor('!!document.querySelector("aside.task-detail")');
   await size(360);
   await waitFor('document.querySelector(".task-details-dialog")?.open');
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Close").click();true');
@@ -294,6 +303,19 @@ try {
   await evaluate('document.querySelector(".filter-toggle").click();true');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Clear filters").click();true');
   await waitFor('!!document.querySelector(".task-card")');
+  for(const [section,ready] of [['overview','.overview-tasks li'],['my-tasks','.task-card'],['activity','.activity-item'],['repositories','.repository-grid li'],['branches','.data-rows li'],['members','.member-rows li'],['settings','#settings-name']]){
+    await send('Page.navigate',{url:`${sectionPath}/${section}`});await waitFor(`location.pathname.endsWith('/${section}') && !!document.querySelector(${JSON.stringify(ready)})`);
+    for(const theme of ['light','dark']){
+      await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
+      for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),`${section} overflows at ${width}`);await screenshot(`${section}-${width}-${theme}`);}
+    }
+    await evaluate('document.documentElement.style.zoom="2";true');
+    const zoomed=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('.hub-main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>e.className)})`);
+    assert(zoomed.scroll<=zoomed.width+1,section+JSON.stringify(zoomed));
+    await screenshot(`${section}-zoom-360`);
+    await evaluate('document.documentElement.style.zoom="1";true');
+  }
+  console.log('PASS overview, my tasks, activity, repositories, branches, members and settings at 1280/390/360, light/dark and 200% zoom');
   const destination={...repositories[0],id:'019abc00-0000-7000-8000-000000000099',repo_name:'destination'};
   repositories.push(destination);tasks[0].repository_state='disconnected';
   await send('Page.navigate',{url:sectionPath+'/my-tasks'});await waitFor('!!document.querySelector(".task-card")');

@@ -1,6 +1,6 @@
 # Refline Design System
 
-Status — visual and interaction specification. The user approved the Refline name, orange identity and supplied the preferred dark board and logo reference on December 20, 2026. The [interactive mockup](mockups/index.html) and [branch mark](mockups/refline-mark.svg) implement that direction for review.
+Status — visual and interaction specification. The user approved the Refline name, orange identity and supplied the preferred dark board and logo reference on December 20, 2026. The [interactive mockup](mockups/index.html) and [branch mark](mockups/refline-mark.svg) implement that direction for review. On the same day the user supplied 18 screen designs (`Refline-18-Screens`, kept outside the repository) as the latest reference. Screens follow them where the API provides the data.
 
 ## Direction
 
@@ -20,14 +20,14 @@ These are proposed production token values based on the agreed palette. Verify c
 
 | Token | Light | Dark |
 | --- | --- | --- |
-| canvas | #F7F8FA | #121315 |
-| surface | #FFFFFF | #1B1C1E |
-| surface-muted | #F0F2F5 | #25262A |
+| canvas | #F7F8FA | #0D1014 |
+| surface | #FFFFFF | #131518 |
+| surface-muted | #F0F2F5 | #202328 |
 | text | #18181B | #FAFAFA |
 | text-muted | #5E6571 | #A1A1AA |
 | border | #E4E4E7 | #303033 |
 | control-border | #8A8D95 | #777A82 |
-| accent | #FF6B35 | #FF783D |
+| accent | #FF6B35 | #FF6B1A |
 | accent-foreground | #21140E | #21140E |
 | accent-text | #AC350B | #FF9865 |
 | focus | #2563EB | #93B4FF |
@@ -62,6 +62,9 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 
 - Desktop sidebar approximately 232–260px. Detail panel approximately 360–440px where space permits.
 - Group navigation into Workspace (Overview, My tasks, Project board, Activity) and Development (Repositories, Branches, Members). Anchor Settings and the profile at the bottom of the sidebar.
+- Show the repository select on task pages and Branches only. The topbar button switches between light and dark; Settings offers Light, Dark and System.
+- Group My tasks into Overdue, Today, Upcoming, No due date and Completed. Show counts that cover only loaded pages with a plus sign.
+- Do not show controls or figures that the API cannot back.
 - Keep the topbar above both the board and the detail panel. Place repository context at the left and global task search and theme controls at the right. Put Board/List, Filter and Sort above the three status columns.
 - Show the selected task and its detail panel alongside the board when viewport width permits. Put task properties first, followed by a dotted branch diagram, base branch and branch-name previews, and the primary branch creation action.
 - Keep selected task clearly outlined with the brand accent.

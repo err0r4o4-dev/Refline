@@ -1,16 +1,19 @@
 'use client';
 
 import { useLayoutEffect,useRef,type ReactNode } from 'react';
+import { Icon } from './icon';
 import { RequestError } from './request-error';
 
 // Mount to open and unmount to close. The browser keeps focus inside and returns it to the opener,
 // but only if close() runs while the dialog is still in the document, so this needs a layout effect.
-export function Dialog({title,busy=false,onDismiss,children,className}:{title:string;busy?:boolean;onDismiss:()=>void;children:ReactNode;className?:string}) {
+// The close button is last, so opening a dialog focuses its first field or safest action.
+export function Dialog({title,busy=false,closable=true,onDismiss,children,className}:{title:string;busy?:boolean;closable?:boolean;onDismiss:()=>void;children:ReactNode;className?:string}) {
   const dialog=useRef<HTMLDialogElement>(null);
   useLayoutEffect(()=>{const element=dialog.current;element?.showModal();return ()=>element?.close();},[]);
   return <dialog ref={dialog} className={`workspace-dialog${className?` ${className}`:''}`} aria-label={title} onCancel={event=>{event.preventDefault();if(!busy)onDismiss();}}>
     <h2>{title}</h2>
     {children}
+    {closable&&<button type="button" className="icon-button dialog-close" disabled={busy} onClick={onDismiss}><Icon name="close"/><span className="sr-only">Close dialog</span></button>}
   </dialog>;
 }
 
