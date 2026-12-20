@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { api,withCurrentSession,type Profile,type Workspace } from '../auth/api';
 
-const schema=z.object({name:z.string().trim().min(1,'Enter a workspace name').max(80)});
+const schema=z.object({name:z.string().trim().min(1,'validation.workspaceName').max(80)});
 type Values=z.infer<typeof schema>;
 
 // Loads a workspace and saves only the settings that changed.

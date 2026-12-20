@@ -5,10 +5,14 @@ import { useEffect,useRef,useState } from 'react';
 import { useMutation,useQueryClient,type InfiniteData } from '@tanstack/react-query';
 import { ConfirmDialog } from '@/components/dialog';
 import { LoadingState } from '@/components/loading-state';
+import { msg } from '@/lib/i18n/locale';
+import { useT } from '@/lib/i18n/provider';
+import { roleKeys } from '../members/labels';
 import { api,APIError,withCurrentSession,type Profile,type WorkspacePage } from '../auth/api';
 import { useWorkspaceSettings } from './use-workspace-settings';
 
 export function WorkspaceDetails({id,profile,onProfile,onClose,onArchived}:{id:string;profile:Profile;onProfile:(profile:Profile)=>void;onClose:()=>void;onArchived:()=>void}) {
+  const t=useT();
   const dialog=useRef<HTMLDialogElement>(null);
   const client=useQueryClient();
   const [confirming,setConfirming]=useState(false);
@@ -28,22 +32,22 @@ export function WorkspaceDetails({id,profile,onProfile,onClose,onArchived}:{id:s
   useEffect(()=>{dialog.current?.showModal();},[]);
   const expired=[detail.error,update.error].some(err=>err instanceof APIError && err.status===401);
   return <><dialog ref={dialog} className="workspace-dialog" aria-labelledby="details-title" onClose={onClose} onCancel={event=>{if(update.isPending||archive.isPending)event.preventDefault();}}>
-    <h2 id="details-title">Workspace details</h2>
-    {detail.isPending && <LoadingState inline label="Loading workspace…"/>}
-    {expired && <div role="alert"><p className="form-error">Session expired. Sign in again to continue.</p><Link className="primary-button" href="/login">Sign in</Link></div>}
-    {detail.error && !expired && <div role="alert"><p className="form-error">{detail.error.message}</p><button className="secondary-button" onClick={()=>detail.refetch()}>Retry</button></div>}
+    <h2 id="details-title">{t('details.title')}</h2>
+    {detail.isPending && <LoadingState inline label={t('workspace.loading')}/>}
+    {expired && <div role="alert"><p className="form-error">{t('details.expired')}</p><Link className="primary-button" href="/login">{t('common.signIn')}</Link></div>}
+    {detail.error && !expired && <div role="alert"><p className="form-error">{msg(t,detail.error.message)}</p><button className="secondary-button" onClick={()=>detail.refetch()}>{t('common.retry')}</button></div>}
     {detail.data && !expired && <form onSubmit={submit}>
-      <p className="workspace-meta">{detail.data.role} · {detail.data.slug} · {detail.data.task_prefix}</p>
-      <label htmlFor="detail-name">Name</label><input id="detail-name" readOnly={!editable} {...settings.register('name')} aria-invalid={!!settings.formState.errors.name}/>
-      {settings.formState.errors.name && <p role="alert" className="form-error">{settings.formState.errors.name.message}</p>}
-      {update.error && <p role="alert" className="form-error">{update.error.message}</p>}
-      {editable && <button className="primary-button" disabled={update.isPending||!isDirty} type="submit">{update.isPending?'Saving…':'Save changes'}</button>}
+      <p className="workspace-meta">{t(roleKeys[detail.data.role])} · {detail.data.slug} · {detail.data.task_prefix}</p>
+      <label htmlFor="detail-name">{t('common.name')}</label><input id="detail-name" readOnly={!editable} {...settings.register('name')} aria-invalid={!!settings.formState.errors.name}/>
+      {settings.formState.errors.name && <p role="alert" className="form-error">{msg(t,settings.formState.errors.name.message)}</p>}
+      {update.error && <p role="alert" className="form-error">{msg(t,update.error.message)}</p>}
+      {editable && <button className="primary-button" disabled={update.isPending||!isDirty} type="submit">{update.isPending?t('common.saving'):t('common.save')}</button>}
     </form>}
     <div className="dialog-actions">
-      {detail.data?.role==='owner'&&!expired&&<button type="button" className="danger-button" disabled={update.isPending||archive.isPending} onClick={()=>{archive.reset();setConfirming(true);}}>Delete workspace</button>}
-      <button className="secondary-button" disabled={update.isPending||archive.isPending} onClick={()=>dialog.current?.close()}>Close</button>
+      {detail.data?.role==='owner'&&!expired&&<button type="button" className="danger-button" disabled={update.isPending||archive.isPending} onClick={()=>{archive.reset();setConfirming(true);}}>{t('details.delete')}</button>}
+      <button className="secondary-button" disabled={update.isPending||archive.isPending} onClick={()=>dialog.current?.close()}>{t('common.close')}</button>
     </div>
   </dialog>
-  {confirming&&detail.data&&<ConfirmDialog title="Delete workspace" message={`Delete ${detail.data.name} from Refline? Tasks and activity history will be retained.`} action="Delete" busy={archive.isPending} error={archive.error} onConfirm={()=>archive.mutate()} onDismiss={()=>setConfirming(false)}/>}
+  {confirming&&detail.data&&<ConfirmDialog title={t('details.delete')} message={t('details.deleteConfirm',{name:detail.data.name})} action={t('common.delete')} busy={archive.isPending} error={archive.error} onConfirm={()=>archive.mutate()} onDismiss={()=>setConfirming(false)}/>}
   </>;
 }

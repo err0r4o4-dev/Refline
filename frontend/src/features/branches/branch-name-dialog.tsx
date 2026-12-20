@@ -7,6 +7,7 @@ import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
+import { useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
 import type { Repository } from '../auth/api';
 import type { Options } from '../tasks/task-dialog';
@@ -22,6 +23,7 @@ function validName(name:string) {
 }
 
 export function BranchNameDialog({task,template,repositories,userId,busy,error,onDismiss,onGenerate,onCreate,onRefresh}:{task:Task;template:string;repositories:Options<Repository>;userId:string;busy:boolean;error:Error|null;onDismiss:()=>void;onGenerate:(input:SuggestionInput)=>Promise<Suggestion>|void;onCreate:(input:BranchCreate,key:string)=>Promise<BranchOperation>;onRefresh:(id:string)=>Promise<BranchOperation>}) {
+  const t=useT();
   const [repository,setRepository]=useState(task.repository_id);
   const [baseChoice,setBaseChoice]=useState<string|null>(null);
   const type:SuggestionInput['type']|''=task.task_type??'';
@@ -54,7 +56,7 @@ export function BranchNameDialog({task,template,repositories,userId,busy,error,o
     if(pending.current||operation)return;
     pending.current=true;setCreating(true);setAttempted(true);setCreationError(null);
     try{setOperation(await onCreate(current.input,current.key));}
-    catch(err){setCreationError(err instanceof Error?err:new Error('Could not confirm branch creation'));}
+    catch(err){setCreationError(err instanceof Error?err:new Error('branchDlg.confirmFailed'));}
     finally{pending.current=false;setCreating(false);}
   }
   function create(){
@@ -63,40 +65,40 @@ export function BranchNameDialog({task,template,repositories,userId,busy,error,o
     const next={input:{repository_id:selected.id,base_branch:base,branch_name:name,...(suggestionMatches?{suggestion_id:suggestion.id}:{})},key:crypto.randomUUID(),repository:`${selected.owner_name}/${selected.repo_name}`};
     setReview(next);void confirm(next);
   }
-  if(review)return <Dialog title={operation?'Branch creation status':'Create branch'} busy={creating} onDismiss={onDismiss}>
+  if(review)return <Dialog title={operation?t('branchDlg.statusTitle'):t('branchDlg.create')} busy={creating} onDismiss={onDismiss}>
     {operation?<BranchOperationCard branch={operation} repository={review.repository} onRefresh={async()=>{setOperation(await onRefresh(operation.id));}}/>:<>
-      <dl className="branch-review"><dt>Repository</dt><dd>{review.repository}</dd><dt>Base branch</dt><dd><code>{review.input.base_branch}</code></dd><dt>Branch name</dt><dd><code>{review.input.branch_name}</code></dd></dl>
+      <dl className="branch-review"><dt>{t('branchDlg.repository')}</dt><dd>{review.repository}</dd><dt>{t('branchDlg.base')}</dt><dd><code>{review.input.base_branch}</code></dd><dt>{t('branchDlg.name')}</dt><dd><code>{review.input.branch_name}</code></dd></dl>
       
       <RequestError error={creationError}/>
-      {creationError&&<p className="item-meta">Retry uses the same request key to check any recorded attempt.</p>}
+      {creationError&&<p className="item-meta">{t('branchDlg.retryHint')}</p>}
     </>}
-    <div className="dialog-actions"><button type="button" className="secondary-button" autoFocus disabled={creating} onClick={onDismiss}>Close</button>{!operation&&<button type="button" className="primary-button" disabled={creating} onClick={()=>void confirm(review)}>{creating?'Creating…':'Retry same request'}</button>}</div>
+    <div className="dialog-actions"><button type="button" className="secondary-button" autoFocus disabled={creating} onClick={onDismiss}>{t('common.close')}</button>{!operation&&<button type="button" className="primary-button" disabled={creating} onClick={()=>void confirm(review)}>{creating?t('common.creating'):t('branchDlg.retry')}</button>}</div>
   </Dialog>;
-  return <Dialog title={`Branch name for ${task.display_id}`} busy={busy} onDismiss={onDismiss}>
+  return <Dialog title={t('branchDlg.title',{id:task.display_id})} busy={busy} onDismiss={onDismiss}>
     <fieldset disabled={busy} className="task-form-fields">
-      <label htmlFor="branch-repository">Repository</label>
+      <label htmlFor="branch-repository">{t('branchDlg.repository')}</label>
       <select id="branch-repository" value={repository} onChange={event=>{setRepository(event.target.value);setBaseChoice(null);setNotice('');}}>
-        {!selected&&<option value={repository}>Select an active repository</option>}
+        {!selected&&<option value={repository}>{t('branchDlg.selectRepository')}</option>}
         {choices.map(repo=><option key={repo.id} value={repo.id}>{repo.owner_name}/{repo.repo_name}</option>)}
       </select>
-      {repositories.isPending&&<LoadingState inline label="Loading repositories…"/>}
+      {repositories.isPending&&<LoadingState inline label={t('workspace.loadingRepositories')}/>}
       <RequestError error={repositories.error} onRetry={repositories.refetch}/><LoadMore query={repositories}/>
-      <label htmlFor="branch-base">Base branch</label>
+      <label htmlFor="branch-base">{t('branchDlg.base')}</label>
       <select id="branch-base" value={baseAvailable?base:''} disabled={!selected||branches.isPending||!!branches.error} onChange={event=>{setBaseChoice(event.target.value);setNotice('');}}>
-        <option value="">Select a base branch</option>
+        <option value="">{t('branchDlg.selectBase')}</option>
         {selected&&branches.items.map(branch=><option key={branch.name} value={branch.name}>{branch.name}</option>)}
       </select>
-      {selected&&branches.isPending&&<LoadingState inline label="Loading base branches…"/>}
-      {selected&&!branches.isPending&&!branches.error&&!branches.items.length&&!branches.hasNextPage&&<p role="status">No base branches found.</p>}
+      {selected&&branches.isPending&&<LoadingState inline label={t('branchDlg.loadingBase')}/>}
+      {selected&&!branches.isPending&&!branches.error&&!branches.items.length&&!branches.hasNextPage&&<p role="status">{t('branchDlg.noBase')}</p>}
       {selected&&<><RequestError error={branches.error} onRetry={branches.refetch}/><LoadMore query={branches}/></>}
     </fieldset>
     <RequestError error={error}/>
-    <label htmlFor="branch-name">Branch name</label>
+    <label htmlFor="branch-name">{t('branchDlg.name')}</label>
     <div className="input-action">
       <input id="branch-name" value={name} maxLength={128} disabled={busy} onChange={event=>{setName(event.target.value);setNotice('');}} aria-invalid={!!name&&!valid} spellCheck={false} autoComplete="off"/>
-      <button type="button" className="secondary-button" disabled={busy||!baseAvailable} onClick={generate}>{busy?'Generating…':<>Generate<Icon name="sparkles"/></>}</button>
+      <button type="button" className="secondary-button" disabled={busy||!baseAvailable} onClick={generate}>{busy?t('branchDlg.generating'):<>{t('branchDlg.generate')}<Icon name="sparkles"/></>}</button>
     </div>
     <p role="status" className="item-meta">{notice}</p>
-    <div className="dialog-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onDismiss}>Close</button><button type="button" className="primary-button" disabled={busy||!valid||!baseAvailable} onClick={create}>Create branch</button></div>
+    <div className="dialog-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onDismiss}>{t('common.close')}</button><button type="button" className="primary-button" disabled={busy||!valid||!baseAvailable} onClick={create}>{t('branchDlg.create')}</button></div>
   </Dialog>;
 }
