@@ -55,7 +55,7 @@ const fixture=createServer(async (req,res)=>{
   if (req.method==='GET' && path===`${workspacePath}/tasks`) {
     if(taskRequests++===0){await new Promise(resolve=>setTimeout(resolve,350));return reply(502,{message:'Tasks unavailable'});}
     const query=new URL(req.url,'http://localhost').searchParams;
-    const shown=tasks.filter(task=>!task.archived_at&&(!query.get('q')||task.title.toLowerCase().includes(query.get('q').toLowerCase()))&&(!query.get('assigned_to_me')||task.assignee_ids.includes(profile.user.id)));
+    const shown=tasks.filter(task=>!task.archived_at&&(!query.get('repository_id')||task.repository_id===query.get('repository_id'))&&(!query.get('q')||task.title.toLowerCase().includes(query.get('q').toLowerCase()))&&(!query.get('assigned_to_me')||task.assignee_ids.includes(profile.user.id)));
     return reply(200,{items:shown,next_cursor:null,incomplete:tasksIncomplete});
   }
   if (req.headers.origin!==origin || req.headers['x-csrf-token']!==csrf) return reply(403,{message:'Invalid CSRF'});
@@ -210,7 +210,9 @@ try {
   assert.equal(profile.theme,'system');
   const sectionPath=`${origin}/workspaces/${items[0].id}`;
   await send('Page.navigate',{url:sectionPath+'/repositories'});
+  await waitFor('location.pathname.endsWith("/settings") && location.search==="?tab=integrations"');
   await waitFor('document.body.innerText.includes("No repositories to show")');
+  assert(await evaluate('!document.querySelector("nav a[href$=\\"/repositories\\"]")'));
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Connect repository").click();true');
   await waitFor('document.querySelector("dialog")?.textContent.includes("Loading repositories")');
   await waitFor('document.querySelector("dialog")?.textContent.includes("GitHub is unavailable")');
@@ -246,6 +248,7 @@ try {
   console.log('PASS repository and invitation dialogs, loading/error/recovery, light/dark, 200% zoom and activity (1280/390/360 CSS pixels)');
   await send('Page.navigate',{url:sectionPath+'/board'});
   await waitFor('document.body.innerText.includes("Tasks unavailable")');
+  assert(await evaluate(`document.querySelector('.sidebar-repository').value===${JSON.stringify(repositories[0].id)} && ![...document.querySelector('.sidebar-repository').options].some(option=>option.textContent==='All repositories')`));
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Retry").click();true');
   await waitFor('document.body.innerText.includes("No tasks found")');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Manage labels").click();true');
@@ -388,22 +391,23 @@ try {
   await evaluate('document.querySelector(".filter-toggle").click();true');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Clear filters").click();true');
   await waitFor('!!document.querySelector(".task-card")');
-  for(const [section,ready] of [['overview','.overview-tasks li'],['my-tasks','.task-card'],['activity','.activity-item'],['repositories','.repository-grid li'],['branches','.data-rows li'],['members','.member-rows li'],['settings','#settings-name']]){
-    await send('Page.navigate',{url:`${sectionPath}/${section}`});await waitFor(`location.pathname.endsWith('/${section}') && !!document.querySelector(${JSON.stringify(ready)})`);
+  for(const [section,ready,query=''] of [['overview','.overview-tasks li'],['my-tasks','.task-card'],['activity','.activity-item'],['settings','.repository-grid li','?tab=integrations'],['branches','.data-rows li'],['members','.member-rows li'],['settings','#settings-name']]){
+    const name=query?'settings-integrations':section;
+    await send('Page.navigate',{url:`${sectionPath}/${section}${query}`});await waitFor(`location.pathname.endsWith('/${section}') && !!document.querySelector(${JSON.stringify(ready)})`);
     for(const theme of ['light','dark']){
       await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
-      for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),`${section} overflows at ${width}`);await checkPageEdges(section,width);await screenshot(`${section}-${width}-${theme}`);}
+      for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),`${name} overflows at ${width}`);await checkPageEdges(name,width);await screenshot(`${name}-${width}-${theme}`);}
     }
     await evaluate('document.documentElement.style.zoom="2";true');
     const zoomed=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('.hub-main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>e.className)})`);
     assert(zoomed.scroll<=zoomed.width+1,section+JSON.stringify(zoomed));
-    await screenshot(`${section}-zoom-360`);
+    await screenshot(`${name}-zoom-360`);
     await evaluate('document.documentElement.style.zoom="1";true');
   }
-  console.log('PASS overview, my tasks, activity, repositories, branches, members and settings at 1280/390/360, light/dark and 200% zoom');
+  console.log('PASS overview, my tasks, activity, settings integrations, branches, members and general settings at 1280/390/360, light/dark and 200% zoom');
   const destination={...repositories[0],id:'019abc00-0000-7000-8000-000000000099',repo_name:'destination'};
-  repositories.push(destination);tasks[0].repository_state='disconnected';
-  await send('Page.navigate',{url:sectionPath+'/my-tasks'});await waitFor('!!document.querySelector(".task-card")');
+  repositories.push(destination);repositories[0].state='disconnected';tasks[0].repository_state='disconnected';
+  await send('Page.navigate',{url:sectionPath+'/my-tasks?repository='+repositories[0].id});await waitFor('!!document.querySelector(".task-card")');
   assert(await evaluate(`(()=>{const card=document.querySelector('.task-card');return card.innerText.includes('Repository disconnected')&&!card.draggable&&!card.querySelector('select')})()`));
   await evaluate('document.querySelector(".task-title-button").click();true');await waitFor('document.querySelector(".task-details-dialog")?.open');
   assert(await evaluate(`(()=>{const text=[...document.querySelectorAll('.task-details-dialog button')].map(b=>b.textContent);return text.includes('Move to another repository')&&!text.includes('Edit task')&&!text.includes('Archive')})()`));
@@ -429,6 +433,7 @@ try {
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Move task").click();true');
   await waitFor(`!document.querySelector('#move-task-repo') && !!document.querySelector('select[aria-label="Status of REF-001"]')`);
   assert.equal(tasks[0].repository_id,destination.id);
+  assert(await evaluate(`document.querySelector('.sidebar-repository').value===${JSON.stringify(destination.id)}`));
   console.log('PASS read-only task in a disconnected repository and move to an active repository');
   await send('Page.navigate',{url:sectionPath+'/my-tasks'});await waitFor('!!document.querySelector(".task-card")');
   await evaluate('document.querySelector(".task-title-button").click();true');await waitFor('document.querySelector(".task-details-dialog")?.open');

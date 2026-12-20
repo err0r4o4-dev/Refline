@@ -743,7 +743,9 @@ func (s *Service) Disconnect(ctx context.Context, actor, id uuid.UUID) (Reposito
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := s.queries.WithTx(tx)
-	if _, err := q.LockWorkspace(ctx, workspace); err != nil {
+	if _, err := q.LockWorkspace(ctx, workspace); errors.Is(err, pgx.ErrNoRows) {
+		return Repository{}, apperr.ErrNotFound
+	} else if err != nil {
 		return Repository{}, err
 	}
 	if err := requireManager(ctx, q, actor, workspace); err != nil {
@@ -763,6 +765,12 @@ func (s *Service) Disconnect(ctx context.Context, actor, id uuid.UUID) (Reposito
 		return Repository{}, err
 	}
 	if managed {
+		// An empty roster would remove every non-owner member, so the last repository cannot be disconnected.
+		if remaining, err := q.ManagedRepositories(ctx, workspace); err != nil {
+			return Repository{}, err
+		} else if len(remaining) == 0 {
+			return Repository{}, &apperr.Conflict{Code: "repository_required", Message: "A GitHub-managed workspace needs at least one connected repository"}
+		}
 		if err := s.syncConnectedRoster(ctx, q, workspace, current.token); err != nil {
 			return Repository{}, err
 		}

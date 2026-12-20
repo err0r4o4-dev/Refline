@@ -344,6 +344,7 @@ body {
 .task-notice { margin: 0 0 var(--gap); color: var(--text-muted); }
 .task-notice:empty { margin: 0; }
 .status-tabs { display: none; }
+.workspace-state + .status-tabs, .workspace-state + .task-board { margin-top: var(--stack); }
 .task-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--gap); align-items: stretch; }
 .task-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 240px; padding: 8px; border-radius: 10px; background: color-mix(in srgb, var(--surface-muted) 50%, var(--canvas)); }
 .task-column > header { display: flex; align-items: center; gap: 8px; padding: 2px 4px; min-width: 0; }
@@ -546,7 +547,7 @@ code { font-family: var(--mono); }
 .repository-grid > li { display: flex; flex-direction: column; gap: 4px; }
 .repository-heading, .repository-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
 .repository-heading > .icon { width: 18px; height: 18px; }
-.repository-heading h2 { flex: 1 1 100px; min-width: 0; font-size: 1.07rem; font-weight: 600; }
+.repository-heading h3 { flex: 1 1 100px; min-width: 0; font-size: 1.07rem; font-weight: 600; }
 .repository-heading a:hover { text-decoration: underline; }
 .repository-grid .item-meta { margin: 0; }
 .repository-footer { justify-content: space-between; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
@@ -589,7 +590,7 @@ code { font-family: var(--mono); }
 .theme-preview[data-preview='system'] { background: linear-gradient(115deg, #f7f8fa 50%, #0d1014 50%); }
 .theme-preview[data-preview='system'] i:not(:first-child) { background: #8a8d95; }
 label:has(input:checked) > .theme-preview { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.integration { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 14px; }
+.integration { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 14px; margin-bottom: var(--gap); }
 .integration > .icon { width: 26px; height: 26px; }
 .integration > :is(dl, .request-error) { grid-column: 1 / -1; }
 .integration dl { display: flex; flex-wrap: wrap; gap: 10px 32px; padding-top: 10px; border-top: 1px solid var(--border); }
@@ -646,22 +647,22 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .sign-in { display: grid; min-height: 100dvh; }
 .sign-in-story { display: none; }
 .sign-in-panel { position: relative; display: grid; place-items: center; min-width: 0; padding: 64px var(--edge); }
-.sign-in-panel > div { width: min(100%, 340px); }
+.sign-in-panel > div { width: min(100%, 460px); text-align: center; }
 .sign-in-panel > .icon-button { position: absolute; top: var(--edge); right: var(--edge); }
-.sign-in-panel h1 { font-size: 1.7rem; font-weight: 650; line-height: 1.2; letter-spacing: -.5px; }
-.sign-in-panel form { margin: 20px 0 12px; }
-.sign-in-panel form .primary-button { width: 100%; min-height: max(38px, var(--control)); }
+.sign-in-panel h1 { font-size: clamp(2rem, 4vw, 2.9rem); font-weight: 750; line-height: 1.2; letter-spacing: -.5px; }
+.sign-in-panel form { margin: 32px 0 24px; }
+.sign-in-panel form .primary-button { width: 100%; min-height: 56px; border-radius: 12px; font-size: 1.05rem; font-weight: 650; }
 .sign-in-panel .foundation-description { margin-top: 6px; }
 .sign-in-panel .form-error { margin-top: 16px; color: var(--danger); }
-.branch-art { width: 100%; max-width: 480px; margin: auto; fill: none; }
+.branch-art { width: 100%; max-width: 640px; margin: auto; fill: none; }
 .art-main, .art-branch { stroke-width: 5; stroke: var(--control-border); }
-.art-branch { stroke: var(--accent); }
+.art-branch { stroke: var(--accent); filter: drop-shadow(0 0 8px var(--accent)); }
 .art-pin { stroke: var(--control-border); stroke-width: 2; }
 .branch-art circle { fill: var(--surface); stroke: var(--text); stroke-width: 3; }
 .branch-art rect { fill: var(--surface); stroke: var(--control-border); stroke-width: 1.5; }
 .branch-art text { fill: var(--text); font: 15px var(--mono); text-anchor: middle; }
 .sign-in-tagline { text-align: center; color: var(--text-muted); }
-.sign-in-tagline p:first-child { font-size: 1.85rem; font-weight: 650; letter-spacing: -.6px; color: var(--text); }
+.sign-in-tagline p:first-child { font-size: 2.6rem; font-weight: 750; letter-spacing: -.6px; color: var(--text); }
 .sign-in-tagline em { font-style: normal; color: var(--accent-text); }
 
 @container (min-width: 720px) {

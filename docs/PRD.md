@@ -82,11 +82,10 @@ The MVP supports a workspace-level naming template with a validated limited plac
 | Overview | Task summaries and recent activity |
 | My tasks | Assigned tasks across authorized repositories |
 | Project board | Kanban and list, filter, search, task detail |
-| Repositories | Connection state and availability |
 | Branches | Created and pending branch operations |
 | Members | Membership, invitations, roles |
 | Activity | Workspace activity feed |
-| Settings | Workspace naming settings and profile theme |
+| Settings | Workspace naming, repository connection state and availability under Integrations, and profile theme |
 
 ## Interaction requirements
 

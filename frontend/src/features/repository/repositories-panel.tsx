@@ -25,14 +25,14 @@ export function RepositoriesPanel(props:PanelProps) {
   const disconnect=useMutation({mutationFn:(id:string)=>withCurrentSession(profile,onProfile,csrf=>api<Repository>(`repositories/${id}`,{method:'DELETE',csrf})),onSuccess:async()=>{setRemoving(null);await client.invalidateQueries({queryKey:key});}});
   const shown=list.items.filter(item=>(!connectedOnly||item.state==='active')&&`${item.owner_name}/${item.repo_name}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <section aria-labelledby="repositories-title">
-    <div className="workspace-heading"><h1 id="repositories-title">Repositories</h1>{manager && <button className="primary-button" onClick={()=>setConnecting(true)}><Icon name="plus"/>Connect repository</button>}</div>
+    <div className="workspace-heading"><h2 id="repositories-title">Repositories</h2>{manager && <button className="primary-button" onClick={()=>setConnecting(true)}><Icon name="plus"/>Connect repository</button>}</div>
     {list.items.length>0&&<div className="panel-toolbar"><SearchField label="Search repositories" value={search} onChange={setSearch}/><div className="task-view-toggle" role="group" aria-label="Repository state"><button type="button" aria-pressed={!connectedOnly} onClick={()=>setConnectedOnly(false)}>All</button><button type="button" aria-pressed={connectedOnly} onClick={()=>setConnectedOnly(true)}>Connected</button></div></div>}
     {list.isPending && <p role="status">Loading repositories…</p>}
     <RequestError error={list.error} onRetry={()=>list.refetch()}/>
     {list.isSuccess && list.items.length===0 && !list.hasNextPage && <div className="workspace-state"><h2>No repositories to show</h2><p>{manager?'Connect a GitHub repository to use it in this workspace.':'You can see connected repositories that your GitHub account can access.'}</p></div>}
     {list.items.length>0&&!shown.length&&<p role="status" className="item-meta">No loaded repository matches.</p>}
     <ul className="repository-grid">{shown.map(repository=><li key={repository.id} className="panel-card">
-      <div className="repository-heading"><Icon name="github"/><h2><a href={repository.html_url} target="_blank" rel="noreferrer">{repository.repo_name}</a></h2><span className="chip" data-tone={repository.state==='active'?'success':undefined}><i aria-hidden="true"/>{stateLabels[repository.state]}</span></div>
+      <div className="repository-heading"><Icon name="github"/><h3><a href={repository.html_url} target="_blank" rel="noreferrer">{repository.repo_name}</a></h3><span className="chip" data-tone={repository.state==='active'?'success':undefined}><i aria-hidden="true"/>{stateLabels[repository.state]}</span></div>
       <p className="item-meta">{repository.owner_name}</p>
       <div className="repository-footer">{repository.default_branch?<span className="chip"><Icon name="branch"/><code>{repository.default_branch}</code></span>:<span/>}{manager&&<button type="button" className="secondary-button" aria-label={`Disconnect ${repository.owner_name}/${repository.repo_name}`} onClick={()=>{disconnect.reset();setRemoving(repository);}}>Disconnect</button>}</div>
     </li>)}</ul>

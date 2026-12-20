@@ -63,12 +63,12 @@ Avoid decorative gradients, heavy shadows, excessive badges and redundant text. 
 
 ## App shell and board
 
-Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with search and theme switch, a board/list toolbar, three Kanban columns and an optional right detail panel. The sidebar contains Overview, My tasks, Project board, Repositories, Branches, Members, Activity and Settings. Keep the project board the primary work surface.
+Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with search and theme switch, a board/list toolbar, three Kanban columns and an optional right detail panel. The sidebar contains Overview, My tasks, Project board, Branches, Members, Activity and Settings. Keep the project board the primary work surface.
 
 - Desktop sidebar approximately 204–224px. Detail panel approximately 300–360px where space permits.
 - Reserve the accent for primary actions, the selected item and link arrows. Active navigation, toggles and filters use neutral surfaces.
 - The workspace list opens with the workspace last opened in this browser, then all workspaces as a grid or list with search.
-- Group navigation into Workspace (Overview, My tasks, Project board, Activity) and Development (Repositories, Branches, Members). Anchor Settings and the profile at the bottom of the sidebar.
+- Group navigation into Workspace (Overview, My tasks, Project board, Activity) and Development (Branches, Members). Anchor Settings and the profile at the bottom of the sidebar. Manage repositories from Settings under Integrations.
 - Show the repository select on task pages and Branches only. The topbar button switches between light and dark; Settings offers Light, Dark and System.
 - Group My tasks into Overdue, Today, Upcoming, No due date and Completed. Show counts that cover only loaded pages with a plus sign.
 - Do not show controls or figures that the API cannot back.
@@ -80,7 +80,7 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 - Branch suggestions use an explicit pending or suggested label until creation is verified.
 - The Git Branch section presents base selection, proposed name, optional simple branch diagram, regenerate and create actions.
 - Board/List switch, filters and New task remain discoverable.
-- Use a repository selector for project context and preserve relevant filters during modal edits.
+- Select the first connected repository by default and display its name in the sidebar. Preserve the selected repository during workspace navigation and use it to filter task and branch pages. Keep other loaded repositories available for selection, including disconnected repositories for task history.
 - Offer a curated label color palette in the UI, accept six-digit hexadecimal colors and calculate a contrast-safe label text color for the selected background.
 
 ## Popup input rules

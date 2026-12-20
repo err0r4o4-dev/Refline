@@ -26,7 +26,7 @@ function serverDetail(){return false;}
 
 const groupIcons:Record<TaskGroup['id'],IconName>={overdue:'info',today:'calendar',upcoming:'clock',unscheduled:'circle',completed:'check'};
 
-export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;search:string;onSearch:(search:string)=>void;repository:string;initialTask?:string}) {
+export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;search:string;onSearch:(search:string)=>void;repository:string;selectedRepository?:Repository;onRepositoryChange:(id:string)=>void;initialTask?:string}) {
   const {workspaceId,profile,onProfile,role,mine,search,onSearch,repository:repo}=props;
   const writable=role!=='viewer';
   const overlay=useSyncExternalStore(subscribeDetail,mobileDetail,serverDetail);
@@ -59,7 +59,8 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   if(mine)query.set('assigned_to_me','true');
   const key=['tasks',profile.user.id,workspaceId];
   const tasks=usePages<Task>([...key,query.toString()],`workspaces/${workspaceId}/tasks?${query}`);
-  const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
+  const repositoryQuery=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
+  const repositories={...repositoryQuery,items:props.selectedRepository&&!repositoryQuery.items.some(item=>item.id===props.selectedRepository?.id)?[...repositoryQuery.items,props.selectedRepository]:repositoryQuery.items};
   const canCreate=writable&&repositories.items.some(item=>item.id===repo&&item.state==='active');
   const members=usePages<Member>(['members',profile.user.id,workspaceId],`workspaces/${workspaceId}/members`);
   const labels=usePages<Label>(['labels',profile.user.id,workspaceId],`workspaces/${workspaceId}/labels`);
@@ -67,8 +68,8 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   // The overlay would open above these dialogs when the window crosses the breakpoint.
   const dialogOpen=!!(editor||archiving||relocating||manageLabels||naming);
   const refresh=()=>client.invalidateQueries({queryKey:key});
-  const save=useMutation({mutationFn:({task,input}:{task?:Task;input:TaskFormInput})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(task?`tasks/${task.id}`:`workspaces/${workspaceId}/tasks`,{method:task?'PATCH':'POST',body:task?taskChanges(task,input):input,csrf})),onSuccess:async()=>{setEditor(null);setNotice('Task saved');await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setEditor(null);setNotice('Task changed. Review the refreshed task before editing again.');await refresh();}}});
-  const move=useMutation({mutationFn:({task,input}:{task:Task;input:TaskUpdate})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(`tasks/${task.id}`,{method:'PATCH',body:input,csrf})),onSuccess:()=>{setRelocating(null);setNotice('Task moved');},onError:error=>{if(relocating&&error instanceof APIError&&error.status===409){setRelocating(null);move.reset();setNotice('The task or a repository changed. Review the refreshed task before moving it.');void repositories.refetch();}},onSettled:async()=>{await refresh();}});
+  const save=useMutation({mutationFn:({task,input}:{task?:Task;input:TaskFormInput})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(task?`tasks/${task.id}`:`workspaces/${workspaceId}/tasks`,{method:task?'PATCH':'POST',body:task?taskChanges(task,input):input,csrf})),onSuccess:async result=>{setEditor(null);setNotice('Task saved');if(result.repository_id!==repo)props.onRepositoryChange(result.repository_id);await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setEditor(null);setNotice('Task changed. Review the refreshed task before editing again.');await refresh();}}});
+  const move=useMutation({mutationFn:({task,input}:{task:Task;input:TaskUpdate})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(`tasks/${task.id}`,{method:'PATCH',body:input,csrf})),onSuccess:result=>{setRelocating(null);setNotice('Task moved');if(result.repository_id!==repo)props.onRepositoryChange(result.repository_id);},onError:error=>{if(relocating&&error instanceof APIError&&error.status===409){setRelocating(null);move.reset();setNotice('The task or a repository changed. Review the refreshed task before moving it.');void repositories.refetch();}},onSettled:async()=>{await refresh();}});
   const suggestion=useMutation({mutationFn:({task,input}:{task:Task;input:SuggestionInput})=>api<Suggestion>(`tasks/${task.id}/branch-suggestions`,{method:'POST',body:input,csrf:profile.csrf_token}),retry:false});
   async function refreshBranches(repositoryId?:string){
     await Promise.all([client.invalidateQueries({queryKey:['branch-operations',profile.user.id,workspaceId]}),client.invalidateQueries({queryKey:['activity',profile.user.id,workspaceId]}),...(repositoryId?[client.invalidateQueries({queryKey:['remote-branches',profile.user.id,repositoryId]})]:[])]);

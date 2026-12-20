@@ -3,10 +3,12 @@ import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
 import { cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import type { Profile } from '../auth/api';
-import type { Section } from './sections';
+import { isSection,type Section } from './sections';
 import { WorkspaceHub } from './workspace-hub';
+import WorkspaceSection from '@/app/workspaces/[workspaceId]/[section]/page';
 
-vi.mock('next/navigation',()=>({useRouter:()=>({replace:vi.fn(),refresh:vi.fn()})}));
+vi.mock('next/navigation',()=>({useRouter:()=>({replace:vi.fn(),refresh:vi.fn()}),redirect:(url:string)=>{throw new Error(url);},notFound:()=>{throw new Error('Not found');}}));
+vi.mock('@/lib/load-profile',()=>({loadProfile:vi.fn()}));
 vi.mock('next-themes',()=>({useTheme:()=>({setTheme:vi.fn()})}));
 const id='019abc00-0000-7000-8000-000000000002';
 const profile:Profile={user:{id:'019abc00-0000-7000-8000-000000000001',github_id:'123',username:'title',avatar_url:null},csrf_token:'fixture-csrf',theme:'system'};
@@ -14,28 +16,32 @@ const repository={id:'019abc00-0000-7000-8000-000000000003',workspace_id:id,owne
 const base={workspace_id:id,repository_id:repository.id,repository_state:'active',description:'',due_date:null,assignee_ids:[profile.user.id],label_ids:['label-1'],version:1,archived_at:null,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z'};
 const first={...base,id:'task-1',display_id:'REF-001',task_number:1,title:'First task',status:'todo',priority:'low',position:'1',task_type:'fix'};
 const second={...base,id:'task-2',display_id:'REF-002',task_number:2,title:'Second task',status:'todo',priority:'urgent',position:'2',task_type:null};
+const third={...base,id:'task-3',display_id:'REF-003',task_number:3,title:'Other repository task',repository_id:'repo-2',repository_state:'unavailable',status:'todo',priority:'low',position:'3',task_type:'fix'};
 
 let patches:unknown[];
 let creates:unknown[];
 let taskQueries:string[];
 let branchPaths:string[];
 let settings:unknown[];
-function mount(section:Section='board',role='owner',taskId?:string){
+function mount(section:Section='board',role='owner',taskId?:string,repoItems:unknown[]=[repository,{...repository,id:'repo-2',repo_name:'paused',state:'unavailable'}]){
   patches=[];creates=[];taskQueries=[];branchPaths=[];settings=[];
   const page=(items:unknown[])=>Response.json({items,next_cursor:null});
   vi.stubGlobal('fetch',vi.fn(async(path:RequestInfo|URL,options?:RequestInit)=>{
     const [url,query]=String(path).replace('/api/v1/','').split('?');
     if(options?.method==='PATCH'&&url==='tasks/task-1'){const body=JSON.parse(String(options.body));patches.push(body);return Response.json({...first,...body,version:2});}
     if(options?.method==='PATCH'&&url==='tasks/task-2'){const body=JSON.parse(String(options.body));patches.push(body);return Response.json({...second,...body,version:2});}
+    if(url==='tasks/task-1')return Response.json(first);
+    if(url==='tasks/task-2')return Response.json(second);
+    if(url==='tasks/task-3')return Response.json(third);
     if(options?.method==='POST'&&url===`workspaces/${id}/tasks`){const body=JSON.parse(String(options.body));creates.push(body);return Response.json({...first,...body});}
     if(options?.method!=='PATCH'&&url===`workspaces/${id}`)return Response.json({id,name:'CodeEnd Studio',slug:'codeend',task_prefix:'REF',branch_template:'{type}/{task_number}-{slug}',role,created_at:'2026-12-20T00:00:00Z'});
-    if(url===`workspaces/${id}/repositories`)return page([repository,{...repository,id:'repo-2',repo_name:'paused',state:'unavailable'}]);
+    if(url===`workspaces/${id}/repositories`)return page(repoItems);
     if(options?.method==='PATCH'&&url===`workspaces/${id}`){const body=JSON.parse(String(options.body));settings.push(body);return Response.json({id,name:'CodeEnd Studio',branch_template:'{type}/{task_number}-{slug}',role,...body});}
     if(url===`workspaces/${id}/activity`)return page([{id:'activity-1',workspace_id:id,actor_id:profile.user.id,action:'task.created',resource_type:'task',resource_id:'task-1',outcome:'success',metadata:{},created_at:'2026-12-20T00:00:00Z'}]);
     if(url.endsWith('/remote-branches')){branchPaths.push(String(path).replace('/api/v1/',''));return page([{name:'main',sha:'1234567890abcdef',protected:true},{name:'fix/a#b',sha:'abcdef1234567890',protected:false}]);}
     if(url===`workspaces/${id}/members`)return page([{workspace_id:id,role:'owner',user:profile.user,joined_at:'2026-12-20T00:00:00Z'}]);
     if(url===`workspaces/${id}/labels`)return page([{id:'label-1',workspace_id:id,name:'Feature',color:'#b6c5ee'}]);
-    if(url===`workspaces/${id}/tasks`){taskQueries.push(query??'');return page([first,second]);}
+    if(url===`workspaces/${id}/tasks`){taskQueries.push(query??'');return page(new URLSearchParams(query).get('repository_id')==='repo-2'?[third]:[first,second]);}
     return page([]);
   }));
   const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
@@ -51,7 +57,8 @@ afterEach(()=>{cleanup();vi.unstubAllGlobals();Reflect.deleteProperty(HTMLDialog
 it('groups navigation, marks the current page and collapses the sidebar',async()=>{
   mount();
   const nav=await screen.findByRole('navigation',{name:'Workspace'});
-  expect(within(nav).getAllByRole('link').map(link=>link.textContent)).toEqual(['Overview','My tasks','Project board','Activity','Repositories','Branches','Members','Settings']);
+  expect(within(nav).getAllByRole('link').map(link=>link.textContent)).toEqual(['Overview','My tasks','Project board','Activity','Branches','Members','Settings']);
+  expect(isSection('repositories')).toBe(false);
   expect(within(nav).getByRole('link',{name:'Project board'}).getAttribute('aria-current')).toBe('page');
   expect(screen.getByRole('heading',{level:1,name:'Project board'})).toBeTruthy();
   const toggle=screen.getByRole('button',{name:'Toggle sidebar'});
@@ -67,6 +74,7 @@ it('opens the navigation in a dialog on narrow screens',async()=>{
   fireEvent.click(screen.getByRole('button',{name:'Open menu'}));
   const dialog=screen.getByRole('dialog',{name:'Menu'});
   expect(within(dialog).getByRole('link',{name:'Members'})).toBeTruthy();
+  expect(within(dialog).queryByRole('link',{name:'Repositories'})).toBeNull();
   fireEvent.click(within(dialog).getByRole('button',{name:'Close menu'}));
   expect(screen.queryByRole('dialog')).toBeNull();
 });
@@ -85,16 +93,16 @@ it('focuses the task search with the shortcut except while a dialog is open',asy
   expect(document.activeElement).not.toBe(search);
 });
 
-it.each(['board','my-tasks'] as const)('requires an active repository before creating tasks on %s',async section=>{
+it.each(['board','my-tasks'] as const)('selects the connected repository automatically on %s',async section=>{
   mount(section);
   await screen.findByRole('option',{name:'codeend/api-service'});
-  const newTask=screen.getByRole<HTMLButtonElement>('button',{name:'New task'});
+  const newTask=await screen.findByRole<HTMLButtonElement>('button',{name:'New task'});
   const addButtons=screen.queryAllByRole<HTMLButtonElement>('button',{name:/^Add .*task/});
-  expect(newTask.disabled).toBe(true);
-  expect(addButtons.every(button=>button.disabled)).toBe(true);
-  fireEvent.click(newTask);
-  expect(screen.queryByRole('dialog',{name:'New task'})).toBeNull();
   const selector=screen.getByRole('combobox',{name:'Repository'});
+  expect((selector as HTMLSelectElement).value).toBe(repository.id);
+  expect(screen.queryByRole('option',{name:'All repositories'})).toBeNull();
+  await waitFor(()=>expect(newTask.disabled).toBe(false));
+  expect(addButtons.every(button=>!button.disabled)).toBe(true);
   fireEvent.change(selector,{target:{value:'repo-2'}});
   expect(newTask.disabled).toBe(true);
   fireEvent.change(selector,{target:{value:repository.id}});
@@ -104,7 +112,7 @@ it.each(['board','my-tasks'] as const)('requires an active repository before cre
   const dialog=screen.getByRole('dialog',{name:'New task'});
   expect(within(dialog).getByRole<HTMLSelectElement>('combobox',{name:'Repository'}).value).toBe(repository.id);
   fireEvent.click(within(dialog).getByRole('button',{name:'Cancel'}));
-  fireEvent.change(selector,{target:{value:''}});
+  fireEvent.change(selector,{target:{value:'repo-2'}});
   expect(newTask.disabled).toBe(true);
   expect(addButtons.every(button=>button.disabled)).toBe(true);
 });
@@ -120,6 +128,8 @@ it('filters by the repository chosen in the sidebar and sorts the cards',async()
   mount();
   await screen.findByText('First task');
   await screen.findByRole('option',{name:'codeend/api-service'});
+  await waitFor(()=>expect(taskQueries.at(-1)).toContain(`repository_id=${repository.id}`));
+  expect(taskQueries.every(query=>new URLSearchParams(query).has('repository_id'))).toBe(true);
   fireEvent.change(screen.getByRole('combobox',{name:'Repository'}),{target:{value:repository.id}});
   await waitFor(()=>expect(taskQueries.at(-1)).toContain(`repository_id=${repository.id}`));
   const titles=()=>screen.getAllByRole('button',{name:/^Open REF-/}).map(button=>button.textContent);
@@ -210,6 +220,29 @@ it('opens the task named in the link and groups my tasks by due date',async()=>{
   expect(screen.queryByRole('group',{name:'Task view'})).toBeNull();
 });
 
+it('keeps the selected repository in workspace navigation',async()=>{
+  mount();
+  await screen.findByRole('option',{name:'codeend/api-service'});
+  const nav=screen.getByRole('navigation',{name:'Workspace'});
+  expect(within(nav).getByRole('link',{name:'Branches'}).getAttribute('href')).toBe(`/workspaces/${id}/branches?repository=${repository.id}`);
+  fireEvent.change(screen.getByRole('combobox',{name:'Repository'}),{target:{value:'repo-2'}});
+  expect(within(nav).getByRole('link',{name:'Branches'}).getAttribute('href')).toBe(`/workspaces/${id}/branches?repository=repo-2`);
+});
+
+it('selects the repository of a task opened from a link',async()=>{
+  mount('my-tasks','owner','task-3');
+  expect(await screen.findByRole('complementary',{name:'Details of REF-003'})).toBeTruthy();
+  expect((screen.getByRole('combobox',{name:'Repository'}) as HTMLSelectElement).value).toBe('repo-2');
+  expect(taskQueries.every(query=>new URLSearchParams(query).get('repository_id')==='repo-2')).toBe(true);
+});
+
+it('disables the repository selector when the workspace has no repositories',async()=>{
+  mount('board','owner',undefined,[]);
+  expect(await screen.findByRole('option',{name:'No repository'})).toBeTruthy();
+  expect((screen.getByRole('combobox',{name:'Repository'}) as HTMLSelectElement).disabled).toBe(true);
+  expect((await screen.findByRole('button',{name:'New task'}) as HTMLButtonElement).disabled).toBe(true);
+});
+
 it('summarizes workspace data on the overview',async()=>{
   mount('overview');
   const todo=(await screen.findByText('To do',{selector:'dt'})).parentElement!;
@@ -239,6 +272,20 @@ it('saves workspace settings and keeps them read-only for members',async()=>{
   mount('settings','member');
   expect((await screen.findByRole('textbox',{name:'Workspace name'}) as HTMLInputElement).readOnly).toBe(true);
   expect(screen.queryByRole('button',{name:'Save changes'})).toBeNull();
+});
+
+it('manages repositories within settings integrations',async()=>{
+  mount('settings');
+  fireEvent.click(await screen.findByRole('tab',{name:'Integrations'}));
+  expect(await screen.findByRole('heading',{level:2,name:'Repositories'})).toBeTruthy();
+  expect(await screen.findByRole('link',{name:'api-service'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Connect repository'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Disconnect codeend/api-service'})).toBeTruthy();
+  expect(screen.queryByRole('link',{name:'Repositories'})).toBeNull();
+});
+
+it('redirects the former repositories route to settings integrations',async()=>{
+  await expect(WorkspaceSection({params:Promise.resolve({workspaceId:id,section:'repositories'}),searchParams:Promise.resolve({})})).rejects.toThrow(`/workspaces/${id}/settings?tab=integrations`);
 });
 
 it('hides invitations from members without the manager role',async()=>{

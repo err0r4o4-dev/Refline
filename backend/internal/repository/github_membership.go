@@ -209,7 +209,9 @@ func (s *Service) SyncMembers(ctx context.Context, actor, workspaceID uuid.UUID)
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := s.queries.WithTx(tx)
-	if _, err := q.LockWorkspace(ctx, workspaceID); err != nil {
+	if _, err := q.LockWorkspace(ctx, workspaceID); errors.Is(err, pgx.ErrNoRows) {
+		return apperr.ErrNotFound
+	} else if err != nil {
 		return err
 	}
 	if err := requireManager(ctx, q, actor, workspaceID); err != nil {
@@ -426,7 +428,9 @@ func (s *Service) EnableGitHubManagement(ctx context.Context, actor, workspaceID
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := s.queries.WithTx(tx)
-	if _, err := q.LockWorkspace(ctx, workspaceID); err != nil {
+	if _, err := q.LockWorkspace(ctx, workspaceID); errors.Is(err, pgx.ErrNoRows) {
+		return ManagementPreview{}, apperr.ErrNotFound
+	} else if err != nil {
 		return ManagementPreview{}, err
 	}
 	if role, err := memberRole(ctx, q, actor, workspaceID); err != nil {

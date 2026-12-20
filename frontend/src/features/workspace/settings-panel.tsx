@@ -9,19 +9,20 @@ import { RequestError } from '@/components/request-error';
 import { Tabs } from '@/components/tabs';
 import { usePages } from '@/lib/use-pages';
 import { api,type PanelProps,type Repository,type Theme } from '../auth/api';
+import { RepositoriesPanel } from '../repository/repositories-panel';
 import type { Account } from './account-header';
 import { useWorkspaceSettings } from './use-workspace-settings';
 
 const tabs=[{id:'general',label:'General',icon:'sliders'},{id:'integrations',label:'Integrations',icon:'link'},{id:'profile',label:'Profile',icon:'user'}] as const;
 type Props=PanelProps&{account:Account};
 
-export function SettingsPanel(props:Props) {
-  const [tab,setTab]=useState<(typeof tabs)[number]['id']>('general');
+export function SettingsPanel(props:Props&{initialTab?:'integrations'}) {
+  const [tab,setTab]=useState<(typeof tabs)[number]['id']>(props.initialTab??'general');
   return <section aria-labelledby="settings-title">
     <div className="workspace-heading"><h1 id="settings-title">Settings</h1></div>
     <Tabs name="settings" label="Settings" tabs={tabs} value={tab} onChange={setTab}>
       {tab==='general'&&<><GeneralSettings {...props}/><Appearance {...props}/></>}
-      {tab==='integrations'&&<Integrations {...props}/>}
+      {tab==='integrations'&&<><Integrations {...props}/><RepositoriesPanel {...props}/></>}
       {tab==='profile'&&<ProfileSettings {...props}/>}
     </Tabs>
   </section>;

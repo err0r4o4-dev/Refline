@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/pressly/goose/v3"
 	"refline/backend/internal/auth"
 	"refline/backend/internal/health"
@@ -214,6 +215,22 @@ func TestGitHubManagementOptInDisposable(t *testing.T) {
 	}
 	if code(t, enable(a, "false", 409)) != "already_github_managed" {
 		t.Fatal("a managed workspace cannot opt in again")
+	}
+
+	// The last repository cannot be disconnected: an empty roster would remove every non-owner member.
+	members := func() int {
+		return f.count("SELECT count(*) FROM workspace_members WHERE workspace_id=$1 AND removed_at IS NULL", one.ID)
+	}
+	before := members()
+	var lastRepository uuid.UUID
+	if err := f.pool.QueryRow(ctx, "SELECT id FROM repositories WHERE workspace_id=$1 AND state='active'", one.ID).Scan(&lastRepository); err != nil {
+		t.Fatal(err)
+	}
+	if code(t, a.call("DELETE", "repositories/"+lastRepository.String(), "", 409)) != "repository_required" {
+		t.Fatal("disconnecting the last repository of a managed workspace must be refused")
+	}
+	if members() != before || f.count("SELECT count(*) FROM repositories WHERE workspace_id=$1 AND state='active'", one.ID) != 1 {
+		t.Fatal("a refused disconnect must change nothing")
 	}
 
 	// Reconciliation is reused within the TTL, forgotten when the workspace changes, and repeated afterwards.
