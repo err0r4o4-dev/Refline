@@ -3,18 +3,20 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Avatar } from '@/components/avatar';
 import { Icon } from '@/components/icon';
+import { useT } from '@/lib/i18n/provider';
 import type { Profile,Workspace } from '../auth/api';
 import type { Account } from './account-header';
 import { sectionGroups,type Section } from './sections';
 
 export function WorkspaceNav({id,workspace,section,profile,account,repository,workspaces,onNavigate}:{id:string;workspace?:Workspace;section:Section;profile:Profile;account:Account;repository:string;workspaces?:ReactNode;onNavigate?:()=>void}) {
+  const t=useT();
   return <>
     <Link href="/workspaces" className="sidebar-brand" onClick={onNavigate}><Image src="/refline-mark.svg" alt="" width={24} height={24}/><span>refline</span></Link>
     {workspaces}
-    {workspace&&<nav className="sidebar-nav" aria-label="Workspace">{sectionGroups.map(group=><div key={group.label} role="group" aria-label={group.label} data-group={group.label}>
-      <p className="sidebar-label" aria-hidden="true">{group.label}</p>
-      {group.items.map(item=><Link key={item.id} href={`/workspaces/${id}/${item.id}${repository?`?repository=${encodeURIComponent(repository)}`:''}`} aria-current={item.id===section?'page':undefined} onClick={onNavigate}><Icon name={item.icon}/>{item.label}</Link>)}
+    {workspace&&<nav className="sidebar-nav" aria-label={t('workspace.one')}>{sectionGroups.map(group=><div key={group.label} role="group" aria-label={t(group.labelKey)} data-group={group.label}>
+      <p className="sidebar-label" aria-hidden="true">{t(group.labelKey)}</p>
+      {group.items.map(item=><Link key={item.id} href={`/workspaces/${id}/${item.id}${repository?`?repository=${encodeURIComponent(repository)}`:''}`} aria-current={item.id===section?'page':undefined} onClick={onNavigate}><Icon name={item.icon}/>{t(item.labelKey)}</Link>)}
     </div>)}</nav>}
-    <div className="sidebar-profile"><Avatar id={profile.user.id} name={profile.user.username} imageUrl={profile.user.avatar_url}/><strong>{profile.user.username}</strong><button type="button" className="icon-button" title="Sign out" disabled={account.logout.isPending} onClick={()=>account.logout.mutate()}><Icon name="signOut"/><span className="sr-only">Sign out</span></button></div>
+    <div className="sidebar-profile"><Avatar id={profile.user.id} name={profile.user.username} imageUrl={profile.user.avatar_url}/><strong>{profile.user.username}</strong><button type="button" className="icon-button" title={t('account.signOut')} disabled={account.logout.isPending} onClick={()=>account.logout.mutate()}><Icon name="signOut"/><span className="sr-only">{t('account.signOut')}</span></button></div>
   </>;
 }

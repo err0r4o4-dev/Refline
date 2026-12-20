@@ -8,45 +8,48 @@ import { RequestError } from '@/components/request-error';
 import { SearchField } from '@/components/search-field';
 import type { components } from '@/lib/api-types';
 import { useDebounced } from '@/lib/use-debounced';
+import { useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
 import type { PanelProps,Repository } from '../auth/api';
 
 type RemoteBranch=components['schemas']['RemoteBranch'];
 
 export function BranchesPanel({workspaceId,profile,repository}:PanelProps&{repository?:Repository}) {
+  const t=useT();
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
   const selected=repository?.state==='active'?repository:undefined;
   return <section aria-labelledby="branches-title">
-    <div className="workspace-heading"><h1 id="branches-title">Branches</h1></div>
-    {repositories.isPending&&<LoadingState inline label="Loading repositories…"/>}
+    <div className="workspace-heading"><h1 id="branches-title">{t('nav.branches')}</h1></div>
+    {repositories.isPending&&<LoadingState inline label={t('workspace.loadingRepositories')}/>}
     <RequestError error={repositories.error} onRetry={()=>repositories.refetch()}/>
-    {repositories.isSuccess&&!selected&&!repositories.hasNextPage&&<div className="workspace-state"><h2>{repository?'Repository unavailable':'No connected repositories'}</h2><p>Connect a GitHub repository to see its branches.</p></div>}
+    {repositories.isSuccess&&!selected&&!repositories.hasNextPage&&<div className="workspace-state"><h2>{repository?t('repo.unavailable'):t('branches.noRepositories')}</h2><p>{t('branches.connectHint')}</p></div>}
     {selected&&<BranchList key={selected.id} repository={selected} userId={profile.user.id}/>}
     {!selected&&<LoadMore query={repositories}/>}
   </section>;
 }
 
 function BranchList({repository,userId}:{repository:Repository;userId:string}) {
+  const t=useT();
   const [search,setSearch]=useState('');
   const [notice,setNotice]=useState('');
   const query=useDebounced(search.trim());
   const list=usePages<RemoteBranch>(['remote-branches',userId,repository.id,query],`repositories/${repository.id}/remote-branches${query?`?q=${encodeURIComponent(query)}`:''}`);
   async function copy(name:string){
-    try {await navigator.clipboard.writeText(name);setNotice(`Copied ${name}`);}
-    catch {setNotice('Select and copy the branch name manually.');}
+    try {await navigator.clipboard.writeText(name);setNotice(t('branches.copied',{name}));}
+    catch {setNotice(t('branches.copyManual'));}
   }
   return <>
-    <div className="panel-toolbar"><SearchField label="Search branches" value={search} onChange={setSearch}/></div>
-    {list.isPending?<LoadingState inline label="Loading branches…"/>:<p role="status" className="task-notice">{notice}</p>}
+    <div className="panel-toolbar"><SearchField label={t('branches.search')} value={search} onChange={setSearch}/></div>
+    {list.isPending?<LoadingState inline label={t('branches.loading')}/>:<p role="status" className="task-notice">{notice}</p>}
     <RequestError error={list.error} onRetry={()=>list.refetch()}/>
-    {list.isSuccess&&!list.items.length&&!list.hasNextPage&&<div className="workspace-state"><h2>No branches found</h2><p>{query?'Try another search.':'This repository has no branches yet.'}</p></div>}
+    {list.isSuccess&&!list.items.length&&!list.hasNextPage&&<div className="workspace-state"><h2>{t('branches.none')}</h2><p>{query?t('branches.tryOther'):t('branches.noneYet')}</p></div>}
     {list.items.length>0&&<div className="panel-card">
-      <header className="card-header"><h2><Icon name="branch"/>{repository.owner_name}/{repository.repo_name}</h2><span className="item-meta">{list.items.length}{list.hasNextPage?'+':''} {list.items.length===1&&!list.hasNextPage?'branch':'branches'}</span></header>
+      <header className="card-header"><h2><Icon name="branch"/>{repository.owner_name}/{repository.repo_name}</h2><span className="item-meta">{t(list.items.length===1&&!list.hasNextPage?'branches.count.one':'branches.count.many',{count:`${list.items.length}${list.hasNextPage?'+':''}`})}</span></header>
       <ul className="data-rows">{list.items.map(branch=><li key={branch.name}>
         <div className="branch-name"><Icon name="branch"/><code>{branch.name}</code></div>
-        <div className="row-chips">{branch.name===repository.default_branch&&<span className="chip">Default</span>}{branch.protected&&<span className="chip" data-tone="accent"><Icon name="lock"/>Protected</span>}</div>
-        <span className="item-meta" title="Author of the latest commit">{branch.author?.name??'Unknown author'} · <code>{branch.sha.slice(0,7)}</code></span>
-        <div className="row-actions"><button type="button" className="icon-button" title="Copy branch name" onClick={()=>copy(branch.name)}><Icon name="copy"/><span className="sr-only">Copy {branch.name}</span></button><a className="icon-button" title="Open on GitHub" href={`${repository.html_url}/tree/${branch.name.split('/').map(encodeURIComponent).join('/')}`} target="_blank" rel="noreferrer"><Icon name="external"/><span className="sr-only">Open {branch.name} on GitHub</span></a></div>
+        <div className="row-chips">{branch.name===repository.default_branch&&<span className="chip">{t('branches.default')}</span>}{branch.protected&&<span className="chip" data-tone="accent"><Icon name="lock"/>{t('branches.protected')}</span>}</div>
+        <span className="item-meta" title={t('branches.authorTitle')}>{branch.author?.name??t('branches.unknownAuthor')} · <code>{branch.sha.slice(0,7)}</code></span>
+        <div className="row-actions"><button type="button" className="icon-button" title={t('branches.copyName')} onClick={()=>copy(branch.name)}><Icon name="copy"/><span className="sr-only">{t('branches.copyNamed',{name:branch.name})}</span></button><a className="icon-button" title={t('branches.openOnGithub')} href={`${repository.html_url}/tree/${branch.name.split('/').map(encodeURIComponent).join('/')}`} target="_blank" rel="noreferrer"><Icon name="external"/><span className="sr-only">{t('branches.openNamedOnGithub',{name:branch.name})}</span></a></div>
       </li>)}</ul>
     </div>}
     <LoadMore query={list}/>

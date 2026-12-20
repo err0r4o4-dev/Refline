@@ -86,8 +86,13 @@ Phase 08 local verification and independent review are recorded in [PHASE_08_REV
 
 - [ ] Limit login starts per client using a trusted client address
 - [ ] Confirm hosting budget, Vercel/Railway/Cloudflare setup
-- [ ] Decide the hosting target: planned Vercel + Railway, or self-hosting with `docker compose` behind Cloudflare Tunnel (Cloudflare DNS only; Tunnel preferred over port forwarding), and choose the real domain and access scope (public or team only, optionally Cloudflare Access)
-- [ ] Production configuration for the chosen domain: GitHub OAuth callback URL, allowed origins, HTTPS and secure cookies, real secrets from environment variables only, PostgreSQL port never exposed
+- [x] Interim hosting target: self-hosting with `docker compose` behind a Cloudflare Tunnel on the free tier, public at `https://refline.thirawat.dev` (CNAME to tunnel `refline`, `cloudflared` runs as the Windows service `Cloudflared`, ingress to `http://localhost:3100`). Tunnel health check returned HTTP 200 on 2026-12-21. Vercel + Railway remains the planned production target
+- [x] Production frontend build for the interim site: `frontend/Dockerfile` has `build` and `production` stages (`next build` and `next start`), started with `docker compose -f compose.yaml -f compose.production.yaml up -d --build frontend`. Plain `docker compose up --build` still uses the `development` stage. Image build, both `docker compose config` checks and local HTTP checks passed on 2026-12-21; no frontend lint, typecheck or tests were run
+- [x] Cloudflare Access (self-hosted application `refline`, policy `Allow me`, One-time PIN) restricts `refline.thirawat.dev`; unauthenticated requests to `/` and the health endpoint return a 302 to the Access login (checked 2026-12-21)
+- [ ] Decide when to move from the interim self-hosted site to Vercel + Railway (the security review in `docs/SECURITY.md` is still open)
+- [ ] Verify the Windows service starts after a reboot with Docker running (a stopped Docker returns 502)
+- [x] Interim domain configuration: `APP_ORIGIN` and `GITHUB_CALLBACK_URL` point to `https://refline.thirawat.dev` (values confirmed in the running containers), and GitHub login was tested successfully by the user on 2026-12-21. PostgreSQL stays bound to `127.0.0.1`
+- [ ] Production configuration for the final Vercel/Railway domain: GitHub OAuth callback URL, allowed origins, HTTPS and secure cookies, real secrets from environment variables only, PostgreSQL private
 - [ ] Restore and rollback validation
 - [ ] Authorized live smoke tests and production release
 

@@ -1,34 +1,39 @@
 import { Icon } from '@/components/icon';
+import { LocaleToggle } from '@/components/locale-toggle';
 import { LocalThemeToggle } from '@/components/theme-toggle';
+import type { MessageKey } from '@/lib/i18n/messages/en';
+import { getT } from '@/lib/i18n/server';
 import { readServerConfig } from '@/lib/server-config';
 
-const errorMessages=new Map([
-  ['oauth_denied','GitHub sign-in was cancelled. You can try again.'],
-  ['oauth_expired','Your sign-in request is invalid or has expired. Please try again.'],
-  ['oauth_failed','GitHub sign-in is temporarily unavailable. Please try again shortly.'],
+const errorKeys=new Map<string,MessageKey>([
+  ['oauth_denied','login.error.oauth_denied'],
+  ['oauth_expired','login.error.oauth_expired'],
+  ['oauth_failed','login.error.oauth_failed'],
 ]);
 
 export default async function Login({searchParams}:{searchParams:Promise<{error?:string|string[]}>}) {
   const {error}=await searchParams;
-  const message=typeof error==='string'?errorMessages.get(error):undefined;
+  const {t}=await getT();
+  const errorKey=typeof error==='string'?errorKeys.get(error):undefined;
+  const message=errorKey&&t(errorKey);
   // The OAuth cookie must be set on the host that GitHub redirects back to.
   const {appOrigin}=readServerConfig(process.env);
   return <main className="sign-in">
-    <section className="sign-in-story" aria-label="About Refline">
+    <section className="sign-in-story" aria-label={t('login.about')}>
       <BranchArt/>
-      <div className="sign-in-tagline"><p>From task to <em>branch.</em></p><p>Keep your code connected to your work.</p></div>
+      <div className="sign-in-tagline"><p>{t('login.tagline1')} <em>{t('login.tagline2')}</em></p><p>{t('login.tagline3')}</p></div>
     </section>
     <section className="sign-in-panel" aria-labelledby="login-title">
-      <LocalThemeToggle/>
+      <div className="sign-in-actions"><LocaleToggle/><LocalThemeToggle/></div>
       <div>
-        <h1 id="login-title">Welcome to Refline</h1>
-        <p className="foundation-description">Sign in to your workspace with GitHub.</p>
+        <h1 id="login-title">{t('login.title')}</h1>
+        <p className="foundation-description">{t('login.description')}</p>
         {message && <p className="form-error" role="alert">{message}</p>}
         <form action={`${appOrigin}/api/v1/auth/github`} method="get">
           <input type="hidden" name="return_to" value="/workspaces"/>
-          <button className="primary-button" type="submit"><Icon name="github"/>Continue with GitHub</button>
+          <button className="primary-button" type="submit"><Icon name="github"/>{t('login.continue')}</button>
         </form>
-        <p className="item-meta">New to Refline? Your account is created automatically on first sign-in.</p>
+        <p className="item-meta">{t('login.newUser')}</p>
       </div>
     </section>
   </main>;
