@@ -1,13 +1,11 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Avatar } from '@/components/avatar';
 import { Icon } from '@/components/icon';
 import { RequestError } from '@/components/request-error';
 import { Tabs } from '@/components/tabs';
-import { usePages } from '@/lib/use-pages';
-import { api,type PanelProps,type Repository,type Theme } from '../auth/api';
+import type { PanelProps,Theme } from '../auth/api';
 import { RepositoriesPanel } from '../repository/repositories-panel';
 import type { Account } from './account-header';
 import { useWorkspaceSettings } from './use-workspace-settings';
@@ -21,7 +19,7 @@ export function SettingsPanel(props:Props&{initialTab?:'integrations'}) {
     <div className="workspace-heading"><h1 id="settings-title">Settings</h1></div>
     <Tabs name="settings" label="Settings" tabs={tabs} value={tab} onChange={setTab}>
       {tab==='general'&&<><GeneralSettings {...props}/><Appearance {...props}/></>}
-      {tab==='integrations'&&<><Integrations {...props}/><RepositoriesPanel {...props}/></>}
+      {tab==='integrations'&&<RepositoriesPanel {...props}/>}
       {tab==='profile'&&<ProfileSettings {...props}/>}
     </Tabs>
   </section>;
@@ -49,24 +47,6 @@ function Appearance({profile,account}:Props) {
     <div className="settings-intro"><h2 id="appearance-title">Appearance</h2><p>Choose how Refline looks for you. This is saved right away.</p></div>
     <div className="theme-options" role="radiogroup" aria-labelledby="appearance-title">{themes.map(theme=><label key={theme.id}><span className="theme-preview" data-preview={theme.id} aria-hidden="true"><i/><i/><i/></span><span><input type="radio" name="theme" value={theme.id} checked={profile.theme===theme.id} onChange={()=>account.changeTheme.mutate(theme.id)}/>{theme.label}</span></label>)}</div>
   </fieldset>;
-}
-
-function Integrations({workspaceId,role,profile}:Props) {
-  const manager=role==='owner'||role==='admin';
-  const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
-  const install=useQuery({queryKey:['installation-url',profile.user.id,workspaceId],queryFn:()=>api<{url:string}>(`workspaces/${workspaceId}/github/installation-url`),enabled:manager});
-  const active=repositories.items.filter(item=>item.state==='active');
-  return <div className="panel-card integration">
-    <Icon name="github"/>
-    <div><h2>GitHub</h2><p>The Refline GitHub App gives this workspace access to the repositories you choose.</p></div>
-    {active.length>0&&<span className="chip" data-tone="success"><Icon name="check"/>Connected</span>}
-    <dl>
-      <div><dt>Connected repositories</dt><dd>{repositories.isSuccess?`${active.length}${repositories.hasNextPage?'+':''}`:'–'}</dd></div>
-      <div><dt>Owners</dt><dd>{[...new Set(active.map(item=>item.owner_name))].join(', ')||'None'}</dd></div>
-      <div><dt>Access</dt><dd>{install.data?<a href={install.data.url} target="_blank" rel="noreferrer">Manage GitHub App<Icon name="external"/></a>:manager?'–':'Managed by owners and admins'}</dd></div>
-    </dl>
-    <RequestError error={repositories.error} onRetry={()=>repositories.refetch()}/><RequestError error={install.error} onRetry={()=>install.refetch()}/>
-  </div>;
 }
 
 function ProfileSettings({profile,account}:Props) {
