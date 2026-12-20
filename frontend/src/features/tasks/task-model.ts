@@ -6,6 +6,7 @@ export type TaskUpdate=components['schemas']['TaskUpdate'];
 export type Label=components['schemas']['Label'];
 export type Status=Task['status'];
 export type Priority=Task['priority'];
+export const inactiveRepositoryNames={unavailable:'Repository unavailable',disconnected:'Repository disconnected'} as const;
 export const statuses=['todo','in_progress','done'] as const;
 export const priorities=['urgent','high','medium','low'] as const;
 export const statusNames:Record<Status,string>={todo:'To do',in_progress:'In progress',done:'Done'};

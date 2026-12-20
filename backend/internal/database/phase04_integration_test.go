@@ -49,6 +49,7 @@ type fakeGitHub struct {
 	users     map[string]int64
 	tokens    map[string]int64
 	repos     map[int64]*fakeRepo
+	suspended map[int64]bool // installations the App cannot use, so user tokens cannot either
 	nextID    int64
 	invites   int
 	refreshes int
@@ -109,7 +110,7 @@ func (f *fakeGitHub) Installations(_ context.Context, token string) ([]int64, er
 	seen := map[int64]bool{}
 	var ids []int64
 	for _, repo := range f.repos {
-		if repo.access[user] > 0 && !seen[repo.installation] {
+		if repo.access[user] > 0 && !seen[repo.installation] && !f.suspended[repo.installation] {
 			seen[repo.installation] = true
 			ids = append(ids, repo.installation)
 		}
@@ -128,6 +129,9 @@ func (f *fakeGitHub) InstallationRepositories(_ context.Context, token string, i
 	if err != nil {
 		return nil, false, err
 	}
+	if f.suspended[installation] {
+		return nil, false, apperr.ProviderDenied
+	}
 	var result []repository.Remote
 	for id := int64(0); id < 1000; id++ {
 		if repo := f.repos[id]; repo != nil && repo.installation == installation && repo.access[user] > 0 {
@@ -145,7 +149,7 @@ func (f *fakeGitHub) Repository(_ context.Context, token, owner, name string) (r
 		return repository.Remote{}, err
 	}
 	id, repo := f.find(owner, name)
-	if repo == nil || repo.access[user] == repository.None {
+	if repo == nil || repo.access[user] == repository.None || f.suspended[repo.installation] {
 		return repository.Remote{}, apperr.ProviderNotFound
 	}
 	remote := f.remote(id, repo, user)

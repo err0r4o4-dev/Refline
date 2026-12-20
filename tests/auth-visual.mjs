@@ -68,11 +68,12 @@ const fixture=createServer(async (req,res)=>{
   }
   if (req.method==='PATCH' && path==='/api/v1/me') {profile.theme=input.theme;return reply(200,profile);}
   if(req.method==='POST'&&path===`${workspacePath}/labels`){const item={...input,id:'019abc00-0000-7000-8000-000000000010',workspace_id:items[0].id};labels.push(item);return reply(201,item);}
-  if(req.method==='POST'&&path===`${workspacePath}/tasks`){const item={...input,id:'019abc00-0000-7000-8000-000000000011',workspace_id:items[0].id,display_id:'REF-001',task_number:1,position:'1024',version:1,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',archived_at:null};tasks.push(item);return reply(201,item);}
+  if(req.method==='POST'&&path===`${workspacePath}/tasks`){const item={...input,repository_state:'active',id:'019abc00-0000-7000-8000-000000000011',workspace_id:items[0].id,display_id:'REF-001',task_number:1,position:'1024',version:1,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',archived_at:null};tasks.push(item);return reply(201,item);}
   if(req.method==='PATCH'&&path===`/api/v1/tasks/${tasks[0]?.id}`){
     const task=tasks[0];assert.equal(input.version,task.version);
     if(taskConflict){taskConflict=false;task.version++;return reply(409,{message:'Task changed. Refresh and try again'});}
-    Object.assign(task,input,{version:task.version+1});return reply(200,task);
+    if(task.repository_state!=='active')assert.deepEqual(Object.keys(input).sort(),['repository_id','version']);
+    Object.assign(task,input,{version:task.version+1,...(input.repository_id?{repository_state:'active'}:{})});return reply(200,task);
   }
   if(req.method==='DELETE'&&path===`/api/v1/tasks/${tasks[0]?.id}`){tasks[0].archived_at='2026-12-20T00:00:00Z';res.writeHead(204);return res.end();}
   return reply(404,{message:'Not found'});
@@ -239,8 +240,42 @@ try {
   await evaluate('document.querySelector(".mobile-filter-toggle").click();true');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Clear filters").click();true');
   await waitFor('!!document.querySelector(".task-card")');
+  const destination={...repositories[0],id:'019abc00-0000-7000-8000-000000000099',repo_name:'destination'};
+  repositories.push(destination);tasks[0].repository_state='disconnected';
+  await send('Page.navigate',{url:sectionPath+'/my-tasks'});await waitFor('!!document.querySelector(".task-card")');
+  assert(await evaluate(`(()=>{const card=document.querySelector('.task-card');return card.innerText.includes('Repository disconnected')&&!card.draggable&&!card.querySelector('select')})()`));
+  await evaluate('document.querySelector(".task-title-button").click();true');await waitFor('document.querySelector(".task-details-dialog")?.open');
+  assert(await evaluate(`(()=>{const text=[...document.querySelectorAll('.task-details-dialog button')].map(b=>b.textContent);return text.includes('Move to another repository')&&!text.includes('Edit task')&&!text.includes('Archive')})()`));
+  await screenshot('task-inactive-detail-360');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Move to another repository").click();true');
+  await waitFor('!!document.querySelector("#move-task-repo")');
+  // Crossing the detail breakpoint must not reopen the details above another dialog.
+  const onlyDialog=title=>evaluate(`(()=>{const open=[...document.querySelectorAll('dialog[open]')];return open.length===1&&open[0].getAttribute('aria-label')===${JSON.stringify(title)}})()`);
+  for(const width of [1280,360]){await size(width);await delay(100);assert(await onlyDialog('Move REF-001'),`Move dialog is covered at ${width}`);}
+  await checkDialogSizes('task-move');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Cancel").click();true');
+  await waitFor('document.querySelector(".task-details-dialog")?.open && document.querySelector(".task-details-dialog").contains(document.activeElement)');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Move to another repository").click();true');
+  await waitFor('!!document.querySelector("#move-task-repo")');
+  const chooseDestination=`(()=>{const select=document.querySelector('#move-task-repo');select.value=${JSON.stringify(destination.id)};select.dispatchEvent(new Event('change',{bubbles:true}));return true})()`;
+  taskConflict=true;
+  await evaluate(chooseDestination);
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Move task").click();true');
+  await waitFor('!document.querySelector("#move-task-repo") && document.querySelector(".task-details-dialog")?.innerText.includes("Review the refreshed task before moving it")');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Move to another repository").click();true');
+  await waitFor('!!document.querySelector("#move-task-repo")');
+  await evaluate(chooseDestination);
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Move task").click();true');
+  await waitFor(`!document.querySelector('#move-task-repo') && !!document.querySelector('select[aria-label="Status of REF-001"]')`);
+  assert.equal(tasks[0].repository_id,destination.id);
+  console.log('PASS read-only task in a disconnected repository and move to an active repository');
   await send('Page.navigate',{url:sectionPath+'/my-tasks'});await waitFor('!!document.querySelector(".task-card")');
   await evaluate('document.querySelector(".task-title-button").click();true');await waitFor('document.querySelector(".task-details-dialog")?.open');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Edit task").click();true');
+  await waitFor('!!document.querySelector("#task-title")');
+  for(const width of [1280,360]){await size(width);await delay(100);assert(await onlyDialog('Edit REF-001'),`Edit dialog is covered at ${width}`);}
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Cancel").click();true');
+  await waitFor('document.querySelector(".task-details-dialog")?.open');
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Archive").click();true');
   await waitFor(`document.querySelector('dialog[aria-label="Archive task"]')?.open`);
   await evaluate(`document.querySelector('dialog[aria-label="Archive task"] .danger-button').click();true`);

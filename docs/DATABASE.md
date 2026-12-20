@@ -74,7 +74,7 @@ Use explicit check constraints or PostgreSQL enum types consistently. Invalid va
 
 - Every tenant-owned entity references its workspace. Add unique (workspace_id, id) on entities referenced by composite foreign keys.
 - Enforce matching workspace IDs through composite foreign keys for task/repository, branch/task/repository, suggestion/task/repository, member/assignee, invitation/repository and task/label relationships.
-- Validate active membership, active repository and permission at service boundaries before writes. Preserve historical rows when membership or repository access is revoked.
+- Validate active membership, active repository and permission at service boundaries before writes. Preserve historical rows when membership or repository access is revoked. Two writes are allowed on tasks in an inactive repository: a move to an active repository, and the link removal and version increment caused by an Owner or Admin deleting a label.
 - A session expires at the earlier of its fixed absolute expiry or 24 hours after last_seen_at. Initialize last_seen_at on login and update it monotonically only on valid authenticated activity without extending the absolute expiry or reviving expired or revoked sessions.
 - Keep sessions, including revoked ones, for 30 days after their absolute expiry, then delete them when a new login begins.
 - Persist one requested permission per invitation/repository. Include requested permissions in the idempotency fingerprint, reject duplicate repository IDs and verify sufficient effective access before setting the repository state to granted.

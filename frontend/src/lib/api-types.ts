@@ -371,7 +371,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove label and its task links */
+        /**
+         * Remove label and its task links
+         * @description Requires the actor's GitHub access to every active repository whose tasks use the label. If any of those tasks is in an inactive repository, the Owner or Admin role is required.
+         */
         delete: operations["deleteLabel"];
         options?: never;
         head?: never;
@@ -404,17 +407,23 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get authorized task */
+        /**
+         * Get authorized task
+         * @description Tasks in an inactive repository stay readable to members who can still access that repository through the GitHub App installation.
+         */
         get: operations["getTask"];
         put?: never;
         post?: never;
-        /** Archive task and retain linked history */
+        /**
+         * Archive task and retain linked history
+         * @description Returns 409 repository_unavailable while the task's repository is not active.
+         */
         delete: operations["archiveTask"];
         options?: never;
         head?: never;
         /**
          * Update task, primary repository, status or board position
-         * @description Version must match current task version. A repository change requires an active destination repository in the same workspace and the actor's necessary access to both repositories. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. A repository change without before_task_id appends the task to the destination column.
+         * @description Version must match current task version. A repository change requires an active destination repository in the same workspace and the actor's necessary access to both repositories. While the current repository is not active, only a request that moves the task to an active repository is accepted; others return 409 repository_unavailable. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. A repository change without before_task_id appends the task to the destination column.
          */
         patch: operations["updateTask"];
         trace?: never;
@@ -749,6 +758,11 @@ export interface components {
              * @description Internal UUID v7.
              */
             repository_id: string;
+            /**
+             * @description State of the primary repository. While it is not active, the task is read-only except for a move to an active repository.
+             * @enum {string}
+             */
+            repository_state: "active" | "unavailable" | "disconnected";
             display_id: string;
             task_number: number;
             title: string;

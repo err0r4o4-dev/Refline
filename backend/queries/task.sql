@@ -4,8 +4,9 @@ WHERE id = $1 AND archived_at IS NULL AND next_task_number <= 9007199254740991
 RETURNING (next_task_number - 1)::bigint AS task_number;
 
 -- name: LockTaskRepository :one
-SELECT i.github_installation_id FROM repositories r JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
-WHERE r.workspace_id = $1 AND r.id = $2 AND r.state = 'active' AND i.state = 'active'
+SELECT i.github_installation_id, (CASE WHEN r.state = 'active' AND i.state <> 'active' THEN 'unavailable' ELSE r.state END)::text AS state
+FROM repositories r JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
+WHERE r.workspace_id = $1 AND r.id = $2
 FOR SHARE OF r, i;
 
 -- name: InsertTask :one

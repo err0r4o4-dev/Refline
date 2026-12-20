@@ -24,10 +24,15 @@ import (
 	"refline/backend/internal/repository"
 )
 
-var stale = &apperr.Conflict{Code: "version_conflict", Message: "Task changed. Refresh and try again"}
+var (
+	stale = &apperr.Conflict{Code: "version_conflict", Message: "Task changed. Refresh and try again"}
+	// Tasks in an inactive repository are read-only, except for a move to an active one.
+	errInactive = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not active. Move the task to an active repository first"}
+)
 
 type RepositoryAccess interface {
-	UsableInstallation(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (int64, error)
+	UsableInstallation(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (repository.Proof, error)
+	ReadableInstallation(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (repository.Proof, error)
 }
 
 type Service struct {
@@ -43,23 +48,24 @@ func NewService(pool *pgxpool.Pool, access RepositoryAccess, logger *slog.Logger
 }
 
 type Task struct {
-	ID           uuid.UUID   `json:"id"`
-	WorkspaceID  uuid.UUID   `json:"workspace_id"`
-	RepositoryID uuid.UUID   `json:"repository_id"`
-	DisplayID    string      `json:"display_id"`
-	TaskNumber   int64       `json:"task_number"`
-	Title        string      `json:"title"`
-	Description  string      `json:"description"`
-	Status       string      `json:"status"`
-	Priority     string      `json:"priority"`
-	AssigneeIDs  []uuid.UUID `json:"assignee_ids"`
-	LabelIDs     []uuid.UUID `json:"label_ids"`
-	DueDate      *string     `json:"due_date"`
-	Position     string      `json:"position"`
-	Version      int64       `json:"version"`
-	CreatedAt    time.Time   `json:"created_at"`
-	UpdatedAt    time.Time   `json:"updated_at"`
-	ArchivedAt   *time.Time  `json:"archived_at"`
+	ID              uuid.UUID   `json:"id"`
+	WorkspaceID     uuid.UUID   `json:"workspace_id"`
+	RepositoryID    uuid.UUID   `json:"repository_id"`
+	RepositoryState string      `json:"repository_state"`
+	DisplayID       string      `json:"display_id"`
+	TaskNumber      int64       `json:"task_number"`
+	Title           string      `json:"title"`
+	Description     string      `json:"description"`
+	Status          string      `json:"status"`
+	Priority        string      `json:"priority"`
+	AssigneeIDs     []uuid.UUID `json:"assignee_ids"`
+	LabelIDs        []uuid.UUID `json:"label_ids"`
+	DueDate         *string     `json:"due_date"`
+	Position        string      `json:"position"`
+	Version         int64       `json:"version"`
+	CreatedAt       time.Time   `json:"created_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
+	ArchivedAt      *time.Time  `json:"archived_at"`
 }
 
 func dateValue(value *string) pgtype.Date {
@@ -70,7 +76,7 @@ func dateValue(value *string) pgtype.Date {
 	return pgtype.Date{Time: date, Valid: true}
 }
 
-func taskView(ctx context.Context, q *sqlc.Queries, row sqlc.Task, prefix string) (Task, error) {
+func taskView(ctx context.Context, q *sqlc.Queries, row sqlc.Task, prefix, repositoryState string) (Task, error) {
 	assignees, err := q.ListTaskAssignees(ctx, sqlc.ListTaskAssigneesParams{WorkspaceID: row.WorkspaceID, TaskID: row.ID})
 	if err != nil {
 		return Task{}, err
@@ -79,7 +85,7 @@ func taskView(ctx context.Context, q *sqlc.Queries, row sqlc.Task, prefix string
 	if err != nil {
 		return Task{}, err
 	}
-	result := Task{ID: row.ID, WorkspaceID: row.WorkspaceID, RepositoryID: row.RepositoryID, DisplayID: fmt.Sprintf("%s-%03d", prefix, row.TaskNumber), TaskNumber: row.TaskNumber, Title: row.Title, Description: row.Description, Status: row.Status, Priority: row.Priority, AssigneeIDs: append([]uuid.UUID{}, assignees...), LabelIDs: append([]uuid.UUID{}, labels...), Position: strconv.FormatInt(row.Position, 10), Version: row.Version, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+	result := Task{ID: row.ID, WorkspaceID: row.WorkspaceID, RepositoryID: row.RepositoryID, RepositoryState: repositoryState, DisplayID: fmt.Sprintf("%s-%03d", prefix, row.TaskNumber), TaskNumber: row.TaskNumber, Title: row.Title, Description: row.Description, Status: row.Status, Priority: row.Priority, AssigneeIDs: append([]uuid.UUID{}, assignees...), LabelIDs: append([]uuid.UUID{}, labels...), Position: strconv.FormatInt(row.Position, 10), Version: row.Version, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
 	if row.DueDate.Valid {
 		value := row.DueDate.Time.Format(time.DateOnly)
 		result.DueDate = &value
@@ -110,24 +116,27 @@ func (s *Service) checkWorkspace(ctx context.Context, actor, workspace uuid.UUID
 	return nil
 }
 
-func lockWorkspace(ctx context.Context, q *sqlc.Queries, actor, workspace uuid.UUID, write bool) (string, error) {
+func lockWorkspace(ctx context.Context, q *sqlc.Queries, actor, workspace uuid.UUID, write bool) (sqlc.LockAccessibleWorkspaceRow, error) {
 	row, err := q.LockAccessibleWorkspace(ctx, sqlc.LockAccessibleWorkspaceParams{WorkspaceID: workspace, ActorID: actor})
 	if err != nil {
-		return "", notFound(err)
+		return row, notFound(err)
 	}
 	if write && !canWrite(row.Role) {
-		return "", apperr.ErrForbidden
+		return row, apperr.ErrForbidden
 	}
-	return row.TaskPrefix, nil
+	return row, nil
 }
 
-func lockRepo(ctx context.Context, q *sqlc.Queries, workspace, id uuid.UUID, installation int64) error {
+func lockRepo(ctx context.Context, q *sqlc.Queries, workspace, id uuid.UUID, proof repository.Proof) error {
 	current, err := q.LockTaskRepository(ctx, sqlc.LockTaskRepositoryParams{WorkspaceID: workspace, ID: id})
 	if err != nil {
 		return notFound(err)
 	}
-	if current != installation {
+	if current.GithubInstallationID != proof.Installation {
 		return apperr.ErrNotFound
+	}
+	if current.State != proof.State {
+		return repository.ErrStateChanged
 	}
 	return nil
 }
@@ -223,7 +232,7 @@ func (s *Service) Create(ctx context.Context, actor, workspace uuid.UUID, input 
 	if err := s.checkWorkspace(ctx, actor, workspace, true); err != nil {
 		return Task{}, err
 	}
-	installation, err := s.access.UsableInstallation(ctx, actor, workspace, input.RepositoryID)
+	proof, err := s.access.UsableInstallation(ctx, actor, workspace, input.RepositoryID)
 	if err != nil {
 		return Task{}, err
 	}
@@ -233,11 +242,11 @@ func (s *Service) Create(ctx context.Context, actor, workspace uuid.UUID, input 
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
-	prefix, err := lockWorkspace(ctx, q, actor, workspace, true)
+	locked, err := lockWorkspace(ctx, q, actor, workspace, true)
 	if err != nil {
 		return Task{}, err
 	}
-	if err := lockRepo(ctx, q, workspace, input.RepositoryID, installation); err != nil {
+	if err := lockRepo(ctx, q, workspace, input.RepositoryID, proof); err != nil {
 		return Task{}, err
 	}
 	number, err := q.AllocateTaskNumber(ctx, workspace)
@@ -262,7 +271,7 @@ func (s *Service) Create(ctx context.Context, actor, workspace uuid.UUID, input 
 	if err := record(ctx, q, actor, row, "task.created"); err != nil {
 		return Task{}, err
 	}
-	result, err := taskView(ctx, q, row, prefix)
+	result, err := taskView(ctx, q, row, locked.TaskPrefix, proof.State)
 	if err != nil {
 		return Task{}, err
 	}
@@ -274,44 +283,44 @@ func (s *Service) Get(ctx context.Context, actor, id uuid.UUID) (Task, error) {
 	return result, err
 }
 
-func (s *Service) getWithProof(ctx context.Context, actor, id uuid.UUID) (Task, int64, error) {
+func (s *Service) getWithProof(ctx context.Context, actor, id uuid.UUID) (Task, repository.Proof, error) {
 	row, err := s.q.FindMemberTask(ctx, sqlc.FindMemberTaskParams{ActorID: actor, TaskID: id})
 	if err != nil {
-		return Task{}, 0, notFound(err)
+		return Task{}, repository.Proof{}, notFound(err)
 	}
-	installation, err := s.access.UsableInstallation(ctx, actor, row.WorkspaceID, row.RepositoryID)
+	proof, err := s.access.ReadableInstallation(ctx, actor, row.WorkspaceID, row.RepositoryID)
 	if err != nil {
-		return Task{}, 0, err
+		return Task{}, repository.Proof{}, err
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return Task{}, 0, err
+		return Task{}, repository.Proof{}, err
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
-	prefix, err := lockWorkspace(ctx, q, actor, row.WorkspaceID, false)
+	locked, err := lockWorkspace(ctx, q, actor, row.WorkspaceID, false)
 	if err != nil {
-		return Task{}, 0, err
+		return Task{}, repository.Proof{}, err
 	}
 	current, err := q.GetWorkspaceTask(ctx, sqlc.GetWorkspaceTaskParams{WorkspaceID: row.WorkspaceID, ID: id})
 	if err != nil {
-		return Task{}, 0, notFound(err)
+		return Task{}, repository.Proof{}, notFound(err)
 	}
 	if current.RepositoryID != row.RepositoryID {
-		return Task{}, 0, stale
+		return Task{}, repository.Proof{}, stale
 	}
-	if err := lockRepo(ctx, q, row.WorkspaceID, row.RepositoryID, installation); err != nil {
-		return Task{}, 0, err
+	if err := lockRepo(ctx, q, row.WorkspaceID, row.RepositoryID, proof); err != nil {
+		return Task{}, repository.Proof{}, err
 	}
-	result, err := taskView(ctx, q, current, prefix)
+	result, err := taskView(ctx, q, current, locked.TaskPrefix, proof.State)
 	if err != nil {
-		return Task{}, 0, err
+		return Task{}, repository.Proof{}, err
 	}
-	return result, installation, tx.Commit(ctx)
+	return result, proof, tx.Commit(ctx)
 }
 
 func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateInput) (Task, error) {
-	current, installation, err := s.getWithProof(ctx, actor, id)
+	current, source, err := s.getWithProof(ctx, actor, id)
 	if err != nil {
 		return Task{}, err
 	}
@@ -325,7 +334,10 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 	if err != nil {
 		return Task{}, err
 	}
-	destination := installation
+	if !source.Active() && fields.RepositoryID == current.RepositoryID {
+		return Task{}, errInactive
+	}
+	destination := source
 	if fields.RepositoryID != current.RepositoryID {
 		destination, err = s.access.UsableInstallation(ctx, actor, current.WorkspaceID, fields.RepositoryID)
 		if err != nil {
@@ -338,7 +350,7 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
-	prefix, err := lockWorkspace(ctx, q, actor, current.WorkspaceID, true)
+	locked, err := lockWorkspace(ctx, q, actor, current.WorkspaceID, true)
 	if err != nil {
 		return Task{}, err
 	}
@@ -353,7 +365,7 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 		return Task{}, stale
 	}
 	// Lock repositories in ID order, like webhook updates, to avoid deadlocks.
-	proofs := map[uuid.UUID]int64{row.RepositoryID: installation, fields.RepositoryID: destination}
+	proofs := map[uuid.UUID]repository.Proof{row.RepositoryID: source, fields.RepositoryID: destination}
 	for _, repo := range slices.SortedFunc(maps.Keys(proofs), func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) }) {
 		if err := lockRepo(ctx, q, current.WorkspaceID, repo, proofs[repo]); err != nil {
 			return Task{}, err
@@ -376,7 +388,7 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 	if err := record(ctx, q, actor, row, "task.updated"); err != nil {
 		return Task{}, err
 	}
-	result, err := taskView(ctx, q, row, prefix)
+	result, err := taskView(ctx, q, row, locked.TaskPrefix, destination.State)
 	if err != nil {
 		return Task{}, err
 	}
@@ -384,7 +396,7 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 }
 
 func (s *Service) Archive(ctx context.Context, actor, id uuid.UUID, version int64) error {
-	current, installation, err := s.getWithProof(ctx, actor, id)
+	current, source, err := s.getWithProof(ctx, actor, id)
 	if err != nil {
 		return err
 	}
@@ -397,11 +409,14 @@ func (s *Service) Archive(ctx context.Context, actor, id uuid.UUID, version int6
 	if _, err := lockWorkspace(ctx, q, actor, current.WorkspaceID, true); err != nil {
 		return err
 	}
-	if err := lockRepo(ctx, q, current.WorkspaceID, current.RepositoryID, installation); err != nil {
+	if err := lockRepo(ctx, q, current.WorkspaceID, current.RepositoryID, source); err != nil {
 		return err
 	}
 	if current.Version != version || current.ArchivedAt != nil {
 		return stale
+	}
+	if !source.Active() {
+		return errInactive
 	}
 	row, err := q.ArchiveTask(ctx, sqlc.ArchiveTaskParams{WorkspaceID: current.WorkspaceID, ID: id, Version: version})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -429,7 +444,7 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTas
 	if err != nil {
 		return page, err
 	}
-	readable, err := s.repositoryProofs(ctx, actor, filter.WorkspaceID, repos)
+	readable, err := s.repositoryProofs(ctx, actor, filter.WorkspaceID, repos, s.access.ReadableInstallation)
 	if err != nil {
 		return page, err
 	}
@@ -439,7 +454,7 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTas
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
-	prefix, err := lockWorkspace(ctx, q, actor, filter.WorkspaceID, false)
+	locked, err := lockWorkspace(ctx, q, actor, filter.WorkspaceID, false)
 	if err != nil {
 		return page, err
 	}
@@ -447,11 +462,11 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTas
 	// a task included in the returned page, never an inaccessible task.
 	filter.ReadableRepositoryIds = make([]uuid.UUID, 0, len(readable))
 	for _, repo := range repos {
-		installation, ok := readable[repo]
+		proof, ok := readable[repo]
 		if !ok {
 			continue
 		}
-		if err := lockRepo(ctx, q, filter.WorkspaceID, repo, installation); errors.Is(err, apperr.ErrNotFound) {
+		if err := lockRepo(ctx, q, filter.WorkspaceID, repo, proof); errors.Is(err, apperr.ErrNotFound) {
 			continue
 		} else if err != nil {
 			return page, err
@@ -470,7 +485,7 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTas
 		page.NextCursor = &cursor
 	}
 	for _, row := range rows {
-		item, err := taskView(ctx, q, row, prefix)
+		item, err := taskView(ctx, q, row, locked.TaskPrefix, readable[row.RepositoryID].State)
 		if err != nil {
 			return page, err
 		}
@@ -479,14 +494,15 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTas
 	return page, tx.Commit(ctx)
 }
 
-func (s *Service) repositoryProofs(ctx context.Context, actor, workspace uuid.UUID, repos []uuid.UUID) (map[uuid.UUID]int64, error) {
-	readable := make(map[uuid.UUID]int64, len(repos))
+func (s *Service) repositoryProofs(ctx context.Context, actor, workspace uuid.UUID, repos []uuid.UUID,
+	prove func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (repository.Proof, error)) (map[uuid.UUID]repository.Proof, error) {
+	proofs := make(map[uuid.UUID]repository.Proof, len(repos))
 	var mutex sync.Mutex
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(8)
 	for _, repo := range repos {
 		group.Go(func() error {
-			installation, err := s.access.UsableInstallation(groupCtx, actor, workspace, repo)
+			proof, err := prove(groupCtx, actor, workspace, repo)
 			if errors.Is(err, apperr.ErrNotFound) {
 				return nil
 			}
@@ -494,10 +510,10 @@ func (s *Service) repositoryProofs(ctx context.Context, actor, workspace uuid.UU
 				return err
 			}
 			mutex.Lock()
-			readable[repo] = installation
+			proofs[repo] = proof
 			mutex.Unlock()
 			return nil
 		})
 	}
-	return readable, group.Wait()
+	return proofs, group.Wait()
 }

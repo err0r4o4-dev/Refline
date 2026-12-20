@@ -11,7 +11,7 @@ import { priorities,priorityNames,statuses,statusNames,type Label,type Task,type
 
 const schema=z.object({repository_id:z.uuid(),title:z.string().trim().min(1,'Enter a title').max(160),description:z.string().max(6000),status:z.enum(statuses),priority:z.enum(priorities),assignee_ids:z.array(z.string()).max(50),label_ids:z.array(z.string()).max(50),due_date:z.string()});
 type Values=z.infer<typeof schema>;
-type Options<T>={items:T[];isPending:boolean;error:Error|null;refetch:()=>unknown;hasNextPage:boolean;isFetchingNextPage:boolean;fetchNextPage:()=>unknown};
+export type Options<T>={items:T[];isPending:boolean;error:Error|null;refetch:()=>unknown;hasNextPage:boolean;isFetchingNextPage:boolean;fetchNextPage:()=>unknown};
 
 export function TaskDialog({task,initialStatus,initialRepository,repositories,members,labels,busy,error,onDismiss,onSave}:{task?:Task;initialStatus?:Task['status'];initialRepository?:string;repositories:Options<Repository>;members:Options<Member>;labels:Options<Label>;busy:boolean;error:Error|null;onDismiss:()=>void;onSave:(data:TaskCreate)=>void}) {
   const form=useForm<Values>({resolver:zodResolver(schema),defaultValues:{repository_id:task?.repository_id??initialRepository??'',title:task?.title??'',description:task?.description??'',status:task?.status??initialStatus??'todo',priority:task?.priority??'medium',assignee_ids:task?.assignee_ids??[],label_ids:task?.label_ids??[],due_date:task?.due_date??''}});

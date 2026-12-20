@@ -8,7 +8,7 @@ The browser is untrusted. Next.js forwards requests to Go; Go authenticates, val
 
 ## Role matrix
 
-All repository-scoped operations also require the necessary GitHub access.
+All repository-scoped operations also require the necessary GitHub access. The one exception is label deletion by an Owner or Admin, which needs no GitHub access to inactive repositories because they may no longer exist.
 
 | Action | Owner | Admin | Member | Viewer |
 | --- | --- | --- | --- | --- |
@@ -38,6 +38,7 @@ All repository-scoped operations also require the necessary GitHub access.
 - Treat a connected GitHub App installation as a workspace capability that still requires user-level authorization. Do not let installation tokens bypass a member's necessary repository rights.
 - Validate effective GitHub access when reading private repository-scoped information and immediately before remote mutations. Select the least-privileged provider credential compatible with the operation.
 - For a task's primary repository change, verify the actor's task-update role and required effective access to its current and destination repositories. Validate the destination and retained task associations within the workspace, enforce the current task version, and keep existing branch-history visibility subject to each branch repository's independent access checks.
+- Keep tasks in an inactive (unavailable or disconnected) repository readable to members who pass the same GitHub and App installation check as for an active repository. While the App is suspended, uninstalled or lacks the repository, its tasks stay hidden. Reject every change to them except a move to an active repository. Deleting a label used by such tasks requires the Owner or Admin role.
 - Return an authorization-safe error for cross-tenant lookups, without leaking resource existence.
 - Recheck membership and relevant permissions after external waits where local state may have changed.
 - Redact repository/task metadata from activity or workspace lists for actors without access to the related repository.

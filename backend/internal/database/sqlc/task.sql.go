@@ -581,8 +581,9 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 }
 
 const lockTaskRepository = `-- name: LockTaskRepository :one
-SELECT i.github_installation_id FROM repositories r JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
-WHERE r.workspace_id = $1 AND r.id = $2 AND r.state = 'active' AND i.state = 'active'
+SELECT i.github_installation_id, (CASE WHEN r.state = 'active' AND i.state <> 'active' THEN 'unavailable' ELSE r.state END)::text AS state
+FROM repositories r JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
+WHERE r.workspace_id = $1 AND r.id = $2
 FOR SHARE OF r, i
 `
 
@@ -591,11 +592,16 @@ type LockTaskRepositoryParams struct {
 	ID          uuid.UUID
 }
 
-func (q *Queries) LockTaskRepository(ctx context.Context, arg LockTaskRepositoryParams) (int64, error) {
+type LockTaskRepositoryRow struct {
+	GithubInstallationID int64
+	State                string
+}
+
+func (q *Queries) LockTaskRepository(ctx context.Context, arg LockTaskRepositoryParams) (LockTaskRepositoryRow, error) {
 	row := q.db.QueryRow(ctx, lockTaskRepository, arg.WorkspaceID, arg.ID)
-	var github_installation_id int64
-	err := row.Scan(&github_installation_id)
-	return github_installation_id, err
+	var i LockTaskRepositoryRow
+	err := row.Scan(&i.GithubInstallationID, &i.State)
+	return i, err
 }
 
 const removeTaskAssigneesExcept = `-- name: RemoveTaskAssigneesExcept :exec

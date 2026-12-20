@@ -122,6 +122,9 @@ func (s *Service) SaveLabel(ctx context.Context, actor, workspace, id uuid.UUID,
 	return labelView(row), tx.Commit(ctx)
 }
 
+// DeleteLabel needs the actor's GitHub access to every active repository whose
+// tasks use the label. Inactive repositories may no longer exist on GitHub, so
+// for those the Owner or Admin role is required instead.
 func (s *Service) DeleteLabel(ctx context.Context, actor, workspace, id uuid.UUID) error {
 	if err := s.checkWorkspace(ctx, actor, workspace, true); err != nil {
 		return err
@@ -131,12 +134,9 @@ func (s *Service) DeleteLabel(ctx context.Context, actor, workspace, id uuid.UUI
 	if err != nil {
 		return err
 	}
-	proofs, err := s.repositoryProofs(ctx, actor, workspace, repos)
+	proofs, err := s.repositoryProofs(ctx, actor, workspace, repos, s.access.UsableInstallation)
 	if err != nil {
 		return err
-	}
-	if len(proofs) != len(repos) {
-		return apperr.ErrForbidden
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -144,7 +144,8 @@ func (s *Service) DeleteLabel(ctx context.Context, actor, workspace, id uuid.UUI
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
-	if _, err := lockWorkspace(ctx, q, actor, workspace, true); err != nil {
+	locked, err := lockWorkspace(ctx, q, actor, workspace, true)
+	if err != nil {
 		return err
 	}
 	// Recheck all affected repositories while task and label mutations are
@@ -154,14 +155,17 @@ func (s *Service) DeleteLabel(ctx context.Context, actor, workspace, id uuid.UUI
 		return err
 	}
 	for _, repo := range currentRepos {
-		installation, ok := proofs[repo]
-		if !ok {
-			return apperr.ErrForbidden
-		}
-		if err := lockRepo(ctx, q, workspace, repo, installation); errors.Is(err, apperr.ErrNotFound) {
-			return apperr.ErrForbidden
-		} else if err != nil {
+		current, err := q.LockTaskRepository(ctx, sqlc.LockTaskRepositoryParams{WorkspaceID: workspace, ID: repo})
+		if err != nil {
 			return err
+		}
+		proof, ok := proofs[repo]
+		allowed := ok && current.State == proof.State && current.GithubInstallationID == proof.Installation
+		if current.State != "active" {
+			allowed = locked.Role == "owner" || locked.Role == "admin"
+		}
+		if !allowed {
+			return apperr.ErrForbidden
 		}
 	}
 	if err := q.BumpTasksForDeletedLabel(ctx, sqlc.BumpTasksForDeletedLabelParams{WorkspaceID: workspace, LabelID: id}); err != nil {

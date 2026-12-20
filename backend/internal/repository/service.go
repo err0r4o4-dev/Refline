@@ -29,6 +29,9 @@ const (
 	parallel     = 8
 )
 
+// ErrStateChanged means the repository changed state while GitHub responded. A retry sees the new state.
+var ErrStateChanged = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository state changed. Refresh and try again"}
+
 var errNotConnected = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not connected"}
 
 type Repository struct {
@@ -464,31 +467,52 @@ func (s *Service) Get(ctx context.Context, actor, id uuid.UUID) (Repository, err
 	return merge(id, current.row.WorkspaceID, current.row.State, current.remote), nil
 }
 
+// Proof is the local repository state under which GitHub access was confirmed.
+// The caller rechecks it under its local transaction lock.
+type Proof struct {
+	Installation int64
+	State        string
+}
+
+func (p Proof) Active() bool { return p.State == "active" }
+
 // UsableInstallation proves current access to an active, connected repository.
-// The caller rechecks the returned installation ID under its local transaction lock.
-func (s *Service) UsableInstallation(ctx context.Context, actor, workspace, id uuid.UUID) (int64, error) {
+func (s *Service) UsableInstallation(ctx context.Context, actor, workspace, id uuid.UUID) (Proof, error) {
+	return s.prove(ctx, actor, workspace, id, false)
+}
+
+// ReadableInstallation also accepts an inactive repository. The GitHub check stays the same, so that
+// disconnecting a public repository does not open its tasks to more people.
+func (s *Service) ReadableInstallation(ctx context.Context, actor, workspace, id uuid.UUID) (Proof, error) {
+	return s.prove(ctx, actor, workspace, id, true)
+}
+
+func (s *Service) prove(ctx context.Context, actor, workspace, id uuid.UUID, allowInactive bool) (Proof, error) {
 	row, err := s.memberRepository(ctx, actor, id, false)
 	if err != nil {
-		return 0, err
+		return Proof{}, err
 	}
-	if row.WorkspaceID != workspace || row.State != "active" {
-		return 0, apperr.ErrNotFound
+	if row.WorkspaceID != workspace || (row.State != "active" && !allowInactive) {
+		return Proof{}, apperr.ErrNotFound
 	}
 	token, err := s.tokens.GitHubToken(ctx, actor)
 	if err != nil {
-		return 0, err
+		return Proof{}, err
 	}
 	if _, err := LookupInstalled(ctx, s.provider, token, row.GithubInstallationID, row.GithubRepoID, row.OwnerName, row.RepoName); err != nil {
-		return 0, err
+		return Proof{}, err
 	}
 	current, err := s.memberRepository(ctx, actor, id, false)
 	if err != nil {
-		return 0, err
+		return Proof{}, err
 	}
-	if current.WorkspaceID != workspace || current.State != "active" || current.GithubInstallationID != row.GithubInstallationID || current.GithubRepoID != row.GithubRepoID {
-		return 0, apperr.ErrNotFound
+	if current.State != row.State {
+		return Proof{}, ErrStateChanged
 	}
-	return current.GithubInstallationID, nil
+	if current.WorkspaceID != workspace || current.GithubInstallationID != row.GithubInstallationID || current.GithubRepoID != row.GithubRepoID {
+		return Proof{}, apperr.ErrNotFound
+	}
+	return Proof{Installation: current.GithubInstallationID, State: current.State}, nil
 }
 
 func (s *Service) Disconnect(ctx context.Context, actor, id uuid.UUID) (Repository, error) {

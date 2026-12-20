@@ -243,6 +243,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 	}
 	testRemovedAssignee(f, owner, member, space.ID, repo.ID, destination.ID)
 	testTaskLocks(f, owner, member, space.ID, repo.ID, destination.ID)
+	testInactiveRepository(f, owner, member, space.ID, repo.ID, destination.ID)
 }
 
 // A removed member keeps historical assignments. They must not block other
@@ -358,7 +359,9 @@ func testTaskLocks(f fixture04, owner, member client, space, low, high uuid.UUID
 	tx = hold(holdRepository, low)
 	done = start(owner, "PATCH", path, fmt.Sprintf(`{"version":%d,"title":"Suspended"}`, item.Version))
 	f.deliver("installation", "task-lock-suspend", `{"action":"suspend","installation":{"id":11},"sender":{"id":1}}`, f.secret, 202)
-	finish(tx, done, 404)
+	if got := code(f.t, finish(tx, done, 409)); got != "repository_unavailable" {
+		f.t.Fatalf("suspended update code %q", got)
+	}
 	if f.count("SELECT count(*) FROM github_installations WHERE github_installation_id=11 AND state='unavailable'") != 1 {
 		f.t.Fatal("suspension was not recorded")
 	}
@@ -366,4 +369,104 @@ func testTaskLocks(f fixture04, owner, member client, space, low, high uuid.UUID
 	if got := decode[task.Task](f.t, owner.call("GET", path, "", 200)); got.Version != item.Version || got.Title != item.Title {
 		f.t.Fatal("suspended update changed the task")
 	}
+}
+
+// Tasks in an inactive repository stay readable and can move to an active one.
+// Nothing else about them can change. GitHub access is still required, and a
+// user token has none while the App installation is suspended.
+func testInactiveRepository(f fixture04, owner, member client, space, active, inactive uuid.UUID) {
+	f.t.Helper()
+	base := "workspaces/" + space.String()
+	label := decode[task.Label](f.t, owner.call("POST", base+"/labels", `{"name":"Inactive","color":"#123456"}`, 201))
+	create := func(title string) task.Task {
+		f.t.Helper()
+		body := fmt.Sprintf(`{"repository_id":"%s","title":"%s","label_ids":["%s"]}`, inactive, title, label.ID)
+		return decode[task.Task](f.t, owner.call("POST", base+"/tasks", body, 201))
+	}
+	moving, staying := create("Moving"), create("Staying")
+	if moving.RepositoryState != "active" {
+		f.t.Fatalf("new task repository state %q", moving.RepositoryState)
+	}
+	path, stayingPath := "tasks/"+moving.ID.String(), "tasks/"+staying.ID.String()
+	patch := func(c client, item task.Task, fields string, want int) []byte {
+		f.t.Helper()
+		return c.call("PATCH", "tasks/"+item.ID.String(), fmt.Sprintf(`{"version":%d,%s}`, item.Version, fields), want)
+	}
+	readOnly := func(state string) {
+		f.t.Helper()
+		if got := decode[task.Task](f.t, owner.call("GET", path, "", 200)); got.RepositoryState != state || got.Version != moving.Version {
+			f.t.Fatalf("inactive task %+v, want state %s", got, state)
+		}
+		page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"/tasks?label_id="+label.ID.String(), "", 200))
+		if len(page.Items) != 2 || page.Items[0].RepositoryState != state {
+			f.t.Fatalf("inactive tasks are not listed: %+v", page.Items)
+		}
+		for _, fields := range []string{`"title":"Changed"`, `"status":"done"`, `"before_task_id":null`, fmt.Sprintf(`"repository_id":"%s"`, inactive)} {
+			if got := code(f.t, patch(owner, moving, fields, 409)); got != "repository_unavailable" {
+				f.t.Fatalf("inactive update code %q", got)
+			}
+		}
+		if got := code(f.t, owner.call("DELETE", fmt.Sprintf("%s?version=%d", path, moving.Version), "", 409)); got != "repository_unavailable" {
+			f.t.Fatalf("inactive archive code %q", got)
+		}
+		member.call("GET", path, "", 404)
+		if page := decode[repository.Page[task.Task]](f.t, member.call("GET", base+"/tasks?label_id="+label.ID.String(), "", 200)); len(page.Items) != 0 {
+			f.t.Fatal("inactive repository exposed tasks without GitHub access")
+		}
+	}
+	f.deliver("installation", "task-inactive-suspend", `{"action":"suspend","installation":{"id":11},"sender":{"id":1}}`, f.secret, 202)
+	readOnly("unavailable") // The App can still reach the repository, as after a missed webhook.
+	patch(owner, moving, fmt.Sprintf(`"repository_id":"%s"`, active), 404)
+	f.github.set(func() { f.github.suspended = map[int64]bool{11: true} })
+	owner.call("GET", path, "", 404)
+	if page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"/tasks?label_id="+label.ID.String(), "", 200)); len(page.Items) != 0 {
+		f.t.Fatal("suspended installation exposed tasks")
+	}
+	f.github.set(func() { f.github.suspended = nil })
+	f.deliver("installation", "task-inactive-unsuspend", `{"action":"unsuspend","installation":{"id":11},"sender":{"id":1}}`, f.secret, 202)
+	owner.call("DELETE", "repositories/"+inactive.String(), "", 200)
+	readOnly("disconnected")
+
+	// An active repository cannot lose a task to an inactive one.
+	other := decode[task.Task](f.t, owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Active"}`, active), 201))
+	patch(owner, other, fmt.Sprintf(`"repository_id":"%s"`, inactive), 404)
+
+	// A public repository is readable by anyone, but that alone gives no access
+	// to its tasks: the App installation must still list it for the user.
+	f.github.set(func() { f.github.repos[102].installation = 99 })
+	owner.call("GET", path, "", 404)
+	f.github.set(func() { f.github.repos[102].installation = 11 })
+
+	// A state change during a list is a conflict, not a silently shorter page.
+	owner.call("POST", base+"/repositories", `{"github_repo_id":"102","github_installation_id":"11"}`, 201)
+	f.github.set(func() {
+		f.github.onRepository = func() { f.exec("UPDATE repositories SET state='disconnected' WHERE id=$1", inactive) }
+	})
+	if got := code(f.t, owner.call("GET", base+"/tasks?label_id="+label.ID.String(), "", 409)); got != "repository_unavailable" {
+		f.t.Fatalf("changed repository state code %q", got)
+	}
+	readOnly("disconnected")
+
+	// Moving needs GitHub access to the inactive source.
+	patch(member, moving, fmt.Sprintf(`"repository_id":"%s"`, active), 404)
+	moved := decode[task.Task](f.t, patch(owner, moving, fmt.Sprintf(`"repository_id":"%s"`, active), 200))
+	if moved.RepositoryID != active || moved.RepositoryState != "active" || len(moved.LabelIDs) != 1 {
+		f.t.Fatalf("inactive task did not move: %+v", moved)
+	}
+	patch(owner, moved, `"title":"Editable again"`, 200)
+
+	// Members cannot change tasks in the inactive repository through a label,
+	// even with GitHub access. Admins can, even without it, because the
+	// repository may no longer exist.
+	f.github.set(func() { f.github.repos[102].access[3] = repository.Push })
+	member.call("GET", stayingPath, "", 200)
+	member.call("DELETE", base+"/labels/"+label.ID.String(), "", 403)
+	f.github.set(func() { delete(f.github.repos[102].access, 3) })
+	f.exec("UPDATE workspace_members SET role='admin' WHERE workspace_id=$1 AND user_id=$2", space, member.id)
+	member.call("DELETE", base+"/labels/"+label.ID.String(), "", 204)
+	if got := decode[task.Task](f.t, owner.call("GET", stayingPath, "", 200)); len(got.LabelIDs) != 0 || got.Version != staying.Version+1 {
+		f.t.Fatalf("label removal did not update the inactive task: %+v", got)
+	}
+	f.github.set(func() { delete(f.github.repos[102].access, 1) })
+	owner.call("GET", stayingPath, "", 404)
 }
