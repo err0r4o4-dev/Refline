@@ -5,8 +5,10 @@ import { useEffect,useRef,useState } from 'react';
 import { Dialog } from '@/components/dialog';
 import { Icon } from '@/components/icon';
 import { LoadingState } from '@/components/loading-state';
+import { LocaleToggle } from '@/components/locale-toggle';
 import { RequestError } from '@/components/request-error';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
 import { ActivityPanel } from '../activity/activity-panel';
 import { api,type Profile,type Repository,type Workspace } from '../auth/api';
@@ -23,6 +25,7 @@ import { WorkspaceNav } from './workspace-nav';
 import { WorkspaceSwitcher } from './workspace-switcher';
 
 export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initialRepository}:{initialProfile:Profile;id:string;section:Section;taskId?:string;settingsTab?:'integrations';initialRepository?:string}) {
+  const t=useT();
   const [profile,setProfile]=useState(initialProfile);
   const [collapsed,setCollapsed]=useState(false);
   const [menuOpen,setMenuOpen]=useState(false);
@@ -49,24 +52,25 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initi
   const selecting=repositories.isPending||(tasks&&!!taskId&&linkedTask.isPending)||requestedDetail.isFetching&&!listedRepository&&!extra;
   const nav={id,workspace:workspace.data,section,profile,account,repository,workspaces:<WorkspaceSwitcher items={workspaceList.items} current={workspace.data} id={id} section={section}/>};
   return <div className="hub">
-    {!collapsed&&<aside className="sidebar" aria-label="Sidebar"><WorkspaceNav {...nav}/></aside>}
+    {!collapsed&&<aside className="sidebar" aria-label={t('nav.sidebar')}><WorkspaceNav {...nav}/></aside>}
     <div className="hub-body">
       <header className="topbar">
         <div className="breadcrumb">
-          <button type="button" className="icon-button sidebar-toggle" aria-expanded={!collapsed} onClick={()=>setCollapsed(value=>!value)}><Icon name="menu"/><span className="sr-only">Toggle sidebar</span></button>
-          <button type="button" className="icon-button menu-toggle" aria-haspopup="dialog" onClick={()=>setMenuOpen(true)}><Icon name="menu"/><span className="sr-only">Open menu</span></button>
+          <button type="button" className="icon-button sidebar-toggle" aria-expanded={!collapsed} onClick={()=>setCollapsed(value=>!value)}><Icon name="menu"/><span className="sr-only">{t('nav.toggleSidebar')}</span></button>
+          <button type="button" className="icon-button menu-toggle" aria-haspopup="dialog" onClick={()=>setMenuOpen(true)}><Icon name="menu"/><span className="sr-only">{t('nav.openMenu')}</span></button>
           {workspace.data&&<span className="breadcrumb-workspace">{workspace.data.name}</span>}
         </div>
         <div className="topbar-actions">
           {tasks&&<TaskSearch value={search} onChange={setSearch}/>}
+          <LocaleToggle/>
           <ThemeToggle disabled={account.changeTheme.isPending} onChange={theme=>account.changeTheme.mutate(theme)}/>
         </div>
         <RequestError error={account.changeTheme.error}/><RequestError error={account.logout.error}/>
       </header>
       <main className="hub-main">
-        {workspace.isPending&&<LoadingState label="Loading workspace…"/>}
+        {workspace.isPending&&<LoadingState label={t('workspace.loading')}/>}
         {workspace.error&&<div className="hub-page"><RequestError error={workspace.error} onRetry={()=>workspace.refetch()}/></div>}
-        {workspace.data&&((tasks||section==='branches')&&selecting?<LoadingState label="Loading repositories…"/>:tasks
+        {workspace.data&&((tasks||section==='branches')&&selecting?<LoadingState label={t('workspace.loadingRepositories')}/>:tasks
           ?<TasksPanel {...props} branchTemplate={workspace.data.branch_template} key={section} mine={section==='my-tasks'} search={search} onSearch={setSearch} repository={repository} selectedRepository={selectedRepository} onRepositoryChange={setRepository} initialTask={taskId}/>
           :<div className="hub-page">
             {section==='overview'&&<OverviewPanel {...props}/>}
@@ -77,8 +81,8 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initi
           </div>)}
       </main>
     </div>
-    {menuOpen&&<Dialog title="Menu" className="nav-drawer" closable={false} onDismiss={()=>setMenuOpen(false)}>
-      <button type="button" className="icon-button nav-drawer-close" onClick={()=>setMenuOpen(false)}><Icon name="close"/><span className="sr-only">Close menu</span></button>
+    {menuOpen&&<Dialog title={t('nav.menu')} className="nav-drawer" closable={false} onDismiss={()=>setMenuOpen(false)}>
+      <button type="button" className="icon-button nav-drawer-close" onClick={()=>setMenuOpen(false)}><Icon name="close"/><span className="sr-only">{t('nav.closeMenu')}</span></button>
       <WorkspaceNav {...nav} onNavigate={()=>setMenuOpen(false)}/>
     </Dialog>}
   </div>;
@@ -94,5 +98,6 @@ function TaskSearch({value,onChange}:{value:string;onChange:(value:string)=>void
     document.addEventListener('keydown',shortcut);
     return ()=>document.removeEventListener('keydown',shortcut);
   },[]);
-  return <div className="search-box"><Icon name="search"/><input ref={input} type="search" aria-label="Search tasks" aria-keyshortcuts="Control+K Meta+K" placeholder="Search" value={value} maxLength={160} onChange={event=>onChange(event.target.value)}/><kbd aria-hidden="true">Ctrl K</kbd></div>;
+  const t=useT();
+  return <div className="search-box"><Icon name="search"/><input ref={input} type="search" aria-label={t('search.tasks')} aria-keyshortcuts="Control+K Meta+K" placeholder={t('search.placeholder')} value={value} maxLength={160} onChange={event=>onChange(event.target.value)}/><kbd aria-hidden="true">Ctrl K</kbd></div>;
 }

@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import { useState } from 'react';
+import { useT } from '@/lib/i18n/provider';
 
 const tones=5;
 
@@ -26,9 +27,10 @@ export function Avatar({id,name,imageUrl,decorative=false}:Person&{decorative?:b
 }
 
 export function AvatarGroup({people,max=4,label}:{people:Person[];max?:number;label:string}) {
+  const t=useT();
   const rest=people.length-max;
   return <span className="avatar-group" role="group" aria-label={label}>
     {people.slice(0,max).map(person=><Avatar key={person.id} {...person}/>)}
-    {rest>0&&<span className="avatar" role="img" aria-label={`${rest} more`}>+{rest}</span>}
+    {rest>0&&<span className="avatar" role="img" aria-label={t('common.more',{count:rest})}>+{rest}</span>}
   </span>;
 }

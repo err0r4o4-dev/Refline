@@ -1,4 +1,6 @@
 import type { components } from '@/lib/api-types';
+import { intlLocale,type Locale } from '@/lib/i18n/locale';
+import type { MessageKey } from '@/lib/i18n/messages/en';
 
 export type Task=components['schemas']['Task'];
 export type TaskCreate=components['schemas']['TaskCreate'];
@@ -8,12 +10,15 @@ export type TaskUpdate=components['schemas']['TaskUpdate'];
 export type Status=Task['status'];
 export type Priority=Task['priority'];
 export const inactiveRepositoryNames={unavailable:'Repository unavailable',disconnected:'Repository disconnected'} as const;
+export const inactiveRepositoryKeys={unavailable:'repo.unavailable',disconnected:'repo.disconnectedName'} as const satisfies Record<keyof typeof inactiveRepositoryNames,MessageKey>;
 export const statuses=['todo','in_progress','done'] as const;
 export const priorities=['urgent','high','medium','low'] as const;
 export const taskTypes=['feature','fix','hotfix','refactor','docs','test','chore'] as const satisfies readonly TaskType[];
 export const taskTypeNames:Record<TaskType,string>={feature:'Feature',fix:'Fix',hotfix:'Hotfix',refactor:'Refactor',docs:'Docs',test:'Test',chore:'Chore'};
 export const statusNames:Record<Status,string>={todo:'To do',in_progress:'In progress',done:'Done'};
 export const priorityNames:Record<Priority,string>={urgent:'Urgent',high:'High',medium:'Medium',low:'Low'};
+export const taskStatusKeys={todo:'status.todo',in_progress:'status.in_progress',done:'status.done'} as const satisfies Record<Status,MessageKey>;
+export const priorityKeys={urgent:'priority.urgent',high:'priority.high',medium:'priority.medium',low:'priority.low'} as const satisfies Record<Priority,MessageKey>;
 
 export function compareTaskPosition(a:Pick<Task,'position'|'id'>,b:Pick<Task,'position'|'id'>) {
   const difference=BigInt(a.position)-BigInt(b.position);
@@ -35,6 +40,7 @@ export function taskChanges(task:Task,input:TaskFormInput):TaskUpdate {
 
 export const sortNames={position:'Board order',priority:'Priority',due_date:'Due date',title:'Title'} as const;
 export type Sort=keyof typeof sortNames;
+export const sortKeys={position:'sort.position',priority:'sort.priority',due_date:'sort.due_date',title:'sort.title'} as const satisfies Record<Sort,MessageKey>;
 
 // Orders loaded tasks only. Ties and the default keep the board position.
 export function sortTasks(tasks:Task[],sort:Sort):Task[] {
@@ -47,17 +53,16 @@ export function sortTasks(tasks:Task[],sort:Sort):Task[] {
   });
 }
 
-const dateFormat=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
-const shortDateFormat=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
-export function formatDueDate(date:string) { return dateFormat.format(new Date(`${date}T00:00:00Z`)); }
+const dateLocale=(locale:Locale)=>locale==='th'?intlLocale.th:'en-US';
+export function formatDueDate(date:string,locale:Locale='en') { return new Intl.DateTimeFormat(dateLocale(locale),{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(`${date}T00:00:00Z`)); }
 // Cards have little room, so they show the year only when it is not the current one.
-export function formatCardDate(date:string,now=new Date()) { return date.startsWith(`${now.getFullYear()}-`)?shortDateFormat.format(new Date(`${date}T00:00:00Z`)):formatDueDate(date); }
+export function formatCardDate(date:string,now=new Date(),locale:Locale='en') { return date.startsWith(`${now.getFullYear()}-`)?new Intl.DateTimeFormat(dateLocale(locale),{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(`${date}T00:00:00Z`)):formatDueDate(date,locale); }
 
-export type TaskGroup={id:'overdue'|'today'|'upcoming'|'unscheduled'|'completed';label:string;tasks:Task[]};
+export type TaskGroup={id:'overdue'|'today'|'upcoming'|'unscheduled'|'completed';label:string;labelKey:MessageKey;tasks:Task[]};
 
 // Groups tasks by due date. The date is the local calendar day as YYYY-MM-DD.
 export function groupTasks(tasks:Task[],today:string):TaskGroup[] {
-  const groups:TaskGroup[]=[{id:'overdue',label:'Overdue',tasks:[]},{id:'today',label:'Today',tasks:[]},{id:'upcoming',label:'Upcoming',tasks:[]},{id:'unscheduled',label:'No due date',tasks:[]},{id:'completed',label:'Completed',tasks:[]}];
+  const groups:TaskGroup[]=[{id:'overdue',label:'Overdue',labelKey:'tasks.group.overdue',tasks:[]},{id:'today',label:'Today',labelKey:'tasks.group.today',tasks:[]},{id:'upcoming',label:'Upcoming',labelKey:'tasks.group.upcoming',tasks:[]},{id:'unscheduled',label:'No due date',labelKey:'tasks.group.unscheduled',tasks:[]},{id:'completed',label:'Completed',labelKey:'tasks.group.completed',tasks:[]}];
   for(const task of tasks){
     const id=task.status==='done'?'completed':!task.due_date?'unscheduled':task.due_date<today?'overdue':task.due_date===today?'today':'upcoming';
     groups.find(group=>group.id===id)?.tasks.push(task);

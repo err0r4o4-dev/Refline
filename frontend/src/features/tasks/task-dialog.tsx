@@ -7,35 +7,38 @@ import { Dialog } from '@/components/dialog';
 import { LoadingState } from '@/components/loading-state';
 import { RequestError } from '@/components/request-error';
 import { LoadMore } from '@/components/load-more';
+import { msg } from '@/lib/i18n/locale';
+import { useT } from '@/lib/i18n/provider';
 import type { Member,Repository } from '../auth/api';
-import { priorities,priorityNames,statuses,statusNames,taskTypes,taskTypeNames,type Task,type TaskFormInput } from './task-model';
+import { priorities,priorityKeys,statuses,taskStatusKeys,taskTypes,taskTypeNames,type Task,type TaskFormInput } from './task-model';
 
-const schema=z.object({repository_id:z.string(),title:z.string().trim().min(1,'Enter a title').max(160),description:z.string().max(6000),status:z.enum(statuses),priority:z.enum(priorities),task_type:z.union([z.enum(taskTypes),z.literal('')]),assignee_ids:z.array(z.string()).max(50),due_date:z.string()});
+const schema=z.object({repository_id:z.string(),title:z.string().trim().min(1,'validation.title').max(160),description:z.string().max(6000),status:z.enum(statuses),priority:z.enum(priorities),task_type:z.union([z.enum(taskTypes),z.literal('')]),assignee_ids:z.array(z.string()).max(50),due_date:z.string()});
 type Values=z.infer<typeof schema>;
 export type Options<T>={items:T[];isPending:boolean;error:Error|null;refetch:()=>unknown;hasNextPage:boolean;isFetchingNextPage:boolean;fetchNextPage:()=>unknown};
 
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 
 export function TaskDialog({task,currentUserId,initialStatus,initialRepository,repositories,members,busy,error,onDismiss,onSave}:{task?:Task;currentUserId:string;initialStatus?:Task['status'];initialRepository?:string;repositories:Options<Repository>;members:Options<Member>;busy:boolean;error:Error|null;onDismiss:()=>void;onSave:(data:TaskFormInput)=>void}) {
-  const form=useForm<Values>({resolver:zodResolver(schema.refine(values=>!!task&&!task.task_type||!!values.task_type,{path:['task_type'],message:'Select a task type.'})),defaultValues:{repository_id:task?.repository_id??initialRepository??'',title:task?.title??'',description:task?.description??'',status:task?.status??initialStatus??'todo',priority:task?.priority??'medium',task_type:task?.task_type??'',assignee_ids:task?.assignee_ids??[currentUserId],due_date:task?task.due_date??'':today()}});
+  const t=useT();
+  const form=useForm<Values>({resolver:zodResolver(schema.refine(values=>!!task&&!task.task_type||!!values.task_type,{path:['task_type'],message:'validation.taskType'})),defaultValues:{repository_id:task?.repository_id??initialRepository??'',title:task?.title??'',description:task?.description??'',status:task?.status??initialStatus??'todo',priority:task?.priority??'medium',task_type:task?.task_type??'',assignee_ids:task?.assignee_ids??[currentUserId],due_date:task?task.due_date??'':today()}});
   const errors=form.formState.errors;
   const selectedRepo=task && !repositories.items.some(repo=>repo.id===task.repository_id)?task.repository_id:null;
-  return <Dialog title={task?`Edit ${task.display_id}`:'New task'} className="task-dialog" busy={busy} onDismiss={onDismiss}>
-    <form onSubmit={form.handleSubmit(({task_type,...values})=>{const repository_id=values.repository_id||repositories.items.find(repo=>repo.state==='active')?.id;if(!repository_id){form.setError('repository_id',{message:'No active repository available.'});return;}onSave({...values,repository_id,...(task_type?{task_type}:{}),due_date:values.due_date||null});})}>
+  return <Dialog title={task?t('task.edit',{id:task.display_id}):t('task.new')} className="task-dialog" busy={busy} onDismiss={onDismiss}>
+    <form onSubmit={form.handleSubmit(({task_type,...values})=>{const repository_id=values.repository_id||repositories.items.find(repo=>repo.state==='active')?.id;if(!repository_id){form.setError('repository_id',{message:'task.noActiveRepository'});return;}onSave({...values,repository_id,...(task_type?{task_type}:{}),due_date:values.due_date||null});})}>
       <fieldset disabled={busy} className="task-form-fields">
-        <label htmlFor="task-title">Title</label><input id="task-title" autoFocus maxLength={160} {...form.register('title')} aria-invalid={!!errors.title}/>{errors.title&&<p className="form-error" role="alert">{errors.title.message}</p>}
-        <label htmlFor="task-description">Description</label><textarea id="task-description" rows={4} maxLength={6000} {...form.register('description')}/>
-        <label htmlFor="task-type">Task type</label><select id="task-type" {...form.register('task_type')} aria-required={!task||!!task.task_type} aria-invalid={!!errors.task_type} aria-describedby={errors.task_type?'task-type-error':undefined}>{!task?.task_type&&<option value="">{task?'Unclassified':'Select task type'}</option>}{taskTypes.map(type=><option key={type} value={type}>{taskTypeNames[type]}</option>)}</select>
-        {errors.task_type&&<p id="task-type-error" className="form-error" role="alert">{errors.task_type.message}</p>}
-        <div className="task-form-row"><div><label htmlFor="task-status">Status</label><select id="task-status" {...form.register('status')}>{statuses.map(status=><option key={status} value={status}>{statusNames[status]}</option>)}</select></div><div><label htmlFor="task-priority">Priority</label><select id="task-priority" {...form.register('priority')}>{priorities.map(priority=><option key={priority} value={priority}>{priorityNames[priority]}</option>)}</select></div></div>
-        <div className="task-form-row"><div><label htmlFor="task-due">Due date</label><input id="task-due" type="date" {...form.register('due_date')}/></div></div>
-        {errors.repository_id&&<p className="form-error" role="alert">{errors.repository_id.message}</p>}
+        <label htmlFor="task-title">{t('task.title')}</label><input id="task-title" autoFocus maxLength={160} {...form.register('title')} aria-invalid={!!errors.title}/>{errors.title&&<p className="form-error" role="alert">{msg(t,errors.title.message)}</p>}
+        <label htmlFor="task-description">{t('task.description')}</label><textarea id="task-description" rows={4} maxLength={6000} {...form.register('description')}/>
+        <label htmlFor="task-type">{t('task.type')}</label><select id="task-type" {...form.register('task_type')} aria-required={!task||!!task.task_type} aria-invalid={!!errors.task_type} aria-describedby={errors.task_type?'task-type-error':undefined}>{!task?.task_type&&<option value="">{task?t('task.unclassified'):t('task.selectType')}</option>}{taskTypes.map(type=><option key={type} value={type}>{taskTypeNames[type]}</option>)}</select>
+        {errors.task_type&&<p id="task-type-error" className="form-error" role="alert">{msg(t,errors.task_type.message)}</p>}
+        <div className="task-form-row"><div><label htmlFor="task-status">{t('task.status')}</label><select id="task-status" {...form.register('status')}>{statuses.map(status=><option key={status} value={status}>{t(taskStatusKeys[status])}</option>)}</select></div><div><label htmlFor="task-priority">{t('task.priority')}</label><select id="task-priority" {...form.register('priority')}>{priorities.map(priority=><option key={priority} value={priority}>{t(priorityKeys[priority])}</option>)}</select></div></div>
+        {errors.repository_id&&<p className="form-error" role="alert">{msg(t,errors.repository_id.message)}</p>}
         <div className="task-form-row">
-        <div><label htmlFor="task-assignee">Assignee</label><Controller control={form.control} name="assignee_ids" render={({field})=><select id="task-assignee" value={field.value[0]??''} onChange={event=>field.onChange(event.target.value?[event.target.value,...field.value.slice(1).filter(id=>id!==event.target.value)]:[])}><option value="">Unassigned</option>{members.items.map(member=><option key={member.user.id} value={member.user.id}>{member.user.username}{member.user.id===currentUserId?' (you)':''}</option>)}{field.value[0]&&!members.items.some(member=>member.user.id===field.value[0])&&<option value={field.value[0]}>Previous assignee</option>}</select>}/>{members.isPending&&<LoadingState inline label="Loading members…"/>}<RequestError error={members.error} onRetry={members.refetch}/><LoadMore query={members}/>{errors.assignee_ids&&<p role="alert" className="form-error">Choose up to 50 assignees.</p>}</div>
+        <div><label htmlFor="task-assignee">{t('task.assignee')}</label><Controller control={form.control} name="assignee_ids" render={({field})=><select id="task-assignee" value={field.value[0]??''} onChange={event=>field.onChange(event.target.value?[event.target.value,...field.value.slice(1).filter(id=>id!==event.target.value)]:[])}><option value="">{t('task.unassigned')}</option>{members.items.map(member=><option key={member.user.id} value={member.user.id}>{member.user.username}{member.user.id===currentUserId?` ${t('task.you')}`:''}</option>)}{field.value[0]&&!members.items.some(member=>member.user.id===field.value[0])&&<option value={field.value[0]}>{t('task.previousAssignee')}</option>}</select>}/>{members.isPending&&<LoadingState inline label={t('members.loading')}/>}<RequestError error={members.error} onRetry={members.refetch}/><LoadMore query={members}/>{errors.assignee_ids&&<p role="alert" className="form-error">{t('task.assigneeLimit')}</p>}</div>
+        <div><label htmlFor="task-due">{t('task.dueDate')}</label><input id="task-due" type="date" {...form.register('due_date')}/></div>
         </div>
       </fieldset>
       <RequestError error={error}/>
-      <div className="dialog-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onDismiss}>Cancel</button><button type="submit" className="primary-button" disabled={busy}>{busy?'Saving…':task?'Save changes':'Create task'}</button></div>
+      <div className="dialog-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onDismiss}>{t('common.cancel')}</button><button type="submit" className="primary-button" disabled={busy}>{busy?t('common.saving'):task?t('common.save'):t('task.create')}</button></div>
     </form>
   </Dialog>;
 }

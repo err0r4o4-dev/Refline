@@ -160,7 +160,7 @@ func (s *CreationService) Create(ctx context.Context, actor, taskID, key uuid.UU
 	if !primaryProof.Active() {
 		return Operation{}, false, repository.ErrStateChanged
 	}
-	if workspace.ValidateBranchName(space.BranchTemplate, "", row.TaskNumber, input.BranchName) != nil {
+	if workspace.ValidateManualBranchName(input.BranchName) != nil {
 		return Operation{}, false, apperr.ErrInvalid
 	}
 	target, err := s.access.BranchTarget(ctx, actor, row.WorkspaceID, input.RepositoryID, true)
@@ -246,11 +246,11 @@ func (s *CreationService) reserve(ctx context.Context, actor uuid.UUID, task sql
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := s.q.WithTx(tx)
-	template, err := lockContext(ctx, q, actor, task, proofs)
+	_, err = lockContext(ctx, q, actor, task, proofs)
 	if err != nil {
 		return sqlc.Branch{}, false, err
 	}
-	if workspace.ValidateBranchName(template, "", task.TaskNumber, input.BranchName) != nil {
+	if workspace.ValidateManualBranchName(input.BranchName) != nil {
 		return sqlc.Branch{}, false, apperr.ErrInvalid
 	}
 	if input.SuggestionID != nil {

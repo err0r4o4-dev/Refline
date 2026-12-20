@@ -17,11 +17,13 @@ const options={items:[repo],isPending:false,error:null,refetch:vi.fn(),hasNextPa
 const remoteOptions={...options,items:[{name:'main',sha:'abc',protected:true},{name:'develop',sha:'def',protected:false}]};
 beforeEach(()=>{vi.mocked(usePages).mockReturnValue(remoteOptions as unknown as ReturnType<typeof usePages>);});
 
-it('allows manual input when the provider fails and validates the workspace convention',()=>{
+it('allows manual input when the provider fails and accepts any git-safe name, not only the workspace template',()=>{
   render(<BranchNameDialog task={task} template="{type}/{task_number}-{slug}" repositories={options} userId="user" busy={false} error={new Error('AI unavailable')} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
   fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/024-login'}});
   expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(false);
-  fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/025-login'}});
+  fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'my-own-name'}});
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(false);
+  fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'Bad Name'}});
   expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(true);
 });
 

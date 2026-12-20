@@ -3,10 +3,12 @@
 import Link from 'next/link';
 import { useEffect,useId,useRef,useState } from 'react';
 import { Icon } from '@/components/icon';
+import { useT } from '@/lib/i18n/provider';
 import type { Workspace } from '../auth/api';
 import type { Section } from './sections';
 
 export function WorkspaceSwitcher({items,current,id,section,onNavigate}:{items:Workspace[];current?:Workspace;id:string;section:Section;onNavigate?:()=>void}) {
+  const t=useT();
   const [open,setOpen]=useState(false);
   const container=useRef<HTMLDivElement>(null);
   const trigger=useRef<HTMLButtonElement>(null);
@@ -21,11 +23,11 @@ export function WorkspaceSwitcher({items,current,id,section,onNavigate}:{items:W
     return ()=>document.removeEventListener('pointerdown',dismiss);
   },[open]);
   return <div ref={container} className="workspace-switcher" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false);}} onKeyDown={event=>{if(open&&event.key==='Escape'){event.stopPropagation();setOpen(false);trigger.current?.focus();}}}>
-    <button ref={trigger} type="button" className="workspace-switcher-trigger" aria-label="Workspace" aria-expanded={open} aria-controls={panelId} onClick={()=>setOpen(value=>!value)}>
-      <Icon name="box"/><span>{current?.name??'Loading workspace…'}</span><Icon name="chevron"/>
+    <button ref={trigger} type="button" className="workspace-switcher-trigger" aria-label={t('workspace.one')} aria-expanded={open} aria-controls={panelId} onClick={()=>setOpen(value=>!value)}>
+      <Icon name="box"/><span>{current?.name??t('workspace.loading')}</span><Icon name="chevron"/>
     </button>
     <div id={panelId} className="workspace-switcher-panel" hidden={!open}>
-      <p className="workspace-switcher-label">Workspaces</p>
+      <p className="workspace-switcher-label">{t('workspace.many')}</p>
       {options.map(item=><Link key={item.id} href={`/workspaces/${item.id}/${section}`} className="workspace-switcher-item" aria-current={item.id===id?'true':undefined} onClick={()=>{setOpen(false);onNavigate?.();}}><span>{item.name}</span>{item.id===id&&<Icon name="check"/>}</Link>)}
     </div>
   </div>;

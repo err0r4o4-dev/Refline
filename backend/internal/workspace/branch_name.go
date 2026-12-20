@@ -16,6 +16,14 @@ func ValidBranchType(value string) bool { return branchTypePattern.MatchString(v
 // ValidateNamingTemplate exposes the workspace naming policy to the branch service.
 func ValidateNamingTemplate(template string) error { return validateTemplate(template) }
 
+// ValidateManualBranchName checks only git-safe syntax; user-typed names need not match the workspace template.
+func ValidateManualBranchName(name string) error {
+	if len(name) > 128 || !namePattern.MatchString(name) || name == "head" || strings.HasPrefix(name, "refs/") {
+		return errors.New("invalid branch name")
+	}
+	return nil
+}
+
 // ValidateBranchName applies the same workspace template to suggestions and manual names.
 // An omitted type allows any of the supported types in templates that include it.
 func ValidateBranchName(template, selectedType string, number int64, name string) error {
