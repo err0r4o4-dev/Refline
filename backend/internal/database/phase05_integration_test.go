@@ -213,6 +213,24 @@ func TestTaskManagementDisposable(t *testing.T) {
 	if archived.ArchivedAt == nil {
 		t.Fatal("archive lost history")
 	}
+	times := decode[map[string]any](t, owner.call("GET", path, "", 200))
+	for _, name := range []string{"created_at", "updated_at", "archived_at"} {
+		if value, _ := times[name].(string); !strings.HasSuffix(value, "Z") {
+			t.Errorf("%s is not UTC: %v", name, times[name])
+		}
+	}
+	// The neighbour of a drag can leave the column before the request arrives.
+	for _, fields := range []string{
+		fmt.Sprintf(`"before_task_id":"%s"`, archived.ID),
+		fmt.Sprintf(`"status":"done","before_task_id":"%s"`, before.ID),
+	} {
+		body := owner.call("PATCH", "tasks/"+reordered.ID.String(), fmt.Sprintf(`{"version":%d,%s}`, reordered.Version, fields), 409)
+		if code(t, body) != "board_changed" {
+			t.Errorf("changed neighbour returned %s", body)
+		}
+	}
+	owner.call("GET", base+"/tasks?cursor=", "", 400)
+	owner.call("GET", base+"/labels?cursor=", "", 400)
 	if page := decode[repository.Page[task.Task]](t, owner.call("GET", base+"/tasks?repository_id="+destination.ID.String(), "", 200)); len(page.Items) != 0 {
 		t.Fatal("archived task listed")
 	}

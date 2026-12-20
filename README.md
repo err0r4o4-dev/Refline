@@ -6,7 +6,7 @@ Refline is a developer workspace that connects GitHub repositories, team tasks a
 
 Phase 01 design and planning have been approved. Phase 02 provides the application foundation, health endpoints, local containers and baseline quality checks. Phase 03 adds GitHub sign-in, sessions and workspaces, verified locally with a fake OAuth provider and a live GitHub login. Phase 04 adds GitHub App repository connections, members, invitations, signed webhook processing and activity history, verified with local fixtures. See [TODO.md](TODO.md) and [Phase 04 verification](docs/PHASE_04_REVIEW.md) for progress and live integration limits.
 
-Phase 05 adds task and label APIs, task assignment, filtering, Kanban and List views, My Tasks and responsive forms. The local browser fixture passed. Final disposable database verification passed. Independent review findings of High and Medium severity are fixed. Low findings are still open. See [Phase 05 verification](docs/PHASE_05_REVIEW.md).
+Phase 05 adds task and label APIs, task assignment, filtering, Kanban and List views, My Tasks and responsive forms. The local browser fixture passed. Final disposable database verification passed. All independent review findings are fixed. See [Phase 05 verification](docs/PHASE_05_REVIEW.md).
 
 ## Technology
 

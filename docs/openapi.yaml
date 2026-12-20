@@ -1890,7 +1890,7 @@
         ],
         "operationId": "updateTask",
         "summary": "Update task, primary repository, status or board position",
-        "description": "Version must match current task version. A repository change requires an active destination repository in the same workspace and the actor's necessary access to both repositories. While the current repository is not active, only a request that moves the task to an active repository is accepted; others return 409 repository_unavailable. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. A repository change without before_task_id appends the task to the destination column.",
+        "description": "Version must match current task version. A repository change requires an active destination repository in the same workspace and the actor's necessary access to both repositories. While the current repository is not active, only a request that moves the task to an active repository is accepted; others return 409 repository_unavailable. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. If that task is no longer in the column, the request returns 409 board_changed. A repository change without before_task_id appends the task to the destination column.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TaskId"

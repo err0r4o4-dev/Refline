@@ -41,11 +41,11 @@ func PageParams(r *http.Request) (int, pgtype.UUID, error) {
 	if err != nil {
 		return 0, pgtype.UUID{}, err
 	}
-	cursor := r.URL.Query().Get("cursor")
-	if cursor == "" {
+	query := r.URL.Query()
+	if !query.Has("cursor") {
 		return limit, pgtype.UUID{}, nil
 	}
-	id, err := ParseID(cursor)
+	id, err := ParseID(query.Get("cursor"))
 	if err != nil {
 		return 0, pgtype.UUID{}, err
 	}

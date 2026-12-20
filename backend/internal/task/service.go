@@ -24,6 +24,8 @@ import (
 
 var (
 	stale = &apperr.Conflict{Code: "version_conflict", Message: "Task changed. Refresh and try again"}
+	// A card leaves its column when someone moves or archives it during a drag.
+	errBoardChanged = &apperr.Conflict{Code: "board_changed", Message: "Board changed. Refresh and try again"}
 	// Tasks in an inactive repository are read-only, except for a move to an active one.
 	errInactive = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not active. Move the task to an active repository first"}
 )
@@ -108,13 +110,14 @@ func taskViews(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, rows [
 		labels[link.TaskID] = append(labels[link.TaskID], link.LabelID)
 	}
 	for _, row := range rows {
-		item := Task{ID: row.ID, WorkspaceID: row.WorkspaceID, RepositoryID: row.RepositoryID, RepositoryState: states[row.RepositoryID], DisplayID: fmt.Sprintf("%s-%03d", prefix, row.TaskNumber), TaskNumber: row.TaskNumber, Title: row.Title, Description: row.Description, Status: row.Status, Priority: row.Priority, AssigneeIDs: append([]uuid.UUID{}, assignees[row.ID]...), LabelIDs: append([]uuid.UUID{}, labels[row.ID]...), Position: strconv.FormatInt(row.Position, 10), Version: row.Version, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+		item := Task{ID: row.ID, WorkspaceID: row.WorkspaceID, RepositoryID: row.RepositoryID, RepositoryState: states[row.RepositoryID], DisplayID: fmt.Sprintf("%s-%03d", prefix, row.TaskNumber), TaskNumber: row.TaskNumber, Title: row.Title, Description: row.Description, Status: row.Status, Priority: row.Priority, AssigneeIDs: append([]uuid.UUID{}, assignees[row.ID]...), LabelIDs: append([]uuid.UUID{}, labels[row.ID]...), Position: strconv.FormatInt(row.Position, 10), Version: row.Version, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
 		if row.DueDate.Valid {
 			value := row.DueDate.Time.Format(time.DateOnly)
 			item.DueDate = &value
 		}
 		if row.ArchivedAt.Valid {
-			item.ArchivedAt = &row.ArchivedAt.Time
+			value := row.ArchivedAt.Time.UTC()
+			item.ArchivedAt = &value
 		}
 		items = append(items, item)
 	}
@@ -263,7 +266,7 @@ func position(ctx context.Context, q *sqlc.Queries, workspace, repo, id uuid.UUI
 	if before != nil {
 		index = slices.IndexFunc(rows, func(row sqlc.ListColumnTasksRow) bool { return row.ID == *before })
 		if index < 0 {
-			return 0, apperr.ErrInvalid
+			return 0, errBoardChanged
 		}
 	}
 	var low int64
@@ -445,6 +448,9 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 		}
 	}
 	row, err = q.UpdateTask(ctx, sqlc.UpdateTaskParams{RepositoryID: fields.RepositoryID, Title: fields.Title, Description: fields.Description, Status: fields.Status, Priority: fields.Priority, DueDate: dateValue(fields.DueDate), Position: pos, WorkspaceID: current.WorkspaceID, ID: id, ExpectedVersion: input.Version})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Task{}, stale
+	}
 	if err != nil {
 		return Task{}, err
 	}

@@ -24,12 +24,41 @@ type endpoint func(http.ResponseWriter, *http.Request, uuid.UUID, uuid.UUID) (in
 
 // Decode an object before the typed input to reject explicit nulls on
 // non-nullable fields. Optional nullable fields retain their patch semantics.
+// canonicalIDs rejects the UUID forms that uuid.UUID decodes but the contract excludes.
+func canonicalIDs(name string, value json.RawMessage) bool {
+	var ids []string
+	switch name {
+	case "repository_id", "before_task_id":
+		var id *string
+		if json.Unmarshal(value, &id) != nil {
+			return false
+		}
+		if id != nil {
+			ids = append(ids, *id)
+		}
+	case "assignee_ids", "label_ids":
+		if json.Unmarshal(value, &ids) != nil {
+			return false
+		}
+	}
+	for _, id := range ids {
+		if _, err := middleware.ParseID(id); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func decodeMutation(w http.ResponseWriter, r *http.Request, target any, limit int64, nullable ...string) error {
 	var fields map[string]json.RawMessage
 	if middleware.DecodeJSONLimit(w, r, &fields, limit) != nil || fields == nil {
 		return apperr.ErrInvalid
 	}
 	for name, value := range fields {
+		// encoding/json matches names case-insensitively, which would bypass the checks below.
+		if name != strings.ToLower(name) || !canonicalIDs(name, value) {
+			return apperr.ErrInvalid
+		}
 		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) && !slices.Contains(nullable, name) {
 			return apperr.ErrInvalid
 		}
@@ -164,12 +193,12 @@ func parseFilter(r *http.Request, actor, workspace uuid.UUID) (sqlc.ListTasksPar
 		}
 		filter.Search = pgtype.Text{String: value, Valid: true}
 	}
-	cursor := query.Get("cursor")
+	hasCursor, cursor := query.Has("cursor"), query.Get("cursor")
 	query.Del("cursor")
 	query.Del("limit")
 	hash := sha256.Sum256([]byte(actor.String() + workspace.String() + query.Encode()))
 	scope := hex.EncodeToString(hash[:])
-	if cursor != "" {
+	if hasCursor {
 		prefix, id, ok := strings.Cut(cursor, ".")
 		if !ok || prefix != scope {
 			return filter, "", apperr.ErrInvalid

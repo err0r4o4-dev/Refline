@@ -24,6 +24,33 @@ func TestDecodeTaskMutations(t *testing.T) {
 	}
 }
 
+func TestDecodeTaskMutationRequiresCanonicalIDs(t *testing.T) {
+	const id = "01890a5d-ac96-774b-bcce-b302099a8057"
+	decode := func(body string) error {
+		r := httptest.NewRequest("PATCH", "/", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		return decodeMutation(httptest.NewRecorder(), r, &UpdateInput{}, 96*1024, "due_date", "before_task_id")
+	}
+	for _, field := range []string{`"repository_id":"%"`, `"before_task_id":"%"`, `"assignee_ids":["%"]`, `"label_ids":["%"]`} {
+		for _, value := range []string{strings.ToUpper(id), strings.ReplaceAll(id, "-", ""), "{" + id + "}", "urn:uuid:" + id} {
+			if body := `{"version":1,` + strings.Replace(field, "%", value, 1) + `}`; decode(body) == nil {
+				t.Errorf("accepted %s", body)
+			}
+		}
+		if body := `{"version":1,` + strings.Replace(field, "%", id, 1) + `}`; decode(body) != nil {
+			t.Errorf("rejected %s", body)
+		}
+	}
+	for _, body := range []string{`{"version":1,"before_task_id":null}`, `{"version":1,"label_ids":[]}`} {
+		if decode(body) != nil {
+			t.Errorf("rejected %s", body)
+		}
+	}
+	if decode(`{"version":1,"Title":"Changed"}`) == nil {
+		t.Error("accepted a field name that is not in the contract")
+	}
+}
+
 func TestValidateTaskFields(t *testing.T) {
 	repo, _ := uuid.NewV7()
 	valid := CreateInput{RepositoryID: repo, Title: "Implement task board", Status: "todo", Priority: "medium"}
