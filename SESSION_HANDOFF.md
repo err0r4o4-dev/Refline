@@ -1,5 +1,60 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261220-200629
+Timestamp: 2026-12-20T20:06:29+07:00
+Branch/Workspace: `feature/phase-4` at `d152708`, `D:\!Project\Refline(Web_Application)`. Phase 07 changes are uncommitted.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. Phase 07 implementation and local validation have passed. The user selected Main-only development with independent review pending and authorized on-demand reconciliation. Phase 06 retains its preceding status.
+
+Scope for the current request is saving this handoff. The prior implementation was authorized for Phase 07 and local fixture verification.
+
+## 2. Completed And Verified Work
+
+Changed files and evidence are in [PHASE_07_REVIEW.md](docs/PHASE_07_REVIEW.md) and the [Phase 07 implementation plan](docs/superpowers/plans/2026-12-20-phase-07-branch-creation.md).
+
+- Backend: `backend/internal/branch/creation*.go`, GitHub exact-ref/create-ref adapter, repository permission proof, branch activity visibility, `backend/migrations/00005_branches.sql`, `backend/queries/branch.sql` and generated sqlc. Routes cover branch creation, status, task-linked lists and workspace lists.
+- Frontend: branch name/base selection, explicit confirmation, stable idempotency key, result and status refresh, task-linked branch history, workspace branch history, checkout guidance and activity filtering. The same-origin proxy permits the new endpoints; OpenAPI and generated types were updated.
+- Previous task's final local evidence (2026-12-20, not rerun for this handoff): `go test -count=1 ./...`, `go vet ./...`, `go vet -tags=integration ./...`, `go build ./...`, `sqlc diff` and `gofmt -l` passed. Four integration suites passed on disposable PostgreSQL 18.7 in 4.311s, using local Docker on port 15436. Disposable containers were stopped after tests.
+- Frontend Vitest passed 75 tests in 13 files; Next typegen, `tsc --noEmit`, ESLint and production build passed. OpenAPI lint, generated type consistency and six Node contract tests passed.
+- `tests/auth-visual.mjs` passed all 14 checks on local Chrome and ports 13100/18100 with synthetic data, 1280/390/360 CSS pixels, touch emulation, Light/Dark/System and 200% zoom. Screenshots: `C:\Users\title\AppData\Local\Temp\refline-auth-visual-NsMztx`.
+- Synthetic Compose config, `git diff --check`, new-file whitespace and masked credential-pattern checks passed. Full Compose smoke rebuild was not run.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is the tracker. Phase 06 independent review and live 9Router verification remain open. Phase 07's four local implementation checkpoints are checked; independent review remains open. Live GitHub branch creation and App Contents write permission are unverified. Phase 08 system validation has not started.
+
+The earlier UI redesign decisions and undecided product scope are preserved in the historical brief below.
+
+## 4. Verified Decisions
+
+- The user approved on-demand reconciliation. Persist the attempt and base SHA before provider mutation. A matching or absent ref after an ambiguous result cannot establish success; retain unknown status, never repeat the reserved create. Failed and conflicting reservations also retain names and keys; reusing a failed name would require an operation-history policy decision.
+- Require workspace write role and effective GitHub push permission. Verify the current App installation, both task primary and target repository access, and local state under workspace/member and sorted repository locks. Branch history survives task moves and archive.
+- Manual naming and AI naming remain available. Explicit confirmation is required before creating a GitHub branch. Only confirmed results offer the validated switch command and GitHub link.
+- Phase 07 requires GitHub App Contents write permission. Existing provider configuration must be approved separately before a live test. No dependencies were added.
+- Tool paths: Git `C:\Program Files\Git\cmd\git.exe`; Node `C:\Program Files\nodejs\node.exe`; Go 1.27.5 under `C:\Users\title\go\pkg\mod\golang.org\toolchain@v0.0.1-go1.27.5.windows-amd64\bin`; sqlc `C:\Users\title\go\bin\sqlc.exe`. Docker Desktop and Chrome local fixture execution required host authorization. Use a temporary Go cache, since `backend/.go-cache` remains tracked.
+
+## 5. Known Failures And Limits
+
+- Independent review is unmet by user direction. No live GitHub or 9Router calls, real-device checks, hosted CI, or full Compose smoke rebuild were performed. Large-installation performance was not measured.
+- Migration 00005 was applied and rolled back only on disposable fixture databases. The development stack on ports 3100/8100 and its persistent database were not touched; actual versions and migration state are unknown. Earlier migration 00004 was also not applied by the agent.
+- Initial sandbox browser startup timed out; host-authorized Chrome fixture subsequently passed. Final local verification is documented above. No `.env` files were read, and no Git stage or commit was performed.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested next step is authorized independent review of Phase 07, or Phase 08 local system validation if the user requests it. Apply migrations and verify real provider behavior only within approved scope.
+
+Required Approval: new independent reviewer or subagent, each Git write, starting Phase 08, any live GitHub or potentially billable 9Router request, GitHub App permission changes, persistent database migration, changes to the development stack, deployment, and undecided product scope. This handoff is evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261220-200629
+
+The following brief describes the UI redesign before Phase 07. Its pending work and current-status claims are superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261220-170658
 Timestamp: 2026-12-20T17:06:58+07:00
 Branch/Workspace: `feature/phase-4` at `d152708`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this file was updated.
