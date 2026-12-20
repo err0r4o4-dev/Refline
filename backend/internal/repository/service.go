@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -68,11 +69,16 @@ type Service struct {
 	slug     string
 	logger   *slog.Logger
 	limit    middleware.UserLimit
+	fresh    *freshness
 }
 
 func NewService(pool *pgxpool.Pool, provider Provider, tokens TokenSource, slug string, logger *slog.Logger) *Service {
-	return &Service{pool: pool, queries: sqlc.New(pool), provider: provider, tokens: tokens, slug: slug, logger: logger, limit: middleware.UserLimit{Max: 120}}
+	return &Service{pool: pool, queries: sqlc.New(pool), provider: provider, tokens: tokens, slug: slug, logger: logger, limit: middleware.UserLimit{Max: 120}, fresh: newFreshness(DefaultReconcileTTL)}
 }
+
+// SetReconcileTTL changes how long a GitHub membership reconciliation is reused. Zero reconciles on every request.
+// Call it before the service handles requests.
+func (s *Service) SetReconcileTTL(ttl time.Duration) { s.fresh = newFreshness(ttl) }
 
 func htmlURL(owner, name string) string {
 	return "https://github.com/" + url.PathEscape(owner) + "/" + url.PathEscape(name)
@@ -444,6 +450,7 @@ func (s *Service) Connect(ctx context.Context, actor, workspace uuid.UUID, insta
 	if err := tx.Commit(ctx); err != nil {
 		return Repository{}, err
 	}
+	s.fresh.forgetWorkspace(workspace)
 	return merge(row.ID, workspace, row.State, remote), nil
 }
 
@@ -766,6 +773,7 @@ func (s *Service) Disconnect(ctx context.Context, actor, id uuid.UUID) (Reposito
 	if err := tx.Commit(ctx); err != nil {
 		return Repository{}, err
 	}
+	s.fresh.forgetWorkspace(workspace)
 	return result, nil
 }
 

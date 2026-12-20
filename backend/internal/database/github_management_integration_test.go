@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +21,23 @@ import (
 	"refline/backend/internal/workspace"
 	"refline/backend/migrations"
 )
+
+// countingGitHub counts the GitHub round trips that membership reconciliation makes.
+type countingGitHub struct {
+	*fakeGitHub
+	installs atomic.Int32
+	// during runs once, inside the next Installations call, to model a change that lands mid-reconciliation.
+	during func()
+}
+
+func (c *countingGitHub) Installations(ctx context.Context, token string) ([]int64, error) {
+	c.installs.Add(1)
+	if hook := c.during; hook != nil {
+		c.during = nil
+		hook()
+	}
+	return c.fakeGitHub.Installations(ctx, token)
+}
 
 type managementPreview struct {
 	Applied            bool `json:"applied"`
@@ -89,7 +107,10 @@ func TestGitHubManagementOptInDisposable(t *testing.T) {
 	router := health.NewRouter(pool, logger)
 	handler.Register(router)
 	workspace.NewService(pool, logger).Register(router, handler.Require)
-	repository.NewService(pool, github, service, "refline-test", logger).Register(router, handler.Require)
+	counting := &countingGitHub{fakeGitHub: github}
+	repositories := repository.NewService(pool, counting, service, "refline-test", logger)
+	repositories.SetReconcileTTL(time.Second)
+	repositories.Register(router, handler.Require)
 	f := fixture04{t: t, ctx: ctx, pool: pool, github: github, auth: service, router: router}
 
 	a, b, c, v, x := f.login("owner"), f.login("admin"), f.login("dev"), f.login("viewer"), f.login("outsider")
@@ -175,6 +196,59 @@ func TestGitHubManagementOptInDisposable(t *testing.T) {
 	}
 	if code(t, enable(a, "false", 409)) != "already_github_managed" {
 		t.Fatal("a managed workspace cannot opt in again")
+	}
+
+	// Reconciliation is reused within the TTL, forgotten when the workspace changes, and repeated afterwards.
+	removedDev := func() int {
+		return f.count("SELECT count(*) FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 AND removed_at IS NOT NULL", one.ID, c.id)
+	}
+	reconcile := func(who client) {
+		t.Helper()
+		if err := repositories.ReconcileActor(ctx, who.id, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reconcile(c)
+	calls := counting.installs.Load()
+	if calls == 0 {
+		t.Fatal("the first reconciliation must ask GitHub")
+	}
+	github.set(func() { delete(github.repos[101].access, dev) }) // GitHub revokes dev
+	reconcile(c)
+	if counting.installs.Load() != calls || removedDev() != 0 {
+		t.Fatal("a reconciliation inside the TTL must not call GitHub or change membership")
+	}
+	time.Sleep(1300 * time.Millisecond)
+	reconcile(c)
+	if counting.installs.Load() == calls || removedDev() != 1 {
+		t.Fatal("after the TTL the revoked member must be removed")
+	}
+	reconcile(x)
+	calls = counting.installs.Load()
+	reconcile(x)
+	if counting.installs.Load() != calls {
+		t.Fatal("a fresh reconciliation must be reused")
+	}
+	if err := repositories.SyncMembers(ctx, a.id, one.ID); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(x)
+	if counting.installs.Load() == calls {
+		t.Fatal("a workspace change must make the next request reconcile again")
+	}
+
+	// A change that lands while a reconciliation is already running must keep that result from being reused.
+	time.Sleep(1300 * time.Millisecond)
+	counting.during = func() {
+		if err := repositories.SyncMembers(ctx, a.id, one.ID); err != nil {
+			t.Error(err)
+		}
+	}
+	reconcile(x)
+	calls = counting.installs.Load()
+	reconcile(x)
+	if counting.installs.Load() == calls {
+		t.Fatal("a reconciliation overtaken by a workspace change must not be reused")
 	}
 }
 

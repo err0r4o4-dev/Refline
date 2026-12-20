@@ -218,7 +218,11 @@ func (s *Service) SyncMembers(ctx context.Context, actor, workspaceID uuid.UUID)
 	if err := s.syncConnectedRoster(ctx, q, workspaceID, token); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.fresh.forgetWorkspace(workspaceID)
+	return nil
 }
 
 func (s *Service) syncConnectedRoster(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID, token string) error {
@@ -267,6 +271,20 @@ func (s *Service) ReconcileActor(ctx context.Context, actor uuid.UUID, discover 
 	if err != nil || len(workspaces) == 0 {
 		return err
 	}
+	// A reconciliation is reused for DefaultReconcileTTL, so ordinary requests do not call GitHub or take the workspace lock.
+	// Failures are never cached: after the TTL a GitHub outage fails the request closed, as before.
+	due := s.fresh.due(actor, workspaces)
+	if len(due) == 0 {
+		return nil
+	}
+	// The start time and generations are taken before any GitHub read. A workspace change after this point, even one that
+	// lands before the first workspace is processed, then keeps this result from being reused, and the reused age is never
+	// younger than the data it describes.
+	started := s.fresh.clock()
+	generations := make(map[uuid.UUID]uint64, len(due))
+	for _, id := range due {
+		generations[id] = s.fresh.generation(id)
+	}
 	token, err := s.tokens.GitHubToken(ctx, actor)
 	if err != nil {
 		return err
@@ -275,10 +293,11 @@ func (s *Service) ReconcileActor(ctx context.Context, actor uuid.UUID, discover 
 	if err != nil {
 		return err
 	}
-	for _, id := range workspaces {
+	for _, id := range due {
 		if err := s.reconcileWorkspace(ctx, actor, id, token, installations); err != nil {
 			return err
 		}
+		s.fresh.mark(actor, id, generations[id], started)
 	}
 	return nil
 }
@@ -469,6 +488,7 @@ func (s *Service) EnableGitHubManagement(ctx context.Context, actor, workspaceID
 	if err := tx.Commit(ctx); err != nil {
 		return ManagementPreview{}, err
 	}
+	s.fresh.forgetWorkspace(workspaceID)
 	preview.Applied = true
 	return preview, nil
 }
