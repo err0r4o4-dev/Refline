@@ -230,7 +230,7 @@ func (q *Queries) TouchSession(ctx context.Context, tokenHash []byte) (TouchSess
 }
 
 const updateUserTheme = `-- name: UpdateUserTheme :one
-UPDATE users SET theme = $2, updated_at = now() WHERE id = $1 RETURNING id, github_id, username, avatar_url, theme, created_at, updated_at
+UPDATE users SET theme = $2, updated_at = now() WHERE id = $1 RETURNING id, github_id, username, avatar_url, theme, created_at, updated_at, has_signed_in
 `
 
 type UpdateUserThemeParams struct {
@@ -249,6 +249,7 @@ func (q *Queries) UpdateUserTheme(ctx context.Context, arg UpdateUserThemeParams
 		&i.Theme,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.HasSignedIn,
 	)
 	return i, err
 }
@@ -283,7 +284,7 @@ const upsertUser = `-- name: UpsertUser :one
 INSERT INTO users (id, github_id, username, avatar_url)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (github_id) DO UPDATE SET username = EXCLUDED.username, avatar_url = EXCLUDED.avatar_url, updated_at = now()
-RETURNING id, github_id, username, avatar_url, theme, created_at, updated_at
+RETURNING id, github_id, username, avatar_url, theme, created_at, updated_at, has_signed_in
 `
 
 type UpsertUserParams struct {
@@ -309,6 +310,7 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 		&i.Theme,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.HasSignedIn,
 	)
 	return i, err
 }

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect,useRef,useState } from 'react';
 import { Dialog } from '@/components/dialog';
 import { Icon } from '@/components/icon';
+import { LoadingState } from '@/components/loading-state';
 import { RequestError } from '@/components/request-error';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { usePages } from '@/lib/use-pages';
@@ -12,28 +13,41 @@ import { api,type Profile,type Repository,type Workspace } from '../auth/api';
 import { BranchesPanel } from '../branches/branches-panel';
 import { MembersPanel } from '../members/members-panel';
 import { OverviewPanel } from '../overview/overview-panel';
-import { RepositoriesPanel } from '../repository/repositories-panel';
 import { TasksPanel } from '../tasks/tasks-panel';
+import type { Task } from '../tasks/task-model';
 import { useAccount } from './account-header';
 import { recordOpened } from './last-opened';
 import type { Section } from './sections';
 import { SettingsPanel } from './settings-panel';
 import { WorkspaceNav } from './workspace-nav';
+import { WorkspaceSwitcher } from './workspace-switcher';
 
-export function WorkspaceHub({initialProfile,id,section,taskId}:{initialProfile:Profile;id:string;section:Section;taskId?:string}) {
+export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initialRepository}:{initialProfile:Profile;id:string;section:Section;taskId?:string;settingsTab?:'integrations';initialRepository?:string}) {
   const [profile,setProfile]=useState(initialProfile);
   const [collapsed,setCollapsed]=useState(false);
   const [menuOpen,setMenuOpen]=useState(false);
   const [search,setSearch]=useState('');
-  const [repository,setRepository]=useState('');
+  const [chosenRepository,setRepository]=useState('');
   const account=useAccount({profile,onProfile:setProfile});
+  const workspaceList=usePages<Workspace>(['workspaces',profile.user.id],'workspaces');
   const workspace=useQuery({queryKey:['workspace',profile.user.id,id],queryFn:()=>api<Workspace>(`workspaces/${id}`)});
   const loaded=workspace.isSuccess;
   const userId=profile.user.id;
   useEffect(()=>{if(loaded)recordOpened(userId,id);},[loaded,userId,id]);
-  const props={workspaceId:id,role:workspace.data?.role??'viewer',profile,onProfile:setProfile};
+  const props={workspaceId:id,githubManaged:workspace.data?.github_managed,role:workspace.data?.role??'viewer',profile,onProfile:setProfile};
   const tasks=section==='board'||section==='my-tasks';
-  const nav={id,workspace:workspace.data,section,profile,account};
+  const repositories=usePages<Repository>(['repositories',userId,id],`workspaces/${id}/repositories`);
+  const linkedTask=useQuery({queryKey:['linked-task',userId,id,taskId],queryFn:()=>api<Task>(`tasks/${encodeURIComponent(taskId!)}`),enabled:tasks&&!!taskId});
+  const linkedRepository=linkedTask.data?.workspace_id===id?linkedTask.data.repository_id:undefined;
+  const requestedRepository=chosenRepository||linkedRepository||initialRepository;
+  const listedRepository=repositories.items.find(item=>item.id===requestedRepository);
+  const requestedDetail=useQuery({queryKey:['repository-selection',userId,id,requestedRepository],queryFn:()=>api<Repository>(`repositories/${encodeURIComponent(requestedRepository!)}`),enabled:repositories.isSuccess&&!!requestedRepository&&!listedRepository});
+  const extra=requestedDetail.data?.workspace_id===id&&requestedDetail.data.id===requestedRepository&&!listedRepository?requestedDetail.data:undefined;
+  const options=extra?[...repositories.items,extra]:repositories.items;
+  const selectedRepository=options.find(item=>item.id===requestedRepository)??options.find(item=>item.state==='active')??options[0];
+  const repository=selectedRepository?.id??'';
+  const selecting=repositories.isPending||(tasks&&!!taskId&&linkedTask.isPending)||requestedDetail.isFetching&&!listedRepository&&!extra;
+  const nav={id,workspace:workspace.data,section,profile,account,repository,workspaces:<WorkspaceSwitcher items={workspaceList.items} current={workspace.data} id={id} section={section}/>};
   return <div className="hub">
     {!collapsed&&<aside className="sidebar" aria-label="Sidebar"><WorkspaceNav {...nav}/></aside>}
     <div className="hub-body">
@@ -42,7 +56,6 @@ export function WorkspaceHub({initialProfile,id,section,taskId}:{initialProfile:
           <button type="button" className="icon-button sidebar-toggle" aria-expanded={!collapsed} onClick={()=>setCollapsed(value=>!value)}><Icon name="menu"/><span className="sr-only">Toggle sidebar</span></button>
           <button type="button" className="icon-button menu-toggle" aria-haspopup="dialog" onClick={()=>setMenuOpen(true)}><Icon name="menu"/><span className="sr-only">Open menu</span></button>
           {workspace.data&&<span className="breadcrumb-workspace">{workspace.data.name}</span>}
-          {workspace.data&&(tasks||section==='branches')&&<><span className="breadcrumb-divider" aria-hidden="true">/</span><RepositorySelect all={tasks} workspaceId={id} profile={profile} value={repository} onChange={setRepository}/></>}
         </div>
         <div className="topbar-actions">
           {tasks&&<TaskSearch value={search} onChange={setSearch}/>}
@@ -51,15 +64,14 @@ export function WorkspaceHub({initialProfile,id,section,taskId}:{initialProfile:
         <RequestError error={account.changeTheme.error}/><RequestError error={account.logout.error}/>
       </header>
       <main className="hub-main">
-        {workspace.isPending&&<p role="status" className="hub-page">Loading workspace…</p>}
+        {workspace.isPending&&<LoadingState label="Loading workspace…"/>}
         {workspace.error&&<div className="hub-page"><RequestError error={workspace.error} onRetry={()=>workspace.refetch()}/></div>}
-        {workspace.data&&(tasks
-          ?<TasksPanel {...props} branchTemplate={workspace.data.branch_template} key={section} mine={section==='my-tasks'} search={search} onSearch={setSearch} repository={repository} initialTask={taskId}/>
+        {workspace.data&&((tasks||section==='branches')&&selecting?<LoadingState label="Loading repositories…"/>:tasks
+          ?<TasksPanel {...props} branchTemplate={workspace.data.branch_template} key={section} mine={section==='my-tasks'} search={search} onSearch={setSearch} repository={repository} selectedRepository={selectedRepository} onRepositoryChange={setRepository} initialTask={taskId}/>
           :<div className="hub-page">
             {section==='overview'&&<OverviewPanel {...props}/>}
-            {section==='branches'&&<BranchesPanel {...props} repository={repository}/>}
-            {section==='settings'&&<SettingsPanel {...props} account={account}/>}
-            {section==='repositories'&&<RepositoriesPanel {...props}/>}
+            {section==='branches'&&<BranchesPanel {...props} repository={selectedRepository}/>}
+            {section==='settings'&&<SettingsPanel key={settingsTab} {...props} account={account} initialTab={settingsTab}/>}
             {section==='members'&&<MembersPanel {...props}/>}
             {section==='activity'&&<ActivityPanel {...props}/>}
           </div>)}
@@ -70,14 +82,6 @@ export function WorkspaceHub({initialProfile,id,section,taskId}:{initialProfile:
       <WorkspaceNav {...nav} onNavigate={()=>setMenuOpen(false)}/>
     </Dialog>}
   </div>;
-}
-
-// Uses the same query as the panel, which reports its errors and loads further pages.
-function RepositorySelect({all,workspaceId,profile,value,onChange}:{all:boolean;workspaceId:string;profile:Profile;value:string;onChange:(id:string)=>void}) {
-  const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
-  // Branches belong to one repository, so without a choice the panel shows the first active one.
-  const first=repositories.items.find(item=>item.state==='active');
-  return <select className="breadcrumb-repository" aria-label="Repository" value={value} onChange={event=>onChange(event.target.value)}>{all?<option value="">All repositories</option>:!value&&<option value="">{first?`${first.owner_name}/${first.repo_name}`:'No repository'}</option>}{repositories.items.filter(item=>all||(item.state==='active'&&(!!value||item.id!==first?.id))).map(item=><option key={item.id} value={item.id}>{item.owner_name}/{item.repo_name}</option>)}</select>;
 }
 
 function TaskSearch({value,onChange}:{value:string;onChange:(value:string)=>void}) {

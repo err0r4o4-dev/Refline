@@ -6,20 +6,20 @@ VALUES ($1, $2, $3, $4, $5) RETURNING *;
 INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, 'owner');
 
 -- name: ListAccessibleWorkspaces :many
-SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at
+SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at, EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = w.id) AS github_managed
 FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
 WHERE m.user_id = sqlc.arg(actor_id) AND m.removed_at IS NULL AND w.archived_at IS NULL
   AND (sqlc.narg(after_id)::uuid IS NULL OR w.id > sqlc.narg(after_id)::uuid)
 ORDER BY w.id LIMIT sqlc.arg(page_limit);
 
 -- name: GetAccessibleWorkspace :one
-SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at
+SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at, EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = w.id) AS github_managed
 FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
 WHERE w.id = sqlc.arg(workspace_id) AND m.user_id = sqlc.arg(actor_id)
   AND m.removed_at IS NULL AND w.archived_at IS NULL;
 
 -- name: LockAccessibleWorkspace :one
-SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at
+SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at, EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = w.id) AS github_managed
 FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
 WHERE w.id = sqlc.arg(workspace_id) AND m.user_id = sqlc.arg(actor_id)
   AND m.removed_at IS NULL AND w.archived_at IS NULL
@@ -31,4 +31,10 @@ UPDATE workspaces w SET name = COALESCE(sqlc.narg(name), w.name),
 FROM workspace_members m
 WHERE w.id = sqlc.arg(workspace_id) AND m.workspace_id = w.id AND m.user_id = sqlc.arg(actor_id)
   AND m.removed_at IS NULL AND m.role IN ('owner', 'admin') AND w.archived_at IS NULL
-RETURNING w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at;
+RETURNING w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at, EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = w.id) AS github_managed;
+
+-- name: ArchiveOwnedWorkspace :execrows
+UPDATE workspaces w SET archived_at = now(), updated_at = now()
+FROM workspace_members m
+WHERE w.id = sqlc.arg(workspace_id) AND m.workspace_id = w.id AND m.user_id = sqlc.arg(actor_id)
+  AND m.removed_at IS NULL AND m.role = 'owner' AND w.archived_at IS NULL;

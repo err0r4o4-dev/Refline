@@ -1,0 +1,23 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-20T20:50:39.930Z",
+        "reason": "docs/DESIGN_SYSTEM.md:46 specifies Inter as UI font; docs/PHASE_01_REVIEW.md:106 records it as the user's typography choice; user asked to check and suppress"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "frontend/src/app/globals.css"
+        ],
+        "createdAt": "2026-12-20T20:51:18.930Z",
+        "reason": "L382: docs/DESIGN_SYSTEM.md:78 specifies a colored edge on classified task cards (user-supplied 18-screen reference). L438: .branch-route is an elbow connector line in the branch diagram, not a card accent. Decided from doc evidence; user asked to review both."
+      }
+    ]
+  }
+}

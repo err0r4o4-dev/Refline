@@ -37,6 +37,6 @@ export function WorkspaceCard({workspace,userId,onDetails}:{workspace:Workspace;
     <span className="workspace-tile" data-tone={tone(workspace.id)} aria-hidden="true"><Icon name="box"/></span>
     <div><h3><Link aria-label={`Open ${workspace.name}`} href={`/workspaces/${workspace.id}/overview`}>{workspace.name}</Link></h3><p>{roleLabels[workspace.role]} · {workspace.task_prefix}</p></div>
     <button type="button" className="icon-button" title="View workspace details" aria-label={`View details of ${workspace.name}`} onClick={event=>onDetails(event.currentTarget)}><Icon name="more"/></button>
-    <div className="workspace-card-footer">{members.items.length>0&&<AvatarGroup people={members.items.map(item=>({id:item.user.id,name:item.user.username}))} max={3} label={`Members of ${workspace.name}`}/>}<Icon name="arrowRight"/></div>
+    <div className="workspace-card-footer">{members.items.length>0&&<AvatarGroup people={members.items.map(item=>({id:item.user.id,name:item.user.username,imageUrl:item.user.avatar_url}))} max={3} label={`Members of ${workspace.name}`}/>}<Icon name="arrowRight"/></div>
   </article>;
 }

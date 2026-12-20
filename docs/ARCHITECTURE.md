@@ -32,7 +32,7 @@ backend/
   internal/workspace/          workspace, settings and policies
   internal/member/             member and invitation workflows
   internal/repository/         repository access and installation mapping
-  internal/task/               task and label operations
+  internal/task/               task operations
   internal/branch/             suggestions, create and reconciliation
   internal/activity/           activity queries and recording
   internal/github/             GitHub adapter
@@ -68,6 +68,7 @@ Domain packages depend on interfaces for external integrations. Adapters handle 
 - The browser accesses `/api/v1` on the Next.js origin. Next.js forwards requests to the configured private Go origin, preserving approved cookies, methods and origin context. Use an explicit allowlist of forwarded headers and paths.
 - OAuth redirects and session cookies must target the canonical browser origin. Validate callback, cookie and CSRF behavior end-to-end.
 - GitHub webhooks may target a dedicated Go HTTPS ingress with signed requests.
+- The GitHub App must subscribe to the `member` event (collaborator added, removed or edited), besides installation and repository events, so that a permission change on GitHub advances the workspace's `membership_epoch`. Without it, a changed collaborator list is picked up only by a manager's page-open synchronization, at most `MaxRosterAge` (10 minutes) after the last import. Subscription is a GitHub App setting and has not been verified against a live App.
 - Production proposal uses Vercel for Next.js, Railway for Go and PostgreSQL, Cloudflare for DNS. Configure DNS/proxy choices according to verified provider compatibility. Keep PostgreSQL private.
 - Use GitHub Actions for local-style checks in CI. Actual deployment requires a separately approved target and rollback plan.
 
@@ -78,6 +79,8 @@ See [OpenAPI](openapi.yaml). JSON fields use snake_case; resource IDs are UUID s
 Mutating browser endpoints require CSRF tokens and authenticated sessions. External webhook endpoints use their provider signatures.
 
 ## Authentication and invitations
+
+Each new workspace is created with one permanent GitHub repository association. Additional repository identities require a separate workspace. Repository discovery within an existing workspace returns only reconnectable existing associations. The Connect service checks the association before contacting GitHub and again within the locked workspace transaction. PostgreSQL reserves one repository binding per workspace and rejects inserts for new identities after the first association. Reconnection preserves the repository UUID and history across installation changes. Existing multi-repository workspaces keep all existing associations and may reconnect them, but cannot add another repository.
 
 GitHub App web authorization authenticates the person and yields their user access token. App installation scopes repository availability. Workspace membership grants application roles independently from GitHub repository access. The server checks the current user, workspace membership and App installation before protected repository operations. The server encrypts access and refresh tokens at rest and serializes refresh-token rotation in PostgreSQL.
 

@@ -129,7 +129,7 @@ type change func(context.Context, *sqlc.Queries) error
 // plan returns nil for events and actions that Refline does not use.
 func plan(event string, data payload) (change, error) {
 	switch event {
-	case "installation", "installation_repositories", "repository":
+	case "installation", "installation_repositories", "repository", "member":
 		if data.Installation.ID <= 0 {
 			return nil, errors.New("missing installation")
 		}
@@ -154,6 +154,20 @@ func plan(event string, data payload) (change, error) {
 			return q.UpdateRepositoryMetadata(ctx, sqlc.UpdateRepositoryMetadataParams{OwnerName: item.Owner.Login, RepoName: item.Name,
 				DefaultBranch: pgtype.Text{String: item.DefaultBranch, Valid: item.DefaultBranch != ""}, GithubInstallationID: data.Installation.ID, GithubRepoID: item.ID})
 		}, nil
+	case "member.added", "member.removed", "member.edited":
+		// A collaborator change decides who may use the workspaces that connected the repository. The roster itself is
+		// imported later with a manager's own token; the webhook only makes every instance stop trusting its cache.
+		if data.Repository.ID <= 0 {
+			return nil, errors.New("invalid repository")
+		}
+		installation, repository := data.Installation.ID, data.Repository.ID
+		return func(ctx context.Context, q *sqlc.Queries) error {
+			workspaces, err := q.WorkspacesForRepository(ctx, sqlc.WorkspacesForRepositoryParams{GithubInstallationID: installation, GithubRepoID: repository})
+			if err != nil {
+				return err
+			}
+			return q.BumpMembershipEpoch(ctx, workspaces)
+		}, nil
 	case "github_app_authorization.revoked":
 		if data.Sender.ID <= 0 {
 			return nil, errors.New("missing sender")
@@ -175,12 +189,14 @@ func installationState(installation int64, state, action string) change {
 		if err != nil {
 			return err
 		}
+		workspaces := make([]uuid.UUID, 0, len(rows))
 		for _, row := range rows {
 			if err := record(ctx, q, row.WorkspaceID, row.ID, row.OwnerName, row.RepoName, action); err != nil {
 				return err
 			}
+			workspaces = append(workspaces, row.WorkspaceID)
 		}
-		return nil
+		return q.BumpMembershipEpoch(ctx, workspaces)
 	}
 }
 
@@ -194,12 +210,14 @@ func repositoriesState(installation int64, repositories []remoteRepository, from
 		if err != nil {
 			return err
 		}
+		workspaces := make([]uuid.UUID, 0, len(rows))
 		for _, row := range rows {
 			if err := record(ctx, q, row.WorkspaceID, row.ID, row.OwnerName, row.RepoName, action); err != nil {
 				return err
 			}
+			workspaces = append(workspaces, row.WorkspaceID)
 		}
-		return nil
+		return q.BumpMembershipEpoch(ctx, workspaces)
 	}
 }
 

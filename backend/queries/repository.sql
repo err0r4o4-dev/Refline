@@ -25,6 +25,9 @@ WHERE r.workspace_id = $1 AND r.github_repo_id = $2 AND r.state = 'active' AND i
 SELECT r.github_repo_id FROM repositories r JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
 WHERE r.workspace_id = $1 AND r.state = 'active' AND i.state = 'active';
 
+-- name: ListBoundGitHubRepositoryIDs :many
+SELECT github_repo_id FROM repositories WHERE workspace_id = $1 ORDER BY github_repo_id;
+
 -- name: ListMemberRepositories :many
 SELECT r.id, r.workspace_id, r.github_repo_id, r.owner_name, r.repo_name, r.default_branch,
     (CASE WHEN r.state = 'active' AND i.state <> 'active' THEN 'unavailable' ELSE r.state END)::text AS state

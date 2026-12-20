@@ -94,7 +94,9 @@
 
 - Keep workspace roles and GitHub repository authorization independent.
 - Validate repository access and branch names before attempting branch creation.
-- Allow multiple branches per task in authorized repositories under the same workspace.
+- Bind each new workspace permanently to one GitHub repository and permit reconnection of existing associations only.
+- Preserve legacy multi-repository workspace associations and their history.
+- Allow multiple branches per task in the workspace repository, with existing cross-repository relationships supported for legacy workspaces.
 - Require an explicit user action before attempting a GitHub invitation or branch creation.
 - Route naming requests through the configured 9Router endpoint and treat model output as untrusted.
 - Preserve operation state through retries and reconcile uncertain external outcomes.

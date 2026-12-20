@@ -6,6 +6,7 @@ import { useRef,useState } from 'react';
 import { useForm,useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { Dialog } from '@/components/dialog';
+import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { usePages } from '@/lib/use-pages';
@@ -69,7 +70,7 @@ export function InviteDialog({workspaceId,profile,onProfile,roles,onClose}:Panel
       {form.formState.errors.github_username && <p role="alert" className="form-error">{form.formState.errors.github_username.message}</p>}
       <label htmlFor="invite-role">Workspace role</label><select id="invite-role" {...form.register('role')}>{roles.map(role=><option key={role} value={role}>{roleLabels[role]}</option>)}</select>
       <fieldset><legend>Repository access on GitHub</legend>
-        {repositories.isPending && <p role="status">Loading repositories…</p>}
+        {repositories.isPending && <LoadingState inline label="Loading repositories…"/>}
         <RequestError error={repositories.error} onRetry={()=>repositories.refetch()}/>
         {repositories.isSuccess && active.length===0 && !repositories.hasNextPage && <p className="item-meta">Connect a repository before inviting members.</p>}
         {active.map(item=><div className="access-row" key={item.id}><label htmlFor={`access-${item.id}`}>{item.owner_name}/{item.repo_name}</label><select id={`access-${item.id}`} {...form.register(`access.${item.id}`)}><option value="none">No access</option><option value="pull">Read</option><option value="push">Write</option></select></div>)}

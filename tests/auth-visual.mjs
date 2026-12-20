@@ -19,7 +19,6 @@ const repositories=[];
 const invitations=[];
 const activity=[];
 const tasks=[];
-const labels=[];
 const operations=[];
 const branchKeys=new Map();
 let taskRequests=0,taskConflict=false,tasksIncomplete=false,branchRequests=0;
@@ -31,6 +30,8 @@ const fixture=createServer(async (req,res)=>{
   const path=new URL(req.url,'http://localhost').pathname;
   if (req.method==='GET' && path==='/api/v1/me') return reply(200,profile);
   if (req.method==='GET' && path==='/api/v1/workspaces') return reply(200,{items,next_cursor:null});
+  if (req.method==='GET' && path==='/api/v1/workspaces/github/repositories') return reply(200,{items:[candidate],next_cursor:null});
+  if (req.method==='GET' && path==='/api/v1/workspaces/github/installation-url') return reply(200,{url:'https://github.com/apps/refline-fixture/installations/new'});
   if (req.method==='GET' && path===`/api/v1/workspaces/${items[0]?.id}`) return reply(200,items[0]);
   if (req.method==='GET' && path==='/api/v1/invitations') return reply(200,{items:[],next_cursor:null});
   const workspacePath=`/api/v1/workspaces/${items[0]?.id}`;
@@ -49,11 +50,10 @@ const fixture=createServer(async (req,res)=>{
     if(remoteBranchRequests++===0){await new Promise(resolve=>setTimeout(resolve,350));return reply(502,{message:'Base branches unavailable'});}
     return reply(200,{items:[{name:'main',sha:'1234567890abcdef',protected:true},{name:'feature/001-'+'long-'.repeat(20)+'slug',sha:'abcdef1234567890',protected:false}],next_cursor:null});
   }
-  if (req.method==='GET' && path===`${workspacePath}/labels`) return reply(200,{items:labels,next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/tasks`) {
     if(taskRequests++===0){await new Promise(resolve=>setTimeout(resolve,350));return reply(502,{message:'Tasks unavailable'});}
     const query=new URL(req.url,'http://localhost').searchParams;
-    const shown=tasks.filter(task=>!task.archived_at&&(!query.get('q')||task.title.toLowerCase().includes(query.get('q').toLowerCase()))&&(!query.get('assigned_to_me')||task.assignee_ids.includes(profile.user.id)));
+    const shown=tasks.filter(task=>!task.archived_at&&(!query.get('repository_id')||task.repository_id===query.get('repository_id'))&&(!query.get('q')||task.title.toLowerCase().includes(query.get('q').toLowerCase()))&&(!query.get('assigned_to_me')||task.assignee_ids.includes(profile.user.id)));
     return reply(200,{items:shown,next_cursor:null,incomplete:tasksIncomplete});
   }
   if (req.headers.origin!==origin || req.headers['x-csrf-token']!==csrf) return reply(403,{message:'Invalid CSRF'});
@@ -75,7 +75,6 @@ const fixture=createServer(async (req,res)=>{
     invitations.push(item);return reply(201,item);
   }
   if (req.method==='PATCH' && path==='/api/v1/me') {profile.theme=input.theme;return reply(200,profile);}
-  if(req.method==='POST'&&path===`${workspacePath}/labels`){const item={...input,id:'019abc00-0000-7000-8000-000000000010',workspace_id:items[0].id};labels.push(item);return reply(201,item);}
   if(req.method==='POST'&&path===`${workspacePath}/tasks`){const item={...input,repository_state:'active',id:'019abc00-0000-7000-8000-000000000011',workspace_id:items[0].id,display_id:'REF-001',task_number:1,position:'1024',version:1,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',archived_at:null};tasks.push(item);return reply(201,item);}
   if(req.method==='POST'&&path===`/api/v1/tasks/${tasks[0]?.id}/branch-suggestions`){
     assert.equal(input.repository_id,repositories[0].id);assert.equal(input.base_branch,'main');
@@ -155,7 +154,21 @@ try {
   console.log('PASS unauthenticated protected route and login desktop/mobile');
   await send('Network.setCookie',{name:'refline_session',value:token,url:origin,httpOnly:true,sameSite:'Lax'});
   await send('Page.navigate',{url:origin+'/workspaces'});await waitFor('document.body.innerText.includes("No workspaces yet")');
-  for(const theme of ['light','dark']){await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});await waitFor(`getComputedStyle(document.documentElement).colorScheme===${JSON.stringify(theme)}`);for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`workspaces-${width}-${theme}`);}}
+  for(const theme of ['light','dark']){
+    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
+    await waitFor(`getComputedStyle(document.documentElement).colorScheme===${JSON.stringify(theme)}`);
+    for(const width of [1280,390,360]){
+      await size(width);
+      assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
+      await screenshot(`workspaces-${width}-${theme}`);
+      await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+      await waitFor('!document.querySelector(".workspace-account-panel").hidden');
+      assert(await evaluate('(()=>{const rect=document.querySelector(".workspace-account-panel").getBoundingClientRect();return rect.left>=0&&rect.right<=innerWidth+1})()'));
+      await screenshot(`workspaces-account-${width}-${theme}`);
+      await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+      await waitFor('document.querySelector(".workspace-account-panel").hidden');
+    }
+  }
   console.log('PASS workspace empty state light/dark system and responsive widths');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="New workspace").click();true');await waitFor('document.querySelector("dialog").open');
   assert(await evaluate('document.activeElement.id==="workspace-name"'));await screenshot('create-mobile');
@@ -163,23 +176,40 @@ try {
   assert(await evaluate('!document.querySelector(".workspace-header").contains(document.activeElement)'));
   console.log('PASS modal keyboard navigation stays away from background controls');
   await evaluate('document.querySelector("dialog button[type=submit]").click();true');await waitFor('document.body.innerText.includes("Enter a workspace name")');
-  for(const [selector,value] of [['#workspace-name','CodeEnd Studio'],['#workspace-slug','codeend-studio']]){await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus();true`);await send('Input.insertText',{text:value});}
+  await evaluate('document.querySelector("#workspace-name").focus();true');await send('Input.insertText',{text:'CodeEnd Studio'});
+  await waitFor('document.querySelector("#workspace-repository option[value=\\"42\\"]")');
+  await evaluate('(()=>{const select=document.querySelector("#workspace-repository");select.value="42";select.dispatchEvent(new Event("change",{bubbles:true}));return true})()');
+  assert(await evaluate('!document.querySelector("#workspace-slug, #workspace-prefix")'));
+  await checkDialogSizes('create');
   await evaluate('document.querySelector("dialog button[type=submit]").click();true');await waitFor('document.body.innerText.includes("CodeEnd Studio") && !document.querySelector("dialog").open');
-  assert.equal(items.length,1);assert(await evaluate('document.activeElement.textContent==="New workspace"'));
+  assert.equal(items.length,1);assert.match(items[0].slug,/^codeend-studio-[a-f0-9]{16}$/);assert.equal(items[0].task_prefix,'CS');assert(await evaluate('document.activeElement.textContent==="New workspace"'));
   for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`workspaces-list-${width}`);}
   console.log('PASS modal validation, authenticated create via same-origin proxy, focus return');
+  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+  await waitFor('document.querySelector(".workspace-account-trigger").getAttribute("aria-expanded")==="true"');
   await evaluate(`(()=>{const theme=document.querySelector('select[aria-label="Theme"]');theme.value='light';theme.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);await waitFor('getComputedStyle(document.documentElement).colorScheme==="light"');assert.equal(profile.theme,'light');console.log('PASS explicit theme preference persisted');
+  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
   await evaluate(`(()=>{document.querySelector('.workspace-card h3 a').textContent='Workspace '+ 'รายละเอียดภาษาไทย'.repeat(5);document.documentElement.style.zoom='2';return true})()`);
   await screenshot('workspaces-zoom-360');
   const overflow=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>({tag:e.tagName,className:e.className,right:e.getBoundingClientRect().right}))})`);
   assert(overflow.scroll<=overflow.width+1,JSON.stringify(overflow));console.log('PASS 200% CSS zoom narrow width');
+  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+  await waitFor('!document.querySelector(".workspace-account-panel").hidden');
+  assert(await evaluate('(()=>{const rect=document.querySelector(".workspace-account-panel").getBoundingClientRect();return rect.left>=0&&rect.right<=innerWidth+1})()'));
+  await screenshot('workspaces-account-zoom-360');
+  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+  await waitFor('document.querySelector(".workspace-account-panel").hidden');
   await evaluate('document.documentElement.style.zoom="1";true');
+  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+  await waitFor('document.querySelector(".workspace-account-trigger").getAttribute("aria-expanded")==="true"');
   await evaluate(`(()=>{const theme=document.querySelector('select[aria-label="Theme"]');theme.value='system';theme.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
   await waitFor('document.querySelector(\'select[aria-label="Theme"]\').value==="system"');
   assert.equal(profile.theme,'system');
   const sectionPath=`${origin}/workspaces/${items[0].id}`;
   await send('Page.navigate',{url:sectionPath+'/repositories'});
+  await waitFor('location.pathname.endsWith("/settings") && location.search==="?tab=integrations"');
   await waitFor('document.body.innerText.includes("No repositories to show")');
+  assert(await evaluate('!document.querySelector("nav a[href$=\\"/repositories\\"]")'));
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Connect repository").click();true');
   await waitFor('document.querySelector("dialog")?.textContent.includes("Loading repositories")');
   await waitFor('document.querySelector("dialog")?.textContent.includes("GitHub is unavailable")');
@@ -191,6 +221,8 @@ try {
   await waitFor('document.body.innerText.includes("Connected") && document.body.innerText.includes("No repositories are available")');
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Done").click();true');
   assert.equal(repositories.length,1);
+  await waitFor('!document.querySelector("dialog[open]") && document.querySelector("#repositories-title")?.textContent==="Repository"');
+  assert(await evaluate('![...document.querySelectorAll("button")].some(button=>["Connect repository","Reconnect repository"].includes(button.textContent)) && !document.querySelector("input[aria-label=\\"Search repositories\\"]")'));
   await send('Page.navigate',{url:sectionPath+'/members'});
   await waitFor('!!document.querySelector("#members-tab-invites")');
   await evaluate('document.querySelector("#members-tab-invites").click();true');
@@ -215,23 +247,18 @@ try {
   console.log('PASS repository and invitation dialogs, loading/error/recovery, light/dark, 200% zoom and activity (1280/390/360 CSS pixels)');
   await send('Page.navigate',{url:sectionPath+'/board'});
   await waitFor('document.body.innerText.includes("Tasks unavailable")');
+  assert(await evaluate(`document.querySelector('.sidebar-repository').value===${JSON.stringify(repositories[0].id)} && ![...document.querySelector('.sidebar-repository').options].some(option=>option.textContent==='All repositories')`));
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Retry").click();true');
   await waitFor('document.body.innerText.includes("No tasks found")');
-  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Manage labels").click();true');
-  await waitFor('!!document.querySelector("#label-name")');
-  await evaluate('document.querySelector("#label-name").focus();true');await send('Input.insertText',{text:'Backend'});
-  await evaluate('document.querySelector("dialog form button.primary-button").click();true');
-  await waitFor('document.querySelector("dialog .item-list")?.textContent.includes("Backend")');
-  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Done").click();true');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="New task").click();true');
   await waitFor('!!document.querySelector("#task-title")');
   await checkDialogSizes('task-create');
   const taskTitle='Implement database integrity and tenant isolation '+ 'รายละเอียดภาษาไทย'.repeat(5);
   await evaluate('document.querySelector("#task-title").focus();true');await send('Input.insertText',{text:taskTitle});
-  await evaluate(`(()=>{const select=document.querySelector('#task-repo');select.value=${JSON.stringify(repositories[0].id)};select.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('input[name="assignee_ids"]').click();document.querySelector('input[name="label_ids"]').click();return true})()`);
+  await evaluate(`(()=>{const select=document.querySelector('#task-repo');select.value=${JSON.stringify(repositories[0].id)};select.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('input[name="assignee_ids"]').click();return true})()`);
   await evaluate('document.querySelector("dialog button[type=submit]").click();true');
   await waitFor('!document.querySelector("dialog") && !!document.querySelector(".task-card")');
-  assert.equal(tasks.length,1);assert.equal(tasks[0].assignee_ids[0],profile.user.id);assert.equal(tasks[0].label_ids[0],labels[0].id);
+  assert.equal(tasks.length,1);assert.equal(tasks[0].assignee_ids[0],profile.user.id);
   for(const theme of ['light','dark']){
     await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
     await waitFor(`getComputedStyle(document.documentElement).colorScheme===${JSON.stringify(theme)}`);
@@ -357,22 +384,23 @@ try {
   await evaluate('document.querySelector(".filter-toggle").click();true');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Clear filters").click();true');
   await waitFor('!!document.querySelector(".task-card")');
-  for(const [section,ready] of [['overview','.overview-tasks li'],['my-tasks','.task-card'],['activity','.activity-item'],['repositories','.repository-grid li'],['branches','.data-rows li'],['members','.member-rows li'],['settings','#settings-name']]){
-    await send('Page.navigate',{url:`${sectionPath}/${section}`});await waitFor(`location.pathname.endsWith('/${section}') && !!document.querySelector(${JSON.stringify(ready)})`);
+  for(const [section,ready,query=''] of [['overview','.overview-tasks li'],['my-tasks','.task-card'],['activity','.activity-item'],['settings','.repository-grid li','?tab=integrations'],['branches','.data-rows li'],['members','.member-rows li'],['settings','#settings-name']]){
+    const name=query?'settings-integrations':section;
+    await send('Page.navigate',{url:`${sectionPath}/${section}${query}`});await waitFor(`location.pathname.endsWith('/${section}') && !!document.querySelector(${JSON.stringify(ready)})`);
     for(const theme of ['light','dark']){
       await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
-      for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),`${section} overflows at ${width}`);await checkPageEdges(section,width);await screenshot(`${section}-${width}-${theme}`);}
+      for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),`${name} overflows at ${width}`);await checkPageEdges(name,width);await screenshot(`${name}-${width}-${theme}`);}
     }
     await evaluate('document.documentElement.style.zoom="2";true');
     const zoomed=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('.hub-main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>e.className)})`);
     assert(zoomed.scroll<=zoomed.width+1,section+JSON.stringify(zoomed));
-    await screenshot(`${section}-zoom-360`);
+    await screenshot(`${name}-zoom-360`);
     await evaluate('document.documentElement.style.zoom="1";true');
   }
-  console.log('PASS overview, my tasks, activity, repositories, branches, members and settings at 1280/390/360, light/dark and 200% zoom');
+  console.log('PASS overview, my tasks, activity, settings integrations, branches, members and general settings at 1280/390/360, light/dark and 200% zoom');
   const destination={...repositories[0],id:'019abc00-0000-7000-8000-000000000099',repo_name:'destination'};
-  repositories.push(destination);tasks[0].repository_state='disconnected';
-  await send('Page.navigate',{url:sectionPath+'/my-tasks'});await waitFor('!!document.querySelector(".task-card")');
+  repositories.push(destination);repositories[0].state='disconnected';tasks[0].repository_state='disconnected';
+  await send('Page.navigate',{url:sectionPath+'/my-tasks?repository='+repositories[0].id});await waitFor('!!document.querySelector(".task-card")');
   assert(await evaluate(`(()=>{const card=document.querySelector('.task-card');return card.innerText.includes('Repository disconnected')&&!card.draggable&&!card.querySelector('select')})()`));
   await evaluate('document.querySelector(".task-title-button").click();true');await waitFor('document.querySelector(".task-details-dialog")?.open');
   assert(await evaluate(`(()=>{const text=[...document.querySelectorAll('.task-details-dialog button')].map(b=>b.textContent);return text.includes('Move to another repository')&&!text.includes('Edit task')&&!text.includes('Archive')})()`));
@@ -398,6 +426,7 @@ try {
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Move task").click();true');
   await waitFor(`!document.querySelector('#move-task-repo') && !!document.querySelector('select[aria-label="Status of REF-001"]')`);
   assert.equal(tasks[0].repository_id,destination.id);
+  assert(await evaluate(`document.querySelector('.sidebar-repository').value===${JSON.stringify(destination.id)}`));
   console.log('PASS read-only task in a disconnected repository and move to an active repository');
   await send('Page.navigate',{url:sectionPath+'/my-tasks'});await waitFor('!!document.querySelector(".task-card")');
   await evaluate('document.querySelector(".task-title-button").click();true');await waitFor('document.querySelector(".task-details-dialog")?.open');
@@ -410,6 +439,6 @@ try {
   await waitFor(`document.querySelector('dialog[aria-label="Archive task"]')?.open`);
   await evaluate(`document.querySelector('dialog[aria-label="Archive task"] .danger-button').click();true`);
   await waitFor('document.body.innerText.includes("No tasks found")');assert(tasks[0].archived_at);
-  console.log('PASS task board, modal, labels, status, conflict refresh, List, Search, My tasks, archive, Light/Dark/System, 1280/390/360 and 200% zoom');
+  console.log('PASS task board, modal, status, conflict refresh, List, Search, My tasks, archive, Light/Dark/System, 1280/390/360 and 200% zoom');
   console.log(`Screenshots: ${output}`);
 } finally {clearTimeout(deadline);socket?.close();browser?.kill();next?.kill();fixture.close();}

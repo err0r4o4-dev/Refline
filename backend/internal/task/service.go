@@ -59,8 +59,8 @@ type Task struct {
 	Description     string      `json:"description"`
 	Status          string      `json:"status"`
 	Priority        string      `json:"priority"`
+	TaskType        *string     `json:"task_type"`
 	AssigneeIDs     []uuid.UUID `json:"assignee_ids"`
-	LabelIDs        []uuid.UUID `json:"label_ids"`
 	DueDate         *string     `json:"due_date"`
 	Position        string      `json:"position"`
 	Version         int64       `json:"version"`
@@ -98,19 +98,15 @@ func taskViews(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, rows [
 	if err != nil {
 		return nil, err
 	}
-	labeled, err := q.ListLabelsOfTasks(ctx, sqlc.ListLabelsOfTasksParams{WorkspaceID: workspace, TaskIds: ids})
-	if err != nil {
-		return nil, err
-	}
-	assignees, labels := map[uuid.UUID][]uuid.UUID{}, map[uuid.UUID][]uuid.UUID{}
+	assignees := map[uuid.UUID][]uuid.UUID{}
 	for _, link := range assigned {
 		assignees[link.TaskID] = append(assignees[link.TaskID], link.UserID)
 	}
-	for _, link := range labeled {
-		labels[link.TaskID] = append(labels[link.TaskID], link.LabelID)
-	}
 	for _, row := range rows {
-		item := Task{ID: row.ID, WorkspaceID: row.WorkspaceID, RepositoryID: row.RepositoryID, RepositoryState: states[row.RepositoryID], DisplayID: fmt.Sprintf("%s-%03d", prefix, row.TaskNumber), TaskNumber: row.TaskNumber, Title: row.Title, Description: row.Description, Status: row.Status, Priority: row.Priority, AssigneeIDs: append([]uuid.UUID{}, assignees[row.ID]...), LabelIDs: append([]uuid.UUID{}, labels[row.ID]...), Position: strconv.FormatInt(row.Position, 10), Version: row.Version, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
+		item := Task{ID: row.ID, WorkspaceID: row.WorkspaceID, RepositoryID: row.RepositoryID, RepositoryState: states[row.RepositoryID], DisplayID: fmt.Sprintf("%s-%03d", prefix, row.TaskNumber), TaskNumber: row.TaskNumber, Title: row.Title, Description: row.Description, Status: row.Status, Priority: row.Priority, AssigneeIDs: append([]uuid.UUID{}, assignees[row.ID]...), Position: strconv.FormatInt(row.Position, 10), Version: row.Version, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
+		if row.TaskType.Valid {
+			item.TaskType = &row.TaskType.String
+		}
 		if row.DueDate.Valid {
 			value := row.DueDate.Time.Format(time.DateOnly)
 			item.DueDate = &value
@@ -213,7 +209,7 @@ func checkProof(proof repository.Proof, installation int64, state string) error 
 
 // links replaces only the given associations. Assignments that stay are not
 // rewritten: they may belong to a removed member, who cannot be assigned again.
-func links(ctx context.Context, q *sqlc.Queries, workspace, id uuid.UUID, assignees, labels *[]uuid.UUID) error {
+func links(ctx context.Context, q *sqlc.Queries, workspace, id uuid.UUID, assignees *[]uuid.UUID) error {
 	if assignees != nil {
 		// A nil slice would become NULL and match no rows.
 		keep := append([]uuid.UUID{}, *assignees...)
@@ -229,20 +225,6 @@ func links(ctx context.Context, q *sqlc.Queries, workspace, id uuid.UUID, assign
 				continue
 			}
 			count, err := q.AddTaskAssignee(ctx, sqlc.AddTaskAssigneeParams{WorkspaceID: workspace, TaskID: id, UserID: user})
-			if err != nil {
-				return err
-			}
-			if count != 1 {
-				return apperr.ErrInvalid
-			}
-		}
-	}
-	if labels != nil {
-		if err := q.ClearTaskLabels(ctx, sqlc.ClearTaskLabelsParams{WorkspaceID: workspace, TaskID: id}); err != nil {
-			return err
-		}
-		for _, label := range *labels {
-			count, err := q.AddTaskLabel(ctx, sqlc.AddTaskLabelParams{WorkspaceID: workspace, TaskID: id, LabelID: label})
 			if err != nil {
 				return err
 			}
@@ -331,11 +313,11 @@ func (s *Service) Create(ctx context.Context, actor, workspace uuid.UUID, input 
 	if err != nil {
 		return Task{}, err
 	}
-	row, err := q.InsertTask(ctx, sqlc.InsertTaskParams{ID: id, WorkspaceID: workspace, RepositoryID: input.RepositoryID, TaskNumber: number, Title: input.Title, Description: input.Description, Status: input.Status, Priority: input.Priority, DueDate: dateValue(input.DueDate), Position: pos, CreatedBy: actor})
+	row, err := q.InsertTask(ctx, sqlc.InsertTaskParams{ID: id, WorkspaceID: workspace, RepositoryID: input.RepositoryID, TaskNumber: number, Title: input.Title, Description: input.Description, Status: input.Status, Priority: input.Priority, TaskType: pgtype.Text{String: input.TaskType, Valid: true}, DueDate: dateValue(input.DueDate), Position: pos, CreatedBy: actor})
 	if err != nil {
 		return Task{}, err
 	}
-	if err := links(ctx, q, workspace, id, &input.AssigneeIDs, &input.LabelIDs); err != nil {
+	if err := links(ctx, q, workspace, id, &input.AssigneeIDs); err != nil {
 		return Task{}, err
 	}
 	if err := record(ctx, q, actor, row, "task.created"); err != nil {
@@ -393,6 +375,9 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 	if err != nil {
 		return Task{}, err
 	}
+	if !source.CanWrite {
+		return Task{}, apperr.ErrForbidden
+	}
 	if err := s.checkWorkspace(ctx, actor, current.WorkspaceID, true); err != nil {
 		return Task{}, err
 	}
@@ -447,14 +432,14 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 			return Task{}, err
 		}
 	}
-	row, err = q.UpdateTask(ctx, sqlc.UpdateTaskParams{RepositoryID: fields.RepositoryID, Title: fields.Title, Description: fields.Description, Status: fields.Status, Priority: fields.Priority, DueDate: dateValue(fields.DueDate), Position: pos, WorkspaceID: current.WorkspaceID, ID: id, ExpectedVersion: input.Version})
+	row, err = q.UpdateTask(ctx, sqlc.UpdateTaskParams{RepositoryID: fields.RepositoryID, Title: fields.Title, Description: fields.Description, Status: fields.Status, Priority: fields.Priority, TaskType: pgtype.Text{String: fields.TaskType, Valid: fields.TaskType != ""}, DueDate: dateValue(fields.DueDate), Position: pos, WorkspaceID: current.WorkspaceID, ID: id, ExpectedVersion: input.Version})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Task{}, stale
 	}
 	if err != nil {
 		return Task{}, err
 	}
-	if err := links(ctx, q, current.WorkspaceID, id, input.AssigneeIDs, input.LabelIDs); err != nil {
+	if err := links(ctx, q, current.WorkspaceID, id, input.AssigneeIDs); err != nil {
 		return Task{}, err
 	}
 	if err := record(ctx, q, actor, row, "task.updated"); err != nil {
@@ -471,6 +456,9 @@ func (s *Service) Archive(ctx context.Context, actor, id uuid.UUID, version int6
 	current, source, err := s.getWithProof(ctx, actor, id)
 	if err != nil {
 		return err
+	}
+	if !source.CanWrite {
+		return apperr.ErrForbidden
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

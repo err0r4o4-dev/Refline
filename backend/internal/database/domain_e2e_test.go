@@ -1,0 +1,202 @@
+//go:build integration
+
+package database
+
+import (
+	"context"
+	"database/sql"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/pressly/goose/v3"
+	"refline/backend/internal/activity"
+	"refline/backend/internal/auth"
+	"refline/backend/internal/branch"
+	"refline/backend/internal/health"
+	"refline/backend/internal/member"
+	"refline/backend/internal/repository"
+	"refline/backend/internal/task"
+	"refline/backend/internal/webhook"
+	"refline/backend/internal/workspace"
+	"refline/backend/migrations"
+)
+
+// Only the OAuth redirect URL differs from the existing fixture. The browser
+// proxy validates the real GitHub URL, and the test never follows that redirect.
+type domainGitHub struct{ *fakeGitHub }
+
+type domainBranchRefs struct{ *fixtureBranchRefs }
+
+func (f domainBranchRefs) CreateBranchRef(ctx context.Context, token, owner, repo, name, sha string) (string, error) {
+	if name == "fix/002-login" {
+		f.mu.Lock()
+		f.loseResponse = true
+		f.mu.Unlock()
+	}
+	return f.fixtureBranchRefs.CreateBranchRef(ctx, token, owner, repo, name, sha)
+}
+
+func (f domainGitHub) AuthorizeURL(state, verifier string) string {
+	return "https://github.com/login/oauth/authorize?state=" + url.QueryEscape(state) + "&code_challenge_method=S256"
+}
+
+// Go owns each server process directly. Cancellation of the scenario cannot
+// bypass cleanup by killing a parent Node process before its finally block.
+func startDomainProcess(t *testing.T, parent context.Context, executable, dir string, env []string, args ...string) func() {
+	t.Helper()
+	ctx, cancel := context.WithCancel(parent)
+	cmd := exec.CommandContext(ctx, executable, args...)
+	cmd.Dir, cmd.Env = dir, env
+	if err := cmd.Start(); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	return func() {
+		cancel()
+		_ = cmd.Wait()
+	}
+}
+
+func TestDomainProcessTimeout(t *testing.T) {
+	node := os.Getenv("REFLINE_E2E_NODE")
+	if node == "" {
+		t.Skip("run tests/domain-e2e.ps1 for fixture process validation")
+	}
+	ready := filepath.Join(t.TempDir(), "port")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	stop := startDomainProcess(t, ctx, node, "", nil, "-e", `require('node:net').createServer().listen(0,'127.0.0.1',function(){require('node:fs').writeFileSync(process.argv[1],String(this.address().port))})`, ready)
+	var port []byte
+	for ctx.Err() == nil {
+		port, _ = os.ReadFile(ready)
+		if len(port) > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	<-ctx.Done()
+	stop()
+	if len(port) == 0 {
+		t.Fatal("fixture listener did not start before timeout")
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:"+string(port))
+	if err != nil {
+		t.Fatal("timed-out process retained its listener")
+	}
+	listener.Close()
+}
+
+func TestFullStackDomainDisposable(t *testing.T) {
+	dsn := os.Getenv("REFLINE_DOMAIN_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("run tests/domain-e2e.ps1 for full-stack validation")
+	}
+	parsed, err := url.Parse(dsn)
+	if err != nil || parsed.Hostname() != "127.0.0.1" || parsed.Port() != fixtureDatabasePort(t) || !strings.HasPrefix(parsed.Path, "/refline_test_domain_") {
+		t.Fatal("domain E2E requires a disposable local Refline database")
+	}
+	frontendPort := os.Getenv("REFLINE_DOMAIN_FRONTEND_PORT")
+	node, chrome := os.Getenv("REFLINE_E2E_NODE"), os.Getenv("REFLINE_E2E_CHROME")
+	if frontendPort == "" || node == "" || chrome == "" {
+		t.Fatal("domain E2E requires a fixture frontend port, Node and Chrome executables")
+	}
+	origin := "http://127.0.0.1:" + frontendPort
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal("open fixture")
+	}
+	defer db.Close()
+	var exists bool
+	if err := db.QueryRowContext(ctx, "SELECT to_regclass('public.goose_db_version') IS NOT NULL").Scan(&exists); err != nil || exists {
+		t.Fatal("domain E2E requires a fresh database")
+	}
+	migrator, err := goose.NewProvider(goose.DialectPostgres, db, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal("fixture pool")
+	}
+	defer pool.Close()
+	github := domainGitHub{&fakeGitHub{
+		users: map[string]int64{"owner": 1, "dev": 2, "viewer": 3, "outsider": 4, "browserdev": 5}, tokens: map[string]int64{}, nextID: 500,
+		repos: map[int64]*fakeRepo{101: {owner: "acme", name: "api", organization: true, installation: 11, access: map[int64]repository.Permission{1: repository.Admin, 2: repository.Push, 3: repository.Pull, 5: repository.Push}, invitations: map[int64]int64{}}, 102: {owner: "acme", name: "web", organization: true, installation: 11, access: map[int64]repository.Permission{1: repository.Admin, 2: repository.Pull}, invitations: map[int64]int64{}}},
+	}}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	key := make([]byte, 32)
+	cipher, err := auth.NewTokenCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := auth.NewService(pool, github, key, origin, cipher)
+	handler := auth.NewHandler(service, false, logger)
+	router := health.NewRouter(pool, logger)
+	handler.Register(router)
+
+	repositories := repository.NewService(pool, github, service, "refline-test", logger)
+	membership := repositories.RequireGitHubMembership(handler.Require)
+	workspace.NewService(pool, logger).RegisterReadAndUpdate(router, membership)
+	repositories.Register(router, membership)
+	repositories.RegisterManagedCreation(router, membership)
+	member.NewService(pool, github, service, logger).Register(router, membership)
+	task.NewService(pool, repositories, logger).Register(router, membership)
+	branch.NewService(pool, repositories, &fixtureNamingProvider{}, "LLM-Model", 4, logger).Register(router, membership)
+	refs := domainBranchRefs{&fixtureBranchRefs{refs: map[string]string{}, loseResponse: true}}
+	branch.NewCreationService(pool, repositories, refs, logger).Register(router, membership)
+	activity.NewService(pool, repositories, logger).Register(router, membership)
+	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).Register(router)
+	server := httptest.NewServer(router)
+	defer server.Close()
+	// Loopback-only fixture hook. A workspace can no longer be created without GitHub, so this restores the
+	// pre-opt-in state of a connected workspace: manual membership plus one member GitHub does not know.
+	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		workspaceID, err := uuid.Parse(r.URL.Query().Get("workspace"))
+		extra, extraErr := uuid.Parse(r.URL.Query().Get("member"))
+		if r.Method != http.MethodPost || r.URL.Path != "/legacy-workspace" || err != nil || extraErr != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if _, err := pool.Exec(r.Context(), "DELETE FROM github_managed_workspaces WHERE workspace_id=$1", workspaceID); err != nil {
+			http.Error(w, "fixture failed", http.StatusInternalServerError)
+			return
+		}
+		if _, err := pool.Exec(r.Context(), "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'member') ON CONFLICT DO NOTHING", workspaceID, extra); err != nil {
+			http.Error(w, "fixture failed", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer legacy.Close()
+	stopNext := startDomainProcess(t, ctx, node, "../../../frontend", append(os.Environ(), "APP_ORIGIN="+origin, "API_INTERNAL_URL="+server.URL, "NEXT_TELEMETRY_DISABLED=1"), "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", frontendPort)
+	defer stopNext()
+	profile := t.TempDir()
+	stopChrome := startDomainProcess(t, ctx, chrome, "", nil, "--headless", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--user-data-dir="+profile, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "about:blank")
+	defer stopChrome()
+	cmd := exec.CommandContext(ctx, node, "../../../tests/domain-e2e.mjs", server.URL, origin, profile, legacy.URL)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("full-stack domain fixture failed: %v", err)
+	}
+	refs.mu.Lock()
+	defer refs.mu.Unlock()
+	if refs.calls != 4 {
+		t.Fatalf("provider create calls = %d, want 4", refs.calls)
+	}
+}

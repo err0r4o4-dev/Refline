@@ -25,6 +25,7 @@ type fixtureBranchRefs struct {
 	loseResponse bool
 	reject       bool
 	onLookup     func()
+	onCreate     func()
 }
 
 func (p *fixtureBranchRefs) BranchRef(_ context.Context, _, owner, repo, name string) (string, error) {
@@ -49,6 +50,10 @@ func (p *fixtureBranchRefs) CreateBranchRef(_ context.Context, _, owner, repo, n
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.calls++
+	if callback := p.onCreate; callback != nil {
+		p.onCreate = nil
+		callback()
+	}
 	if p.reject {
 		p.reject = false
 		return "", apperr.ProviderDenied

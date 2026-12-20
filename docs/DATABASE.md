@@ -21,9 +21,6 @@ erDiagram
     repositories ||--o{ tasks : owns
     tasks ||--o{ task_assignees : assigns
     workspace_members ||--o{ task_assignees : receives
-    workspaces ||--o{ labels : defines
-    tasks ||--o{ task_labels : tags
-    labels ||--o{ task_labels : applies
     tasks ||--o{ branch_suggestions : generates
     tasks ||--o{ branches : links
     repositories ||--o{ branches : contains
@@ -43,12 +40,11 @@ All entity `id` fields below are UUID v7 primary keys unless noted. Tenant table
 | workspace_members | workspace_id, user_id, role, joined_at, removed_at | PK (workspace_id, user_id); exactly one active owner per workspace in MVP; keep removed membership for historical references. |
 | github_installations | id, workspace_id, github_installation_id bigint, state, created_at, updated_at | Unique (workspace_id, github_installation_id); sharing an installation never grants cross-workspace authorization. |
 | repositories | id, workspace_id, installation_id, github_repo_id bigint, owner_name, repo_name, default_branch, state, created_at, updated_at | Unique (workspace_id, github_repo_id); installation must belong to the same workspace. |
+| workspace_repository_bindings | workspace_id, github_repo_id | One permanent binding per workspace; deferred foreign key to an existing repository identity. |
 | invitations | id, workspace_id, github_user_id bigint, github_username, role, invited_by, status, idempotency_key, request_fingerprint, expires_at, created_at, updated_at | Target stable verified identity; one active pending invite per workspace and GitHub user; unique (workspace_id, idempotency_key). Role cannot be owner. Invitation lifetime 7 days. |
 | invitation_repositories | workspace_id, invitation_id, repository_id, requested_permission, provider_invitation_id bigint nullable, state, updated_at | Composite PK (invitation_id, repository_id); both resources belong to workspace. Requested permission is pull or push. States pending, granted, failed, unknown, revoked. |
-| tasks | id, workspace_id, repository_id, task_number bigint, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at | Unique (workspace_id, task_number); primary repo in workspace; version optimistic concurrency. Position is a bigint sort key scoped to board/status. |
+| tasks | id, workspace_id, repository_id, task_number bigint, title, description, status, priority, task_type, due_date, position, version, created_by, created_at, updated_at, archived_at | Unique (workspace_id, task_number); primary repo in workspace; version optimistic concurrency. Position is a bigint sort key scoped to board/status. Task type is constrained to the supported branch types and remains nullable for legacy tasks. |
 | task_assignees | workspace_id, task_id, user_id, assigned_at | Composite PK (task_id, user_id); same-workspace active membership required when assigning. |
-| labels | id, workspace_id, name, color, created_at | Unique (workspace_id, normalized name); color validated as a six-digit hexadecimal color. |
-| task_labels | workspace_id, task_id, label_id | Composite PK (task_id, label_id); same-workspace task and label. |
 | branch_suggestions | id, workspace_id, task_id, repository_id, base_branch, branch_name, model, created_by, created_at | Validated suggested name; no raw AI response or credentials. Repository is in task workspace. |
 | branches | id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at | Unique (repository_id, branch_name); unique (workspace_id, idempotency_key); evidence of remote result and safe error code. |
 | activity_logs | id, workspace_id, actor_id nullable, action, resource_type, resource_id, outcome, metadata jsonb, created_at | Append-only application records; actor may be null for verified system events; redacted allowlisted metadata. |
@@ -73,19 +69,20 @@ Use explicit check constraints or PostgreSQL enum types consistently. Invalid va
 ## Database invariants
 
 - Every tenant-owned entity references its workspace. Add unique (workspace_id, id) on entities referenced by composite foreign keys.
-- Enforce matching workspace IDs through composite foreign keys for task/repository, branch/task/repository, suggestion/task/repository, member/assignee, invitation/repository and task/label relationships.
-- Validate active membership, active repository and permission at service boundaries before writes. Preserve historical rows when membership or repository access is revoked. Two writes are allowed on tasks in an inactive repository: a move to an active repository, and the link removal and version increment caused by an Owner or Admin deleting a label.
+- Migration `00008_workspace_repository_binding.sql` reserves the earliest existing repository association for each workspace. A primary key serializes first bindings, and a trigger rejects new repository identities after the first association, including disconnected ones. Existing repository rows and related history are retained; reconnecting any pre-existing association is permitted. Repository identity and workspace assignment are immutable. Rollback removes only the added triggers, function and binding table.
+- Enforce matching workspace IDs through composite foreign keys for task/repository, branch/task/repository, suggestion/task/repository, member/assignee, invitation/repository relationships.
+- Validate active membership, active repository and permission at service boundaries before writes. Preserve historical rows when membership or repository access is revoked. Two writes are allowed on tasks in an inactive repository: a move to an active repository.
 - A session expires at the earlier of its fixed absolute expiry or 24 hours after last_seen_at. Initialize last_seen_at on login and update it monotonically only on valid authenticated activity without extending the absolute expiry or reviving expired or revoked sessions.
 - Keep sessions, including revoked ones, for 30 days after their absolute expiry, then delete them when a new login begins.
 - Persist one requested permission per invitation/repository. Include requested permissions in the idempotency fingerprint, reject duplicate repository IDs and verify sufficient effective access before setting the repository state to granted.
 - Allocate task_number atomically from the workspace counter within the creation transaction. Prefix stays stable after tasks exist unless a separately approved migration changes this policy.
-- One task can link to multiple branches in a workspace, including repositories other than its primary repository.
-- A primary repository change validates both repository access and retained task associations, checks the task version, and allocates the destination board position within the same transaction. Keep existing task-linked branches, their repository IDs and historical activity intact. Composite foreign keys keep retained assignees and labels in the workspace. Active membership is required only for newly added assignees, so a removed member's assignment does not block the change.
+- One task can link to multiple branches in its workspace repository. Legacy multi-repository workspaces retain existing cross-repository associations and access checks.
+- For legacy multi-repository workspaces, a primary repository change validates both repository access and retained task associations, checks the task version, and allocates the destination board position within the same transaction. Keep existing task-linked branches, their repository IDs and historical activity intact. Composite foreign keys keep retained assignees and labels in the workspace. Active membership is required only for newly added assignees, so a removed member's assignment does not block the change.
 - Use a unique branch reservation to serialize competing create requests. Reuse an idempotency key for the same payload and reject mismatched payloads with that key. Safe retries of a failed reservation require proof that no remote branch was created; unknown states reconcile first.
 - GitHub is authoritative for remote ref uniqueness, including a GitHub repository connected independently in several workspaces. Handle provider conflicts without inferring operation ownership from a matching name.
-- Use a transaction for local related writes such as task plus labels/assignees, membership acceptance and local activity updates. External GitHub operations cannot be atomic with PostgreSQL; persist operation state and reconcile.
+- Use a transaction for local related writes such as task plus assignees, membership acceptance and local activity updates. External GitHub operations cannot be atomic with PostgreSQL; persist operation state and reconcile.
 - Enforce the last-owner rule transactionally. Use a partial unique index for at most one active owner. A transfer mechanism, if added later, must maintain exactly one owner with a locked workspace transaction.
-- Archive tasks and disconnect repositories rather than dropping referenced history. No workspace hard-delete operation in the MVP.
+- Archive tasks and disconnect repositories to retain referenced history. Workspace deletion sets `archived_at` and retains its related records. Only the active owner may archive a workspace, and the archive and audit event commit together. No workspace hard-delete operation in the MVP.
 
 ## Initial indexes
 
@@ -97,7 +94,6 @@ Use explicit check constraints or PostgreSQL enum types consistently. Invalid va
 | invitations | workspace_id, status, expires_at; github_user_id, status |
 | tasks | workspace_id, repository_id, status, position; workspace_id, updated_at; workspace_id, due_date |
 | task_assignees | user_id, workspace_id |
-| task_labels | label_id, workspace_id |
 | branches | repository_id, branch_name unique; task_id, created_at; workspace_id, status, updated_at |
 | activity_logs | workspace_id, created_at DESC, id DESC |
 
@@ -107,8 +103,9 @@ Measure search before adding text search indexes. Start with bounded, parameteri
 
 1. Foundation — users, sessions, workspaces and memberships.
 2. GitHub — installations, repositories, invitations, invitation repositories, activity records and webhook delivery deduplication.
-3. Tasks — tasks, labels and join tables, counters and indexes.
+3. Tasks — tasks, assignee join table, counters and indexes.
 4. AI and branches — suggestions, AI quota reservations and branch reservations.
+5. Labels removal — migration `00010_drop_labels.sql` drops `labels` and `task_labels`. Existing label data is deleted; the down migration recreates empty tables.
 
 Use Goose up/down migrations and sqlc queries with pgx. Verify migration application, rollback and reapplication on a disposable PostgreSQL instance. No destructive changes against persistent data without authorization. Test UUID round trips, uniqueness, concurrent task numbers, tenant-inconsistent foreign keys, rollback of a multi-row operation and concurrent branch reservation.
 

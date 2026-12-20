@@ -134,6 +134,9 @@ func (s *Service) Complete(ctx context.Context, state, browserToken, code, previ
 	if err != nil {
 		return "", "", err
 	}
+	if err := q.MarkUserSignedIn(ctx, user.ID); err != nil {
+		return "", "", err
+	}
 	if err := s.saveToken(ctx, q, user.ID, identity.Token); err != nil {
 		return "", "", err
 	}

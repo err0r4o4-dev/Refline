@@ -2,7 +2,7 @@
 
 Date — 2026-12-20
 
-Status — local implementation and verification passed. Independent review and live 9Router compatibility verification remain pending.
+Status — local implementation and verification passed. The subsequent authorized scoped independent review found no verified code or security defects. See [Phase 08 verification](PHASE_08_REVIEW.md). Live 9Router compatibility verification remains pending.
 
 ## Implementation
 
@@ -13,7 +13,7 @@ Status — local implementation and verification passed. Independent review and 
 - The task detail's Branch name dialog supports generation, regeneration, manual editing and copying. It uses the active selected repository's default branch. Explicit base selection and branch creation are Phase 07 work. Manual drafts remain usable after provider errors.
 - The Compose service receives AI configuration on the Go server only. The disposable smoke override disables AI to avoid accidental live usage during tests.
 
-## Current evidence
+## Evidence at Phase 06 implementation time
 
 | Check | Result |
 | --- | --- |

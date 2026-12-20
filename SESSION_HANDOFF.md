@@ -1,5 +1,59 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261220-213738
+Timestamp: 2026-12-20T21:37:38+07:00
+Branch/Workspace: `feature/phase-8` at `f42ab7d`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this handoff update.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. Phase 08 local system validation and scoped independent review are complete. The user committed the final review fixes as `f42ab7d`.
+
+Current authorized scope is saving this handoff. The preceding work covered local Phase 08 validation, the disposable Compose rebuild, one independently authorized reviewer for each review scope, and fixes/re-review of the follow-up findings. No deployment or live provider request was authorized.
+
+## 2. Completed And Verified Work
+
+Authoritative evidence is in [PHASE_08_REVIEW.md](docs/PHASE_08_REVIEW.md) and [TODO.md](TODO.md).
+
+- `658c731`: initial Phase 08 validation, scoped Phase 06–08 independent review and LF consistency for generated OpenAPI types.
+- `c7c29ad`: full-stack domain E2E, runtime OpenAPI validation across every documented operation, and CI integration. New fixture files include `tests/domain-e2e.ps1`, `tests/domain-e2e.mjs`, `backend/internal/database/domain_e2e_test.go` and `tools/openapi/runtime-contract*.mjs`.
+- `f42ab7d`: fixes three independent review findings. `tests/domain-browser.mjs` now drives real Chrome UI through Next.js, Go and disposable PostgreSQL; the Go fixture owns Next/Chrome processes and verifies timeout cleanup; the contract validator rejects media-type prefix lookalikes. Independent re-review found no outstanding findings in the supplied scoped evidence.
+
+Historical evidence from the completed session (2026-12-20, not rerun for the handoff):
+
+- `tests/domain-e2e.ps1` passed `TestDomainProcessTimeout` (3.02s) and `TestFullStackDomainDisposable` (6.35s), total Go integration package duration 9.592s. Covered actual browser login, invitation acceptance, task CRUD, AI suggestion, explicit confirmation, duplicate click, unknown outcome, manual creation and viewer deny. The HTTP fixture validated 74 exchanges across all 42 OpenAPI operations and asserted exactly four provider branch mutations across HTTP/browser scenarios.
+- `tests/foundation-smoke.ps1 -FrontendPort 13105 -ApiPort 18105 -DatabasePort 15435` passed the final rebuild, four original database integration suites (4.447s), direct/proxied health, CSRF, OAuth redirect, session flow and readiness recovery. Domain/timeout tests were intentionally skipped by the foundation runner and passed separately. Disposable containers, network and fixture image tags were removed; domain fixture ports 13106/15436 were confirmed free.
+- `node --test tools/openapi/*.test.mjs` passed 9 tests, OpenAPI lint and generated type consistency passed. Go unit, default/integration-tag vet and build passed. Node syntax, PowerShell parse, Git diff and masked credential-pattern checks passed.
+- Previous Phase 08 frontend run passed 75 Vitest tests, ESLint, Next route typegen, TypeScript and production build. The Chrome visual fixture passed 14 checks at 1280/390/360 CSS pixels, touch emulation, Light/Dark/System and 200% zoom. The final full-stack browser scenario used desktop Chrome. Frontend production code was unchanged by the review fixes.
+
+## 3. Pending Work
+
+All Phase 08 local checkpoints in [TODO.md](TODO.md) are checked. Phase 09 deployment readiness has not started. Its first pending item is limiting login starts per client using a trusted client address. Hosting budget/configuration, backup/restore, rollback, approved live smoke and release remain pending; see [PLANS.md](docs/PLANS.md). Phase 06 live 9Router and Phase 07 live GitHub App Contents write/create-ref compatibility remain open. Hosted CI and real-device verification remain unverified.
+
+## 4. Verified Decisions
+
+- Use real Next.js and Go routes with fake providers and a fresh loopback-only PostgreSQL fixture. Chrome intercepts the fake OAuth authorization redirect before an external request; other nonlocal requests are blocked. No new dependencies or production schema/behavior changes were required for Phase 08.
+- Runtime contract coverage includes every documented operation and observed success/error responses; it does not encompass every possible status/input combination. Independent reviewers received scoped redacted source and actual check output; they did not execute shell commands or inspect the entire repository.
+- Windows paths and local fixture conventions are preserved in the historical brief below. Use a temporary Go cache rather than the tracked `backend/.go-cache`. The domain runner needs a built frontend, installed OpenAPI tooling, cached `postgres:18.7`, and Chrome (use `-ChromePath` when necessary).
+
+## 5. Known Failures And Limits
+
+- Initial CRLF generated-type check, sandbox Chrome startup, disposable DB readiness race, browser status-button selector and media-type regression failures were diagnosed and corrected. Final local checks passed. No unresolved review findings remain in the reviewed scope.
+- The persistent development stack on ports 3100/8100 and database were outside validation. Actual development migration state and provider permission/configuration remain unknown; migrations were tested only on disposable databases. No live service or production deployment was performed and no `.env` files were read.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested next task is the Phase 09 login-start rate-limit checkpoint or deployment readiness planning, subject to the user's new instruction.
+
+Required Approval: any new independent reviewer/delegation, each Git write (including push/PR), hosted CI execution, live GitHub or potentially billable 9Router calls, GitHub App permission changes, persistent database migration, development stack changes, deployment/provider configuration and undecided product scope. Confirm target/version/impact/rollback before deployment. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261220-213738
+
+The following Phase 07 handoff is retained as historical evidence. Its current status and resume boundary have been superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261220-200629
 Timestamp: 2026-12-20T20:06:29+07:00
 Branch/Workspace: `feature/phase-4` at `d152708`, `D:\!Project\Refline(Web_Application)`. Phase 07 changes are uncommitted.

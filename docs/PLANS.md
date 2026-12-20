@@ -63,7 +63,7 @@
 
 - [ ] Confirm GitHub OAuth/App token sources, installation flow, applicable permissions, invitation API and organization limitations.
 - [ ] Test invalid repo/installation mapping, revoked permissions, cross-workspace access and read-only roles.
-- [ ] Implement scoped repository connection and discovery. Store installation identity and connection state.
+- [ ] Implement scoped repository connection and discovery. Store installation identity and connection state. Bind newly created workspaces to a single permanent repository, reject new associations, and allow reconnection of existing repositories. Preserve legacy multi-repository records during migration.
 - [ ] Test invitations with matching/mismatched GitHub identities, partial success, seven-day expiry, repeated requests, distinct repository IDs, role escalation and unsupported or insufficient requested repository access. Implement durable per-repository requested permissions, outcomes and membership transitions.
 - [ ] Test webhook signature, raw body size and duplicate delivery. Implement only supported events and durable deduplication.
 - [ ] Build repository and member dialog experiences, pending states and actionable errors.
@@ -110,7 +110,7 @@
 - [ ] Implement durable reservations, base SHA capture, bounded remote ref creation and safe outcome reconciliation.
 - [ ] Record activity with confirmed actor/outcome and no secrets. Scope activity visibility to actor permissions and repository access.
 - [ ] Build a confirmation modal with base selection, name and branch preview. Disable duplicate submission and show pending/unknown/conflict status.
-- [ ] Render a validated switch command and GitHub link only for confirmed created branches. Verify multiple branches per task and cross-repo choice within workspace.
+- [ ] Render a validated switch command and GitHub link only for confirmed created branches. Verify multiple branches per task and cross-repository choices only for legacy multi-repository workspaces.
 - [ ] Verify all fake-provider tests and reconcile simulated lost response without assuming success.
 
 **Acceptance** — no silent duplicate creation, unresolved operations remain visible, and only confirmed created branches show checkout guidance.

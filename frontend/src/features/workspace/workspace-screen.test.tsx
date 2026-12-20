@@ -9,11 +9,12 @@ import type { Profile,Workspace } from '../auth/api';
 vi.mock('next/navigation',()=>({useRouter:()=>({replace:vi.fn(),refresh:vi.fn()})}));
 vi.mock('next-themes',()=>({useTheme:()=>({setTheme:vi.fn()})}));
 const profile:Profile={user:{id:'019abc00-0000-7000-8000-000000000001',github_id:'123',username:'title',avatar_url:null},csrf_token:'fixture-csrf',theme:'system'};
+const candidate={github_repo_id:'1234',github_installation_id:'5678',owner_name:'codeend',repo_name:'api-service',html_url:'https://github.com/codeend/api-service',default_branch:'main'};
 const workspace:Workspace={id:'019abc00-0000-7000-8000-000000000002',name:'CodeEnd Studio',slug:'codeend-studio',task_prefix:'REF',branch_template:'{type}/{task_number}-{slug}',role:'owner',created_at:'2026-12-20T00:00:00Z'};
 function mount(){const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});return render(<QueryClientProvider client={client}><WorkspaceScreen initialProfile={profile}/></QueryClientProvider>);}
 // The screen also loads the user's own invitations and each workspace's members and repositories.
 // These tests cover workspaces, so those requests are answered here.
-function stubFetch(fetcher:(path:RequestInfo|URL,options?:RequestInit)=>Promise<Response>){vi.stubGlobal('fetch',(path:RequestInfo|URL,options?:RequestInit)=>/\/(invitations|members|repositories)$/.test(String(path))?Promise.resolve(Response.json({items:[],next_cursor:null})):fetcher(path,options));}
+function stubFetch(fetcher:(path:RequestInfo|URL,options?:RequestInit)=>Promise<Response>){vi.stubGlobal('fetch',(path:RequestInfo|URL,options?:RequestInit)=>String(path).endsWith('/workspaces/github/repositories')?Promise.resolve(Response.json({items:[candidate],next_cursor:null})):String(path).endsWith('/workspaces/github/installation-url')?Promise.resolve(Response.json({url:'https://github.com/apps/refline/installations/new'})):/\/(invitations|members|repositories)$/.test(String(path))?Promise.resolve(Response.json({items:[],next_cursor:null})):fetcher(path,options));}
 // jsdom does not implement native modal methods. Real focus and modal behavior
 // are covered by the Chrome integration test.
 beforeEach(()=>{
@@ -22,22 +23,32 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();localStorage.clear();vi.unstubAllGlobals();Reflect.deleteProperty(HTMLDialogElement.prototype,'showModal');Reflect.deleteProperty(HTMLDialogElement.prototype,'close');});
 
-it('creates a workspace through the modal and refreshes the list',async()=>{
+it.each([
+  {name:'CodeEnd Studio',slug:/^codeend-studio-[a-f0-9]{16}$/,prefix:'CS'},
+  {name:'ทีมพัฒนา',slug:/^workspace-[a-f0-9]{16}$/,prefix:'REF'},
+  {name:'VELOPOS',slug:/^velopos-[a-f0-9]{16}$/,prefix:'VEL'},
+  {name:'A'.repeat(80),slug:/^a{63}-[a-f0-9]{16}$/,prefix:'AAA'},
+])('creates workspace $name through the modal and refreshes the list',async({name,slug,prefix})=>{
   let items:Workspace[]=[];
   const fetcher=vi.fn(async (_path:RequestInfo|URL,options?:RequestInit)=>{
-    if(options?.method==='POST') {expect(new Headers(options.headers).get('x-csrf-token')).toBe(profile.csrf_token);items=[workspace];return Response.json(workspace,{status:201});}
+    if(options?.method==='POST') {expect(new Headers(options.headers).get('x-csrf-token')).toBe(profile.csrf_token);const body=JSON.parse(String(options.body));expect(body).toMatchObject({name,slug:expect.stringMatching(slug),task_prefix:prefix,github_repo_id:candidate.github_repo_id,github_installation_id:candidate.github_installation_id});const created={...workspace,...body};items=[created];return Response.json(created,{status:201});}
     return Response.json({items,next_cursor:null});
   });
   stubFetch(fetcher);mount();
   expect(await screen.findByText('No workspaces yet')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'New workspace'}));
   expect(screen.getByRole('dialog',{name:'Create workspace'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Refresh repositories'})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
   expect(await screen.findByText('Enter a workspace name')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Name'),{target:{value:workspace.name}});
-  fireEvent.change(screen.getByLabelText('Slug'),{target:{value:workspace.slug}});
+  fireEvent.change(screen.getByLabelText('Name'),{target:{value:name}});
+  expect(screen.queryByLabelText('Slug')).toBeNull();
+  expect(screen.queryByLabelText('Task prefix')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
-  expect(await screen.findByRole('link',{name:`Open ${workspace.name}`})).toBeTruthy();
+  expect(await screen.findByText('Select a GitHub repository')).toBeTruthy();
+  fireEvent.change(await screen.findByLabelText('GitHub repository'),{target:{value:candidate.github_repo_id}});
+  fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
+  expect(await screen.findByRole('link',{name:`Open ${name}`})).toBeTruthy();
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
 });
 
@@ -107,6 +118,35 @@ it('does not retry a real permission denial',async()=>{
   expect(fetcher.mock.calls.filter(([,options])=>options?.method==='PATCH')).toHaveLength(1);
 });
 
+it('removes a workspace only after owner confirmation and refreshes the list',async()=>{
+  let items=[workspace];
+  const fetcher=route({
+    'GET workspaces':()=>Response.json({items,next_cursor:null}),
+    [`GET workspaces/${workspace.id}`]:()=>Response.json(workspace),
+    [`DELETE workspaces/${workspace.id}`]:options=>{expect(new Headers(options?.headers).get('x-csrf-token')).toBe(profile.csrf_token);items=[];return new Response(null,{status:204});},
+  });
+  mount();
+  fireEvent.click(await screen.findByRole('button',{name:`View details of ${workspace.name}`}));
+  fireEvent.click(await screen.findByRole('button',{name:'Delete workspace'}));
+  expect(fetcher.mock.calls.filter(([,options])=>options?.method==='DELETE')).toHaveLength(0);
+  const confirm=screen.getByRole('dialog',{name:'Delete workspace'});
+  fireEvent.click(within(confirm).getByRole('button',{name:'Cancel'}));
+  fireEvent.click(screen.getByRole('button',{name:'Delete workspace'}));
+  fireEvent.click(within(screen.getByRole('dialog',{name:'Delete workspace'})).getByRole('button',{name:'Delete'}));
+  expect(await screen.findByText('No workspaces yet')).toBeTruthy();
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(fetcher.mock.calls.filter(([,options])=>options?.method==='DELETE')).toHaveLength(1);
+});
+
+it.each(['admin','member','viewer'] as const)('hides workspace deletion for %s',async role=>{
+  const restricted={...workspace,role};
+  route({'GET workspaces':()=>Response.json({items:[restricted],next_cursor:null}),[`GET workspaces/${workspace.id}`]:()=>Response.json(restricted)});
+  mount();
+  fireEvent.click(await screen.findByRole('button',{name:`View details of ${workspace.name}`}));
+  await screen.findByDisplayValue(workspace.name);
+  expect(screen.queryByRole('button',{name:'Delete workspace'})).toBeNull();
+});
+
 it('never repeats a change as a different signed-in user',async()=>{
   const fetcher=route({'GET workspaces':listed,[`GET workspaces/${workspace.id}`]:()=>Response.json(workspace),'GET me':()=>Response.json({...profile,user:{...profile.user,id:'019abc00-0000-7000-8000-000000000009'},csrf_token:'other-csrf'}),[`PATCH workspaces/${workspace.id}`]:forbidden});
   mount();await renameWorkspace();
@@ -117,12 +157,30 @@ it('never repeats a change as a different signed-in user',async()=>{
 it('reports theme and sign out failures without leaving the page',async()=>{
   route({'GET workspaces':listed,'PATCH me':()=>Response.json({message:'Theme unavailable'},{status:503}),'POST auth/logout':()=>Response.json({message:'Sign out unavailable'},{status:503})});
   mount();
-  fireEvent.change(await screen.findByLabelText('Theme'),{target:{value:'dark'}});
+  fireEvent.click(screen.getByRole('button',{name:'Switch between light and dark'}));
   expect(await screen.findByText('Theme unavailable')).toBeTruthy();
-  expect(screen.getByLabelText<HTMLSelectElement>('Theme').value).toBe('system');
+  fireEvent.click(screen.getByRole('button',{name:profile.user.username}));
   fireEvent.click(screen.getByRole('button',{name:'Sign out'}));
   expect(await screen.findByText('Sign out unavailable')).toBeTruthy();
   expect(screen.getByRole('button',{name:'Sign out'})).toBeTruthy();
+});
+
+it('opens account actions from the username and dismisses them with Escape or an outside click',async()=>{
+  route({'GET workspaces':listed});
+  mount();
+  const account=screen.getByRole('button',{name:profile.user.username});
+  expect(account.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('button',{name:'Sign out'})).toBeNull();
+  fireEvent.click(account);
+  expect(account.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('button',{name:'Sign out'})).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('button',{name:'Sign out'}),{key:'Escape'});
+  expect(screen.queryByRole('button',{name:'Sign out'})).toBeNull();
+  expect(document.activeElement).toBe(account);
+  fireEvent.click(account);
+  fireEvent.pointerDown(screen.getByRole('heading',{name:'Workspaces'}));
+  expect(account.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('combobox',{name:'Theme'})).toBeNull();
 });
 
 it('features the workspace last opened in this browser and searches the list',async()=>{

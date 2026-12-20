@@ -117,7 +117,7 @@ export interface paths {
         /** List accessible workspaces */
         get: operations["listWorkspaces"];
         put?: never;
-        /** Create workspace and owner membership */
+        /** Create a GitHub-managed workspace with one permanent repository and synchronized members */
         post: operations["createWorkspace"];
         delete?: never;
         options?: never;
@@ -136,7 +136,11 @@ export interface paths {
         get: operations["getWorkspace"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete a workspace from active use and retain its history
+         * @description Only the workspace owner can archive it. Tasks, membership, repositories and activity are retained. Archived workspaces are inaccessible via the active workspace API.
+         */
+        delete: operations["archiveWorkspace"];
         options?: never;
         head?: never;
         /** Update workspace and naming template */
@@ -280,7 +284,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Discover connectable GitHub repositories */
+        /**
+         * Discover repositories available for initial binding or reconnection
+         * @description A bound workspace can discover only its existing associated repositories that are not currently usable. Legacy multiple associations are preserved.
+         */
         get: operations["listAvailableRepositories"];
         put?: never;
         post?: never;
@@ -300,7 +307,10 @@ export interface paths {
         /** List authorized connected repositories */
         get: operations["listRepositories"];
         put?: never;
-        /** Connect authorized repository */
+        /**
+         * Connect or reconnect an authorized workspace repository
+         * @description After a workspace has a repository association, another GitHub repository identity is rejected with 409 workspace_repository_bound. A disconnected or unavailable association can be reconnected using its original identity. Legacy additional associations remain accessible and reconnectable.
+         */
         post: operations["connectRepository"];
         delete?: never;
         options?: never;
@@ -341,45 +351,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/workspaces/{workspace_id}/labels": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List workspace labels */
-        get: operations["listLabels"];
-        put?: never;
-        /** Create label */
-        post: operations["createLabel"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/workspaces/{workspace_id}/labels/{label_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Remove label and its task links
-         * @description Requires the actor's GitHub access to every active repository whose tasks use the label. If any of those tasks is in an inactive repository, the Owner or Admin role is required.
-         */
-        delete: operations["deleteLabel"];
-        options?: never;
-        head?: never;
-        /** Update label */
-        patch: operations["updateLabel"];
         trace?: never;
     };
     "/workspaces/{workspace_id}/tasks": {
@@ -423,7 +394,7 @@ export interface paths {
         head?: never;
         /**
          * Update task, primary repository, status or board position
-         * @description Version must match current task version. A repository change requires an active destination repository in the same workspace and the actor's necessary access to both repositories. While the current repository is not active, only a request that moves the task to an active repository is accepted; others return 409 repository_unavailable. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. If that task is no longer in the column, the request returns 409 board_changed. A repository change without before_task_id appends the task to the destination column.
+         * @description Version must match current task version. Repository changes are available only in legacy multi-repository workspaces and require an active existing destination repository and the actor's necessary access to both repositories. While the current repository is not active, only a valid move in a legacy workspace is accepted; other requests return 409 repository_unavailable. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. If that task is no longer in the column, the request returns 409 board_changed. A repository change without before_task_id appends the task to the destination column.
          */
         patch: operations["updateTask"];
         trace?: never;
@@ -540,6 +511,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workspaces/github/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Discover repositories the user can administer for onboarding */
+        get: operations["listOnboardingRepositories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/github/installation-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get GitHub App installation navigation URL before workspace creation */
+        get: operations["getOnboardingInstallationURL"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspace_id}/members/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Synchronize members with all connected GitHub repositories
+         * @description Imports the complete collaborator roster. With if_stale=true the server skips the import, without calling GitHub, when the roster was imported at the current membership epoch within the last 10 minutes. Webhooks for collaborator, installation and repository-access changes advance the epoch.
+         */
+        post: operations["syncGitHubMembers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspace_id}/github-management": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let an owner opt an existing workspace into GitHub-managed membership. With apply false it only previews the effect. */
+        post: operations["enableGitHubManagement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -591,12 +633,16 @@ export interface components {
             role: "owner" | "admin" | "member" | "viewer";
             /** Format: date-time */
             created_at: string;
+            /** @description Membership is derived from connected GitHub repositories. */
+            github_managed?: boolean;
         };
         WorkspaceCreate: {
             name: string;
             slug: string;
             /** @default REF */
             task_prefix: string;
+            github_repo_id: string;
+            github_installation_id: string;
         };
         WorkspaceUpdate: {
             name?: string;
@@ -613,6 +659,8 @@ export interface components {
             role: "owner" | "admin" | "member" | "viewer";
             /** Format: date-time */
             joined_at: string;
+            /** @description The GitHub identity has signed in to Refline at least once. */
+            has_signed_in?: boolean;
         };
         MemberRoleUpdate: {
             /** @enum {string} */
@@ -719,29 +767,14 @@ export interface components {
             name: string;
             sha: string;
             protected: boolean;
+            /** @description Author of the latest commit on the branch. GitHub does not record who created a branch. Null when unavailable. */
+            author: {
+                name: string;
+                avatar_url: string | null;
+            } | null;
         };
-        Label: {
-            /**
-             * Format: uuid
-             * @description Internal UUID v7.
-             */
-            id: string;
-            /**
-             * Format: uuid
-             * @description Internal UUID v7.
-             */
-            workspace_id: string;
-            name: string;
-            color: string;
-        };
-        LabelCreate: {
-            name: string;
-            color: string;
-        };
-        LabelUpdate: {
-            name?: string;
-            color?: string;
-        };
+        /** @enum {string} */
+        TaskType: "feature" | "fix" | "hotfix" | "refactor" | "docs" | "test" | "chore";
         Task: {
             /**
              * Format: uuid
@@ -765,6 +798,8 @@ export interface components {
             repository_state: "active" | "unavailable" | "disconnected";
             display_id: string;
             task_number: number;
+            /** @description Null for tasks created before task type was introduced. */
+            task_type: components["schemas"]["TaskType"] | null;
             title: string;
             description: string;
             /** @enum {string} */
@@ -772,7 +807,6 @@ export interface components {
             /** @enum {string} */
             priority: "urgent" | "high" | "medium" | "low";
             assignee_ids: string[];
-            label_ids: string[];
             due_date: string | null;
             position: string;
             version: number;
@@ -788,6 +822,7 @@ export interface components {
              * @description Internal UUID v7.
              */
             repository_id: string;
+            task_type: components["schemas"]["TaskType"];
             title: string;
             /** @default  */
             description: string;
@@ -803,17 +838,16 @@ export interface components {
             priority: "urgent" | "high" | "medium" | "low";
             /** @default [] */
             assignee_ids: string[];
-            /** @default [] */
-            label_ids: string[];
             /** @default null */
             due_date: string | null;
         };
         TaskUpdate: {
             /**
              * Format: uuid
-             * @description Optional destination primary repository UUID v7 in the task's workspace.
+             * @description Optional destination primary repository UUID v7 among existing associations in a legacy multi-repository workspace.
              */
             repository_id?: string;
+            task_type?: components["schemas"]["TaskType"];
             title?: string;
             description?: string;
             /** @enum {string} */
@@ -821,7 +855,6 @@ export interface components {
             /** @enum {string} */
             priority?: "urgent" | "high" | "medium" | "low";
             assignee_ids?: string[];
-            label_ids?: string[];
             due_date?: string | null;
             before_task_id?: string | null;
             version: number;
@@ -900,6 +933,11 @@ export interface components {
             remote_sha: string | null;
             html_url: string | null;
             error_code: string | null;
+            /**
+             * Format: uuid
+             * @description Internal UUID v7 of the workspace member who requested the branch.
+             */
+            created_by: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -951,10 +989,6 @@ export interface components {
         };
         RemoteBranchPage: {
             items: components["schemas"]["RemoteBranch"][];
-            next_cursor: string | null;
-        };
-        LabelPage: {
-            items: components["schemas"]["Label"][];
             next_cursor: string | null;
         };
         TaskPage: {
@@ -1057,7 +1091,6 @@ export interface components {
         IdempotencyKey: string;
         InvitationId: string;
         RepositoryId: string;
-        LabelId: string;
         TaskId: string;
         BranchId: string;
     };
@@ -1338,6 +1371,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Workspace"];
                 };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    archiveWorkspace: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workspace archived */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["AuthenticationRequired"];
@@ -1889,146 +1953,6 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
-    listLabels: {
-        parameters: {
-            query?: {
-                limit?: components["parameters"]["PageLimit"];
-                cursor?: components["parameters"]["PageCursor"];
-            };
-            header?: never;
-            path: {
-                workspace_id: components["parameters"]["WorkspaceId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LabelPage"];
-                };
-            };
-            400: components["responses"]["InvalidInput"];
-            401: components["responses"]["AuthenticationRequired"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            429: components["responses"]["RateLimited"];
-            502: components["responses"]["ProviderFailure"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    createLabel: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Session-bound CSRF token returned by GET /me. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
-            };
-            path: {
-                workspace_id: components["parameters"]["WorkspaceId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LabelCreate"];
-            };
-        };
-        responses: {
-            /** @description Success */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Label"];
-                };
-            };
-            400: components["responses"]["InvalidInput"];
-            401: components["responses"]["AuthenticationRequired"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            429: components["responses"]["RateLimited"];
-            502: components["responses"]["ProviderFailure"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    deleteLabel: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Session-bound CSRF token returned by GET /me. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
-            };
-            path: {
-                label_id: components["parameters"]["LabelId"];
-                workspace_id: components["parameters"]["WorkspaceId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["InvalidInput"];
-            401: components["responses"]["AuthenticationRequired"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            429: components["responses"]["RateLimited"];
-            502: components["responses"]["ProviderFailure"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    updateLabel: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Session-bound CSRF token returned by GET /me. */
-                "X-CSRF-Token": components["parameters"]["CsrfToken"];
-            };
-            path: {
-                label_id: components["parameters"]["LabelId"];
-                workspace_id: components["parameters"]["WorkspaceId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LabelUpdate"];
-            };
-        };
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Label"];
-                };
-            };
-            400: components["responses"]["InvalidInput"];
-            401: components["responses"]["AuthenticationRequired"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            429: components["responses"]["RateLimited"];
-            502: components["responses"]["ProviderFailure"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
     listTasks: {
         parameters: {
             query?: {
@@ -2038,7 +1962,6 @@ export interface operations {
                 status?: "todo" | "in_progress" | "done";
                 priority?: "urgent" | "high" | "medium" | "low";
                 assignee_id?: string;
-                label_id?: string;
                 q?: string;
                 assigned_to_me?: boolean;
             };
@@ -2462,6 +2385,170 @@ export interface operations {
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["AuthenticationRequired"];
             429: components["responses"]["RateLimited"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listOnboardingRepositories: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["PageLimit"];
+                cursor?: components["parameters"]["PageCursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryCandidatePage"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getOnboardingInstallationURL: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallationURL"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    syncGitHubMembers: {
+        parameters: {
+            query?: {
+                /** @description Synchronize only when the roster is stale. Without it the roster is always imported. */
+                if_stale?: boolean;
+            };
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        synced: true;
+                        /**
+                         * @description Present only when if_stale was true and the roster was already current, so nothing was imported.
+                         * @constant
+                         */
+                        skipped?: true;
+                    };
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    enableGitHubManagement: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    apply: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        added: {
+                            username: string;
+                            new_role: string;
+                        }[];
+                        sent_invitations: number;
+                        pending_invitations: number;
+                        applied: boolean;
+                        removed: {
+                            /** Format: uuid */
+                            user_id: string;
+                            username: string;
+                            role: string;
+                            new_role: string | null;
+                        }[];
+                        changed: {
+                            /** Format: uuid */
+                            user_id: string;
+                            username: string;
+                            role: string;
+                            new_role: string | null;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };

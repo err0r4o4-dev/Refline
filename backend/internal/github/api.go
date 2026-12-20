@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -73,6 +75,13 @@ func (a *API) Installations(ctx context.Context, token string) ([]int64, error) 
 	for {
 		installations, response, err := client.Apps.ListUserInstallations(ctx, options)
 		if err != nil {
+			// TEMPORARY DEBUG: remove after diagnosing github_discovery_denied.
+			var dbg *gh.ErrorResponse
+			if errors.As(err, &dbg) && dbg.Response != nil {
+				slog.Error("DEBUG github installations failed", "status", dbg.Response.StatusCode, "github_message", dbg.Message, "request_id", dbg.Response.Header.Get("X-GitHub-Request-Id"), "accepted_permissions", dbg.Response.Header.Get("X-Accepted-GitHub-Permissions"))
+			} else {
+				slog.Error("DEBUG github installations failed", "error_type", fmt.Sprintf("%T", err))
+			}
 			return nil, failure(err)
 		}
 		for _, installation := range installations {
@@ -80,8 +89,11 @@ func (a *API) Installations(ctx context.Context, token string) ([]int64, error) 
 				ids = append(ids, installation.GetID())
 			}
 		}
-		if response.NextPage == 0 || options.Page >= 5 {
+		if response.NextPage == 0 {
 			return ids, nil
+		}
+		if options.Page >= 5 {
+			return nil, apperr.ProviderUnavailable
 		}
 		options.Page = response.NextPage
 	}
@@ -145,6 +157,28 @@ func (a *API) Branches(ctx context.Context, token, owner, name string, page int)
 		branches = append(branches, repository.RemoteBranch{Name: item.GetName(), SHA: item.GetCommit().GetSHA(), Protected: item.GetProtected()})
 	}
 	return branches, response.NextPage != 0, nil
+}
+
+// CommitAuthor returns the GitHub login of the commit author, or the Git author name when no account is linked.
+func (a *API) CommitAuthor(ctx context.Context, token, owner, name, sha string) (*repository.CommitAuthor, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return nil, err
+	}
+	commit, _, err := client.Repositories.GetCommit(ctx, owner, name, sha, &gh.ListOptions{PerPage: 1, Page: 1})
+	if err != nil {
+		return nil, failure(err)
+	}
+	author := &repository.CommitAuthor{Name: commit.GetAuthor().GetLogin()}
+	if author.Name == "" {
+		author.Name = commit.GetCommit().GetAuthor().GetName()
+	} else if avatar := commit.GetAuthor().GetAvatarURL(); strings.HasPrefix(avatar, "https://") {
+		author.AvatarURL = &avatar
+	}
+	if author.Name == "" {
+		return nil, nil
+	}
+	return author, nil
 }
 
 func refSHA(ref *gh.Reference, branch string) (string, error) {
@@ -277,4 +311,35 @@ func (a *API) PendingInvitation(ctx context.Context, token, owner, name string, 
 		}
 		options.Page = response.NextPage
 	}
+}
+
+// Collaborators includes direct collaborators and effective organization/team grants.
+func (a *API) Collaborators(ctx context.Context, token, owner, name string, page int) ([]repository.Collaborator, bool, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return nil, false, err
+	}
+	users, response, err := client.Repositories.ListCollaborators(ctx, owner, name, &gh.ListCollaboratorsOptions{Affiliation: "all", ListOptions: gh.ListOptions{PerPage: repository.PageSize, Page: page}})
+	if err != nil {
+		return nil, false, failure(err)
+	}
+	result := make([]repository.Collaborator, 0, len(users))
+	for _, user := range users {
+		if user.GetType() == "Bot" {
+			continue
+		}
+		permission := repository.None
+		if granted := user.Permissions; granted != nil {
+			switch {
+			case granted.GetAdmin():
+				permission = repository.Admin
+			case granted.GetPush() || granted.GetMaintain():
+				permission = repository.Push
+			case granted.GetPull() || granted.GetTriage():
+				permission = repository.Pull
+			}
+		}
+		result = append(result, repository.Collaborator{ID: user.GetID(), Username: user.GetLogin(), AvatarURL: user.GetAvatarURL(), Permission: permission})
+	}
+	return result, response.NextPage != 0, nil
 }

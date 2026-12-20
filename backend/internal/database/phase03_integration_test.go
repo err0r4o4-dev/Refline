@@ -294,6 +294,39 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 	if json.Unmarshal(list.Body.Bytes(), &page) != nil || len(page.Items) != 0 {
 		t.Fatal("removed member still lists the workspace")
 	}
+	archiveSpace, err := workspaces.Create(ctx, actor.User.ID, workspace.CreateInput{Name: "Archive fixture", Slug: "archive-fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archivePath := "/api/v1/workspaces/" + archiveSpace.ID.String()
+	assertStatus(request("DELETE", archivePath, "", nil, "", ""), 401)
+	assertStatus(request("DELETE", archivePath, "", rotated, "", origin), 403)
+	assertStatus(request("DELETE", archivePath, "", rotated, actorAgain.CSRFToken, "https://other.invalid"), 403)
+	assertStatus(request("DELETE", archivePath, "", second, other.CSRFToken, origin), 404)
+	for _, role := range []string{"admin", "member", "viewer"} {
+		if _, err := pool.Exec(ctx, "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,$3) ON CONFLICT(workspace_id,user_id) DO UPDATE SET role=excluded.role", archiveSpace.ID, other.User.ID, role); err != nil {
+			t.Fatal(err)
+		}
+		assertStatus(request("DELETE", archivePath, "", second, other.CSRFToken, origin), 403)
+	}
+	assertStatus(request("GET", archivePath, "", rotated, "", ""), 200)
+	archiveResults := make(chan int, 2)
+	for range 2 {
+		go func() {
+			archiveResults <- request("DELETE", archivePath, "", rotated, actorAgain.CSRFToken, origin).Code
+		}()
+	}
+	firstStatus, secondStatus := <-archiveResults, <-archiveResults
+	if !(firstStatus == 204 && secondStatus == 404 || firstStatus == 404 && secondStatus == 204) {
+		t.Fatalf("concurrent archive statuses %d, %d", firstStatus, secondStatus)
+	}
+	assertStatus(request("GET", archivePath, "", rotated, "", ""), 404)
+	assertStatus(request("GET", archivePath, "", second, "", ""), 404)
+	assertStatus(request("PATCH", archivePath, `{"name":"changed"}`, rotated, actorAgain.CSRFToken, origin), 404)
+	var retainedMembers, auditEvents int
+	if err := pool.QueryRow(ctx, "SELECT (SELECT count(*) FROM workspace_members WHERE workspace_id=$1), (SELECT count(*) FROM activity_logs WHERE workspace_id=$1 AND action='workspace.archived') FROM workspaces WHERE id=$1 AND archived_at IS NOT NULL", archiveSpace.ID).Scan(&retainedMembers, &auditEvents); err != nil || retainedMembers != 2 || auditEvents != 1 {
+		t.Fatalf("archive did not preserve membership and record one activity event: %v", err)
+	}
 	beginState := func() (string, string) {
 		t.Helper()
 		location, browser, err := service.Begin(ctx, "/workspaces")

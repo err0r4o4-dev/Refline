@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"refline/backend/internal/activity"
 	"refline/backend/internal/database/sqlc"
 )
 
@@ -30,6 +31,7 @@ type Workspace struct {
 	BranchTemplate string    `json:"branch_template"`
 	Role           string    `json:"role"`
 	CreatedAt      time.Time `json:"created_at"`
+	GitHubManaged  bool      `json:"github_managed"`
 }
 
 type Page struct {
@@ -85,7 +87,7 @@ func (s *Service) Create(ctx context.Context, actor uuid.UUID, input CreateInput
 	if err := tx.Commit(ctx); err != nil {
 		return Workspace{}, err
 	}
-	return Workspace{row.ID, row.Name, row.Slug, row.TaskPrefix, row.BranchTemplate, "owner", row.CreatedAt.UTC()}, nil
+	return Workspace{row.ID, row.Name, row.Slug, row.TaskPrefix, row.BranchTemplate, "owner", row.CreatedAt.UTC(), false}, nil
 }
 
 func (s *Service) List(ctx context.Context, actor uuid.UUID, limit int, cursor string) (Page, error) {
@@ -106,7 +108,7 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, limit int, cursor s
 	}
 	page := Page{Items: make([]Workspace, 0, min(len(rows), limit))}
 	for _, row := range rows[:min(len(rows), limit)] {
-		page.Items = append(page.Items, Workspace{row.ID, row.Name, row.Slug, row.TaskPrefix, row.BranchTemplate, row.Role, row.CreatedAt.UTC()})
+		page.Items = append(page.Items, Workspace{row.ID, row.Name, row.Slug, row.TaskPrefix, row.BranchTemplate, row.Role, row.CreatedAt.UTC(), row.GithubManaged})
 	}
 	if len(rows) > limit {
 		next := page.Items[len(page.Items)-1].ID.String()
@@ -123,7 +125,7 @@ func (s *Service) Get(ctx context.Context, actor, id uuid.UUID) (Workspace, erro
 	if err != nil {
 		return Workspace{}, err
 	}
-	return Workspace{row.ID, row.Name, row.Slug, row.TaskPrefix, row.BranchTemplate, row.Role, row.CreatedAt.UTC()}, nil
+	return Workspace{row.ID, row.Name, row.Slug, row.TaskPrefix, row.BranchTemplate, row.Role, row.CreatedAt.UTC(), row.GithubManaged}, nil
 }
 
 func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateInput) (Workspace, error) {
@@ -167,5 +169,35 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 	if err := tx.Commit(ctx); err != nil {
 		return Workspace{}, err
 	}
-	return Workspace{row.ID, row.Name, row.Slug, row.TaskPrefix, row.BranchTemplate, row.Role, row.CreatedAt.UTC()}, nil
+	return Workspace{row.ID, row.Name, row.Slug, row.TaskPrefix, row.BranchTemplate, row.Role, row.CreatedAt.UTC(), row.GithubManaged}, nil
+}
+
+func (s *Service) Archive(ctx context.Context, actor, id uuid.UUID) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	q := s.queries.WithTx(tx)
+	current, err := q.LockAccessibleWorkspace(ctx, sqlc.LockAccessibleWorkspaceParams{ActorID: actor, WorkspaceID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if current.Role != "owner" {
+		return ErrForbidden
+	}
+	changed, err := q.ArchiveOwnedWorkspace(ctx, sqlc.ArchiveOwnedWorkspaceParams{ActorID: actor, WorkspaceID: id})
+	if err != nil {
+		return err
+	}
+	if changed != 1 {
+		return ErrNotFound
+	}
+	if err := activity.Record(ctx, q, activity.Entry{Workspace: id, Actor: actor, Action: "workspace.archived", ResourceType: "workspace", Resource: id, Outcome: "success"}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

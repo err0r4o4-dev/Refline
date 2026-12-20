@@ -75,19 +75,22 @@ func run(logger *slog.Logger) error {
 	authService := auth.NewService(pool, provider, authConfig.SessionSecret, cfg.AppOrigin, cipher)
 	authHandler := auth.NewHandler(authService, authConfig.SecureCookies, logger)
 	authHandler.Register(router)
-	workspace.NewService(pool, logger).Register(router, authHandler.Require)
+
 	api := github.NewAPI()
 	repositories := repository.NewService(pool, api, authService, appConfig.Slug, logger)
-	repositories.Register(router, authHandler.Require)
-	task.NewService(pool, repositories, logger).Register(router, authHandler.Require)
+	requireMembership := repositories.RequireGitHubMembership(authHandler.Require)
+	workspace.NewService(pool, logger).RegisterReadAndUpdate(router, requireMembership)
+	repositories.Register(router, requireMembership)
+	repositories.RegisterManagedCreation(router, requireMembership)
+	task.NewService(pool, repositories, logger).Register(router, requireMembership)
 	var namingProvider branch.Provider
 	if aiConfig.Enabled {
 		namingProvider = ai.NewClient(aiConfig.BaseURL, aiConfig.APIKey, aiConfig.Model, aiConfig.Timeout)
 	}
-	branch.NewService(pool, repositories, namingProvider, aiConfig.Model, aiConfig.DailyLimit, logger).Register(router, authHandler.Require)
-	branch.NewCreationService(pool, repositories, api, logger).Register(router, authHandler.Require)
-	member.NewService(pool, api, authService, logger).Register(router, authHandler.Require)
-	activity.NewService(pool, repositories, logger).Register(router, authHandler.Require)
+	branch.NewService(pool, repositories, namingProvider, aiConfig.Model, aiConfig.DailyLimit, logger).Register(router, requireMembership)
+	branch.NewCreationService(pool, repositories, api, logger).Register(router, requireMembership)
+	member.NewService(pool, api, authService, logger).Register(router, requireMembership)
+	activity.NewService(pool, repositories, logger).Register(router, requireMembership)
 	webhook.NewHandler(pool, appConfig.WebhookSecret, logger).Register(router)
 	server := &http.Server{
 		Addr: cfg.Address, Handler: router,

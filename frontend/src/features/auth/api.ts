@@ -13,7 +13,7 @@ export type Invitation = components['schemas']['Invitation'];
 export type InvitationCreate = components['schemas']['InvitationCreate'];
 export type InvitedRole = InvitationCreate['role'];
 export type Activity = components['schemas']['Activity'];
-export type PanelProps = {workspaceId:string;role:Workspace['role'];profile:Profile;onProfile:(profile:Profile)=>void};
+export type PanelProps = {workspaceId:string;githubManaged?:boolean;role:Workspace['role'];profile:Profile;onProfile:(profile:Profile)=>void};
 
 export class APIError extends Error {
   constructor(public readonly status:number,message:string) { super(message); }

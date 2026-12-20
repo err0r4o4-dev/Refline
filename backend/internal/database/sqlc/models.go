@@ -76,6 +76,13 @@ type GithubInstallation struct {
 	UpdatedAt            time.Time
 }
 
+type GithubManagedWorkspace struct {
+	WorkspaceID       uuid.UUID
+	MembershipEpoch   int64
+	RosterSyncedEpoch int64
+	RosterSyncedAt    pgtype.Timestamptz
+}
+
 type GithubUserToken struct {
 	UserID           uuid.UUID
 	AccessToken      []byte
@@ -116,14 +123,6 @@ type InvitationRepository struct {
 	State                string
 	AttemptedAt          pgtype.Timestamptz
 	UpdatedAt            time.Time
-}
-
-type Label struct {
-	ID          uuid.UUID
-	WorkspaceID uuid.UUID
-	Name        string
-	Color       string
-	CreatedAt   time.Time
 }
 
 type OauthState struct {
@@ -172,6 +171,7 @@ type Task struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	ArchivedAt   pgtype.Timestamptz
+	TaskType     pgtype.Text
 }
 
 type TaskAssignee struct {
@@ -181,20 +181,15 @@ type TaskAssignee struct {
 	AssignedAt  time.Time
 }
 
-type TaskLabel struct {
-	WorkspaceID uuid.UUID
-	TaskID      uuid.UUID
-	LabelID     uuid.UUID
-}
-
 type User struct {
-	ID        uuid.UUID
-	GithubID  int64
-	Username  string
-	AvatarUrl pgtype.Text
-	Theme     string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID          uuid.UUID
+	GithubID    int64
+	Username    string
+	AvatarUrl   pgtype.Text
+	Theme       string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	HasSignedIn bool
 }
 
 type Workspace struct {
@@ -215,4 +210,9 @@ type WorkspaceMember struct {
 	Role        string
 	JoinedAt    time.Time
 	RemovedAt   pgtype.Timestamptz
+}
+
+type WorkspaceRepositoryBinding struct {
+	WorkspaceID  uuid.UUID
+	GithubRepoID int64
 }

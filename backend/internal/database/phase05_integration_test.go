@@ -104,27 +104,28 @@ func TestTaskManagementDisposable(t *testing.T) {
 	f.exec("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'viewer'),($1,$3,'member')", space.ID, viewer.id, member.id)
 	f.exec("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'member')", other.ID, owner.id)
 	repo := decode[repository.Repository](t, owner.call("POST", base+"/repositories", `{"github_repo_id":"101","github_installation_id":"11"}`, 201))
+	f.seedLegacyRepository(space.ID, 102, 11, "acme", "web")
+	f.seedLegacyRepository(space.ID, 103, 12, "outside", "other")
 	destination := decode[repository.Repository](t, owner.call("POST", base+"/repositories", `{"github_repo_id":"102","github_installation_id":"11"}`, 201))
 	external := decode[repository.Repository](t, outside.call("POST", otherBase+"/repositories", `{"github_repo_id":"103","github_installation_id":"12"}`, 201))
-	label := decode[task.Label](t, owner.call("POST", base+"/labels", `{"name":"Backend","color":"#ff6b35"}`, 201))
-	otherLabel := decode[task.Label](t, outside.call("POST", otherBase+"/labels", `{"name":"Private","color":"#ff6b35"}`, 201))
-	viewer.call("POST", base+"/labels", `{"name":"Denied","color":"#ffffff"}`, 403)
-	owner.call("POST", base+"/labels", `{"name":" backend ","color":"#123456"}`, 409)
-	owner.call("PATCH", base+"/labels/"+otherLabel.ID.String(), `{"name":"Denied"}`, 404)
-	create := func(repoID, assignee, labelID uuid.UUID) string {
-		return fmt.Sprintf(`{"repository_id":"%s","title":"Fix task","status":"todo","priority":"high","assignee_ids":["%s"],"label_ids":["%s"],"due_date":"2026-12-31"}`, repoID, assignee, labelID)
+	create := func(repoID, assignee uuid.UUID) string {
+		return fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Fix task","status":"todo","priority":"high","assignee_ids":["%s"],"due_date":"2026-12-31"}`, repoID, assignee)
 	}
-	owner.call("POST", base+"/tasks", create(repo.ID, outside.id, label.ID), 400)
-	owner.call("POST", base+"/tasks", create(repo.ID, member.id, otherLabel.ID), 400)
-	owner.call("POST", base+"/tasks", create(external.ID, member.id, label.ID), 404)
-	viewer.call("POST", base+"/tasks", create(repo.ID, member.id, label.ID), 403)
-	outside.call("POST", base+"/tasks", create(repo.ID, member.id, label.ID), 404)
+	owner.call("POST", base+"/tasks", create(repo.ID, outside.id), 400)
+	owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Missing type"}`, repo.ID), 400)
+	owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Invalid type","task_type":"unknown"}`, repo.ID), 400)
+	owner.call("POST", base+"/tasks", create(external.ID, member.id), 404)
+	viewer.call("POST", base+"/tasks", create(repo.ID, member.id), 403)
+	outside.call("POST", base+"/tasks", create(repo.ID, member.id), 404)
 	if f.count("SELECT count(*) FROM tasks") != 0 {
 		t.Fatal("invalid create left tasks")
 	}
-	first := decode[task.Task](t, member.call("POST", base+"/tasks", create(repo.ID, member.id, label.ID), 201))
-	if first.DisplayID != "REF-001" || first.Version != 1 || len(first.AssigneeIDs) != 1 || len(first.LabelIDs) != 1 {
+	first := decode[task.Task](t, member.call("POST", base+"/tasks", create(repo.ID, member.id), 201))
+	if first.DisplayID != "REF-001" || first.Version != 1 || first.TaskType == nil || *first.TaskType != "fix" || len(first.AssigneeIDs) != 1 {
 		t.Fatalf("invalid task result %+v", first)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE tasks SET task_type='unknown' WHERE id=$1", first.ID); !violates(err, "23514", "tasks_task_type_check") {
+		t.Fatal("database accepted an unsupported task type")
 	}
 	path := "tasks/" + first.ID.String()
 	testBranchSuggestions(f, naming, owner, viewer, member, outside, first, repo.ID, external.ID)
@@ -145,6 +146,8 @@ func TestTaskManagementDisposable(t *testing.T) {
 	member.call("GET", path, "", 404)
 	f.exec("UPDATE workspace_members SET removed_at=NULL WHERE workspace_id=$1 AND user_id=$2", space.ID, member.id)
 	viewer.call("PATCH", path, `{"version":1,"status":"done"}`, 403)
+	viewer.call("PATCH", path, `{"version":1,"task_type":"docs"}`, 403)
+	owner.call("PATCH", path, `{"version":1,"task_type":"unknown"}`, 400)
 	member.call("PATCH", path, fmt.Sprintf(`{"version":1,"repository_id":"%s"}`, destination.ID), 404)
 	owner.call("PATCH", path, fmt.Sprintf(`{"version":1,"repository_id":"%s"}`, external.ID), 404)
 	owner.call("PATCH", path, fmt.Sprintf(`{"version":1,"assignee_ids":["%s"]}`, outside.id), 400)
@@ -154,8 +157,8 @@ func TestTaskManagementDisposable(t *testing.T) {
 	if page := decode[repository.Page[task.Task]](t, member.call("GET", base+"/tasks?assigned_to_me=true&q=FIX&priority=high", "", 200)); len(page.Items) != 1 || page.Items[0].ID != first.ID {
 		t.Fatal("combined filters failed")
 	}
-	moved := decode[task.Task](t, owner.call("PATCH", path, fmt.Sprintf(`{"version":1,"repository_id":"%s","status":"in_progress","due_date":null}`, destination.ID), 200))
-	if moved.RepositoryID != destination.ID || moved.Version != 2 || moved.DueDate != nil || moved.DisplayID != first.DisplayID {
+	moved := decode[task.Task](t, owner.call("PATCH", path, fmt.Sprintf(`{"version":1,"repository_id":"%s","status":"in_progress","task_type":"refactor","due_date":null}`, destination.ID), 200))
+	if moved.RepositoryID != destination.ID || moved.Version != 2 || moved.DueDate != nil || moved.DisplayID != first.DisplayID || moved.TaskType == nil || *moved.TaskType != "refactor" {
 		t.Fatal("repository move failed")
 	}
 	assertRetainedBranches(t, owner, member, moved)
@@ -164,9 +167,8 @@ func TestTaskManagementDisposable(t *testing.T) {
 	if page := decode[repository.Page[task.Task]](t, member.call("GET", base+"/tasks", "", 200)); len(page.Items) != 0 {
 		t.Fatal("task list leaked inaccessible repository")
 	}
-	member.call("DELETE", base+"/labels/"+label.ID.String(), "", 403)
-	if got := decode[task.Task](t, owner.call("GET", path, "", 200)); got.Version != 2 || len(got.LabelIDs) != 1 || got.LabelIDs[0] != label.ID {
-		t.Fatal("actor without repository access changed task labels")
+	if got := decode[task.Task](t, owner.call("GET", path, "", 200)); got.Version != 2 {
+		t.Fatal("actor without repository access changed the task")
 	}
 	// Concurrent creates must allocate distinct numbers and commit only complete tasks.
 	var group sync.WaitGroup
@@ -175,7 +177,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			item, err := tasks.Create(ctx, owner.id, space.ID, task.CreateInput{RepositoryID: repo.ID, Title: "Concurrent", Status: "todo", Priority: "medium"})
+			item, err := tasks.Create(ctx, owner.id, space.ID, task.CreateInput{RepositoryID: repo.ID, Title: "Concurrent", Status: "todo", Priority: "medium", TaskType: "feature"})
 			if err != nil {
 				t.Errorf("concurrent create: %v", err)
 				return
@@ -213,13 +215,8 @@ func TestTaskManagementDisposable(t *testing.T) {
 	if reordered.Position == after.Position {
 		t.Fatal("reorder did not update position")
 	}
-	owner.call("DELETE", base+"/labels/"+label.ID.String(), "", 204)
-	changed := decode[task.Task](t, owner.call("GET", path, "", 200))
-	if len(changed.LabelIDs) != 0 || changed.Version != 3 {
-		t.Fatal("label removal did not update task state")
-	}
-	owner.call("DELETE", path+"?version=2", "", 409)
-	owner.call("DELETE", path+"?version=3", "", 204)
+	owner.call("DELETE", path+"?version=1", "", 409)
+	owner.call("DELETE", path+"?version=2", "", 204)
 	archived := decode[task.Task](t, owner.call("GET", path, "", 200))
 	if archived.ArchivedAt == nil {
 		t.Fatal("archive lost history")
@@ -243,33 +240,11 @@ func TestTaskManagementDisposable(t *testing.T) {
 		}
 	}
 	owner.call("GET", base+"/tasks?cursor=", "", 400)
-	owner.call("GET", base+"/labels?cursor=", "", 400)
 	if page := decode[repository.Page[task.Task]](t, owner.call("GET", base+"/tasks?repository_id="+destination.ID.String(), "", 200)); len(page.Items) != 0 {
 		t.Fatal("archived task listed")
 	}
-	// A new association can appear while the deletion is waiting on GitHub.
-	// The transaction must recheck the affected repositories, including archived tasks.
-	raceLabel := decode[task.Label](t, member.call("POST", base+"/labels", `{"name":"Race label","color":"#123456"}`, 201))
-	activeTask := decode[task.Task](t, member.call("GET", "tasks/"+visible.Items[0].ID.String(), "", 200))
-	linked := decode[task.Task](t, member.call("PATCH", "tasks/"+activeTask.ID.String(), fmt.Sprintf(`{"version":%d,"label_ids":["%s"]}`, activeTask.Version, raceLabel.ID), 200))
-	github.set(func() {
-		github.onScan = func() {
-			f.exec("INSERT INTO task_labels(workspace_id,task_id,label_id) VALUES($1,$2,$3)", space.ID, first.ID, raceLabel.ID)
-		}
-	})
-	member.call("DELETE", base+"/labels/"+raceLabel.ID.String(), "", 403)
-	if got := decode[task.Task](t, member.call("GET", "tasks/"+linked.ID.String(), "", 200)); got.Version != linked.Version || len(got.LabelIDs) != 1 || got.LabelIDs[0] != raceLabel.ID {
-		t.Fatal("failed concurrent label deletion changed accessible task")
-	}
-	if got := decode[task.Task](t, owner.call("GET", path, "", 200)); len(got.LabelIDs) != 1 || got.LabelIDs[0] != raceLabel.ID {
-		t.Fatal("failed concurrent label deletion changed inaccessible task")
-	}
-	owner.call("DELETE", base+"/labels/"+raceLabel.ID.String(), "", 204)
 	if f.count("SELECT count(*) FROM activity_logs WHERE action='task.created'") != 9 {
 		t.Fatal("task activity missing")
-	}
-	if _, err := pool.Exec(ctx, "INSERT INTO task_labels(workspace_id,task_id,label_id) VALUES($1,$2,$3)", space.ID, first.ID, otherLabel.ID); err == nil {
-		t.Fatal("cross-workspace label FK accepted")
 	}
 	if _, err := pool.Exec(ctx, "INSERT INTO task_assignees(workspace_id,task_id,user_id) VALUES($1,$2,$3)", space.ID, first.ID, outside.id); err == nil {
 		t.Fatal("cross-workspace assignee FK accepted")
@@ -279,15 +254,40 @@ func TestTaskManagementDisposable(t *testing.T) {
 	testListProofs(f, owner, space.ID, repo.ID)
 	testHiddenSearch(f, owner, member, space.ID, destination.ID)
 	testInactiveRepository(f, owner, member, space.ID, repo.ID, destination.ID)
+	// An operation already reserved before archival can finish, but its outcome stays private.
+	archiveSpace := decode[workspace.Workspace](t, outside.call("POST", "workspaces", `{"name":"Archive in-flight","slug":"archive-in-flight"}`, 201))
+	archiveBase := "workspaces/" + archiveSpace.ID.String()
+	archiveRepo := decode[repository.Repository](t, outside.call("POST", archiveBase+"/repositories", `{"github_repo_id":"103","github_installation_id":"12"}`, 201))
+	archiveTask := decode[task.Task](t, outside.call("POST", archiveBase+"/tasks", fmt.Sprintf(`{"repository_id":"%s","task_type":"feature","title":"Archive during branch creation"}`, archiveRepo.ID), 201))
+	branchPath := "tasks/" + archiveTask.ID.String() + "/branches"
+	branchBody := fmt.Sprintf(`{"repository_id":"%s","base_branch":"main","branch_name":"feature/001-archive-during-create"}`, archiveRepo.ID)
+	refs.onCreate = func() { outside.call("DELETE", archiveBase, "", 204) }
+	callsBeforeArchive := refs.calls
+	outside.call("POST", branchPath, branchBody, 404, "Idempotency-Key", uuid.NewString())
+	var branchID uuid.UUID
+	if err := pool.QueryRow(ctx, "SELECT id FROM branches WHERE workspace_id=$1 AND task_id=$2 AND status='created'", archiveSpace.ID, archiveTask.ID).Scan(&branchID); err != nil {
+		t.Fatal("in-flight branch outcome was lost", err)
+	}
+	if f.count("SELECT count(*) FROM tasks WHERE id=$1 AND archived_at IS NULL", archiveTask.ID) != 1 || f.count("SELECT count(*) FROM activity_logs WHERE workspace_id=$1 AND action='branch.created'", archiveSpace.ID) != 1 {
+		t.Fatal("archive removed task or branch activity history")
+	}
+	outside.call("GET", "branches/"+branchID.String(), "", 404)
+	outside.call("GET", "tasks/"+archiveTask.ID.String(), "", 404)
+	outside.call("POST", branchPath, branchBody, 404, "Idempotency-Key", uuid.NewString())
+	if refs.calls != callsBeforeArchive+1 {
+		t.Fatal("archive allowed a new branch attempt")
+	}
 }
 
 // A removed member keeps historical assignments. They must not block other
 // changes, but the member cannot be assigned again.
 func testRemovedAssignee(f fixture04, owner, member client, space, source, destination uuid.UUID) {
 	f.t.Helper()
-	body := fmt.Sprintf(`{"repository_id":"%s","title":"Removed assignee","assignee_ids":["%s"]}`, source, member.id)
+	body := fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Removed assignee","assignee_ids":["%s"]}`, source, member.id)
 	item := decode[task.Task](f.t, owner.call("POST", "workspaces/"+space.String()+"/tasks", body, 201))
 	path := "tasks/" + item.ID.String()
+	// Existing tasks have a null type after the additive migration.
+	f.exec("UPDATE tasks SET task_type=NULL WHERE id=$1", item.ID)
 	f.exec("UPDATE task_assignees SET assigned_at='2026-01-01' WHERE task_id=$1", item.ID)
 	f.exec("UPDATE workspace_members SET removed_at=now() WHERE workspace_id=$1 AND user_id=$2", space, member.id)
 	patch := func(fields string, want int) {
@@ -298,8 +298,12 @@ func testRemovedAssignee(f fixture04, owner, member client, space, source, desti
 		}
 	}
 	patch(fmt.Sprintf(`"repository_id":"%s"`, destination), 200)
-	if item.RepositoryID != destination || len(item.AssigneeIDs) != 1 || item.AssigneeIDs[0] != member.id {
+	if item.RepositoryID != destination || len(item.AssigneeIDs) != 1 || item.AssigneeIDs[0] != member.id || item.TaskType != nil {
 		f.t.Fatal("repository move lost the removed assignee")
+	}
+	patch(`"task_type":"docs"`, 200)
+	if item.TaskType == nil || *item.TaskType != "docs" {
+		f.t.Fatal("could not classify legacy task")
 	}
 	patch(fmt.Sprintf(`"assignee_ids":["%s","%s"]`, member.id, owner.id), 200)
 	if len(item.AssigneeIDs) != 2 || f.count("SELECT count(*) FROM task_assignees WHERE task_id=$1 AND user_id=$2 AND assigned_at='2026-01-01'", item.ID, member.id) != 1 {
@@ -371,17 +375,17 @@ func testTaskLocks(f fixture04, owner, member client, space, low, high uuid.UUID
 
 	// A role change committed while a write waits must apply to that write.
 	tx := hold("UPDATE workspace_members SET role='viewer' WHERE workspace_id=$1 AND user_id=$2", space, member.id)
-	finish(tx, start(member, "POST", base+"/labels", `{"name":"Demoted","color":"#123456"}`), 403)
+	finish(tx, start(member, "POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Demoted"}`, high)), 403)
 	f.exec("UPDATE workspace_members SET role='member' WHERE workspace_id=$1 AND user_id=$2", space, member.id)
 
 	// A move locks repositories in ID order, like the webhook. While it waits
 	// for the lower ID it must not hold the higher one.
-	item := decode[task.Task](f.t, owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Lock order"}`, high), 201))
+	item := decode[task.Task](f.t, owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Lock order"}`, high), 201))
 	path := "tasks/" + item.ID.String()
 
 	// Reads use a snapshot, so they finish while a writer holds every lock.
 	tx = hold("SELECT w.id FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id JOIN repositories r ON r.workspace_id=w.id WHERE w.id=$1 FOR UPDATE", space)
-	for _, read := range []string{path, base + "/tasks", base + "/labels"} {
+	for _, read := range []string{path, base + "/tasks"} {
 		owner.call("GET", read, "", 200)
 	}
 	if err := tx.Rollback(f.ctx); err != nil {
@@ -422,13 +426,12 @@ func testTaskLocks(f fixture04, owner, member client, space, low, high uuid.UUID
 func testInactiveRepository(f fixture04, owner, member client, space, active, inactive uuid.UUID) {
 	f.t.Helper()
 	base := "workspaces/" + space.String()
-	label := decode[task.Label](f.t, owner.call("POST", base+"/labels", `{"name":"Inactive","color":"#123456"}`, 201))
 	create := func(title string) task.Task {
 		f.t.Helper()
-		body := fmt.Sprintf(`{"repository_id":"%s","title":"%s","label_ids":["%s"]}`, inactive, title, label.ID)
+		body := fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"%s"}`, inactive, title)
 		return decode[task.Task](f.t, owner.call("POST", base+"/tasks", body, 201))
 	}
-	moving, staying := create("Moving"), create("Staying")
+	moving, staying := create("Inactive-case moving"), create("Inactive-case staying")
 	if moving.RepositoryState != "active" {
 		f.t.Fatalf("new task repository state %q", moving.RepositoryState)
 	}
@@ -442,7 +445,7 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 		if got := decode[task.Task](f.t, owner.call("GET", path, "", 200)); got.RepositoryState != state || got.Version != moving.Version {
 			f.t.Fatalf("inactive task %+v, want state %s", got, state)
 		}
-		page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"/tasks?label_id="+label.ID.String(), "", 200))
+		page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"/tasks?q=inactive-case", "", 200))
 		if len(page.Items) != 2 || page.Items[0].RepositoryState != state {
 			f.t.Fatalf("inactive tasks are not listed: %+v", page.Items)
 		}
@@ -455,7 +458,7 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 			f.t.Fatalf("inactive archive code %q", got)
 		}
 		member.call("GET", path, "", 404)
-		if page := decode[repository.Page[task.Task]](f.t, member.call("GET", base+"/tasks?label_id="+label.ID.String(), "", 200)); len(page.Items) != 0 {
+		if page := decode[repository.Page[task.Task]](f.t, member.call("GET", base+"/tasks?q=inactive-case", "", 200)); len(page.Items) != 0 {
 			f.t.Fatal("inactive repository exposed tasks without GitHub access")
 		}
 	}
@@ -464,7 +467,7 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 	patch(owner, moving, fmt.Sprintf(`"repository_id":"%s"`, active), 404)
 	f.github.set(func() { f.github.suspended = map[int64]bool{11: true} })
 	owner.call("GET", path, "", 404)
-	if page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"/tasks?label_id="+label.ID.String(), "", 200)); len(page.Items) != 0 {
+	if page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"/tasks?q=inactive-case", "", 200)); len(page.Items) != 0 {
 		f.t.Fatal("suspended installation exposed tasks")
 	}
 	f.github.set(func() { f.github.suspended = nil })
@@ -473,7 +476,7 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 	readOnly("disconnected")
 
 	// An active repository cannot lose a task to an inactive one.
-	other := decode[task.Task](f.t, owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Active"}`, active), 201))
+	other := decode[task.Task](f.t, owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Active"}`, active), 201))
 	patch(owner, other, fmt.Sprintf(`"repository_id":"%s"`, inactive), 404)
 
 	// A public repository is readable by anyone, but that alone gives no access
@@ -487,7 +490,7 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 	f.github.set(func() {
 		f.github.onScan = func() { f.exec("UPDATE repositories SET state='disconnected' WHERE id=$1", inactive) }
 	})
-	if got := code(f.t, owner.call("GET", base+"/tasks?label_id="+label.ID.String(), "", 409)); got != "repository_unavailable" {
+	if got := code(f.t, owner.call("GET", base+"/tasks?q=inactive-case", "", 409)); got != "repository_unavailable" {
 		f.t.Fatalf("changed repository state code %q", got)
 	}
 	readOnly("disconnected")
@@ -495,23 +498,15 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 	// Moving needs GitHub access to the inactive source.
 	patch(member, moving, fmt.Sprintf(`"repository_id":"%s"`, active), 404)
 	moved := decode[task.Task](f.t, patch(owner, moving, fmt.Sprintf(`"repository_id":"%s"`, active), 200))
-	if moved.RepositoryID != active || moved.RepositoryState != "active" || len(moved.LabelIDs) != 1 {
+	if moved.RepositoryID != active || moved.RepositoryState != "active" {
 		f.t.Fatalf("inactive task did not move: %+v", moved)
 	}
 	patch(owner, moved, `"title":"Editable again"`, 200)
 
-	// Members cannot change tasks in the inactive repository through a label,
-	// even with GitHub access. Admins can, even without it, because the
-	// repository may no longer exist.
+	// Read access is enough to see a task in the inactive repository.
 	f.github.set(func() { f.github.repos[102].access[3] = repository.Push })
 	member.call("GET", stayingPath, "", 200)
-	member.call("DELETE", base+"/labels/"+label.ID.String(), "", 403)
 	f.github.set(func() { delete(f.github.repos[102].access, 3) })
-	f.exec("UPDATE workspace_members SET role='admin' WHERE workspace_id=$1 AND user_id=$2", space, member.id)
-	member.call("DELETE", base+"/labels/"+label.ID.String(), "", 204)
-	if got := decode[task.Task](f.t, owner.call("GET", stayingPath, "", 200)); len(got.LabelIDs) != 0 || got.Version != staying.Version+1 {
-		f.t.Fatalf("label removal did not update the inactive task: %+v", got)
-	}
 	f.github.set(func() { delete(f.github.repos[102].access, 1) })
 	owner.call("GET", stayingPath, "", 404)
 }
@@ -522,9 +517,8 @@ func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
 	f.t.Helper()
 	base := "workspaces/" + space.String()
 	second := decode[repository.Repository](f.t, owner.call("POST", base+"/repositories", `{"github_repo_id":"103","github_installation_id":"12"}`, 201))
-	label := decode[task.Label](f.t, owner.call("POST", base+"/labels", `{"name":"Proofs","color":"#123456"}`, 201))
 	for _, repo := range []uuid.UUID{first, second.ID} {
-		owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Proofs","label_ids":["%s"]}`, repo, label.ID), 201)
+		owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Proofs"}`, repo), 201)
 	}
 	type page struct {
 		Items      []task.Task
@@ -532,12 +526,12 @@ func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
 	}
 	list := func(incomplete bool, want ...uuid.UUID) {
 		f.t.Helper()
-		got := decode[page](f.t, owner.call("GET", base+"/tasks?label_id="+label.ID.String(), "", 200))
+		got := decode[page](f.t, owner.call("GET", base+"/tasks?q=proofs", "", 200))
 		if got.Incomplete == nil || *got.Incomplete != incomplete || len(got.Items) != len(want) {
 			f.t.Fatalf("unexpected list %+v", got)
 		}
 		for i, id := range want {
-			if got.Items[i].RepositoryID != id || len(got.Items[i].LabelIDs) != 1 {
+			if got.Items[i].RepositoryID != id {
 				f.t.Fatalf("unexpected task %+v", got.Items[i])
 			}
 		}
@@ -567,11 +561,8 @@ func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
 		fault(err, 12)
 		list(true, first)
 	}
-	labelPath := base + "/labels/" + label.ID.String()
-	owner.call("DELETE", labelPath, "", 429)
 	fault(apperr.ProviderDenied, 12)
 	list(false, first)
-	owner.call("DELETE", labelPath, "", 403)
 	fault(auth.ErrGitHubAuthorization, 12)
 	owner.call("GET", base+"/tasks", "", 401)
 	fault(apperr.ProviderUnavailable, 11, 12)
@@ -585,7 +576,7 @@ func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
 func testHiddenSearch(f fixture04, owner, member client, space, hidden uuid.UUID) {
 	f.t.Helper()
 	base := "workspaces/" + space.String() + "/tasks"
-	owner.call("POST", base, fmt.Sprintf(`{"repository_id":"%s","title":"Zebra","priority":"urgent"}`, hidden), 201)
+	owner.call("POST", base, fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Zebra","priority":"urgent"}`, hidden), 201)
 	if page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"?q=zebra", "", 200)); len(page.Items) != 1 {
 		f.t.Fatal("search did not find the task for its reader")
 	}

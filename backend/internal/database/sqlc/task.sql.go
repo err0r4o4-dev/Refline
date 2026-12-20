@@ -32,25 +32,6 @@ func (q *Queries) AddTaskAssignee(ctx context.Context, arg AddTaskAssigneeParams
 	return result.RowsAffected(), nil
 }
 
-const addTaskLabel = `-- name: AddTaskLabel :execrows
-INSERT INTO task_labels (workspace_id, task_id, label_id)
-SELECT l.workspace_id, $1, l.id FROM labels l WHERE l.workspace_id = $2 AND l.id = $3
-`
-
-type AddTaskLabelParams struct {
-	TaskID      uuid.UUID
-	WorkspaceID uuid.UUID
-	LabelID     uuid.UUID
-}
-
-func (q *Queries) AddTaskLabel(ctx context.Context, arg AddTaskLabelParams) (int64, error) {
-	result, err := q.db.Exec(ctx, addTaskLabel, arg.TaskID, arg.WorkspaceID, arg.LabelID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const allocateTaskNumber = `-- name: AllocateTaskNumber :one
 UPDATE workspaces SET next_task_number = next_task_number + 1
 WHERE id = $1 AND archived_at IS NULL AND next_task_number <= 9007199254740991
@@ -66,7 +47,7 @@ func (q *Queries) AllocateTaskNumber(ctx context.Context, id uuid.UUID) (int64, 
 
 const archiveTask = `-- name: ArchiveTask :one
 UPDATE tasks SET archived_at = now(), updated_at = now(), version = version + 1
-WHERE workspace_id = $1 AND id = $2 AND version = $3 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at
+WHERE workspace_id = $1 AND id = $2 AND version = $3 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
 `
 
 type ArchiveTaskParams struct {
@@ -94,58 +75,13 @@ func (q *Queries) ArchiveTask(ctx context.Context, arg ArchiveTaskParams) (Task,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
+		&i.TaskType,
 	)
 	return i, err
 }
 
-const bumpTasksForDeletedLabel = `-- name: BumpTasksForDeletedLabel :exec
-UPDATE tasks t SET version = version + 1, updated_at = now()
-WHERE t.workspace_id = $1 AND EXISTS (SELECT 1 FROM task_labels l WHERE l.workspace_id = t.workspace_id AND l.task_id = t.id AND l.label_id = $2)
-`
-
-type BumpTasksForDeletedLabelParams struct {
-	WorkspaceID uuid.UUID
-	LabelID     uuid.UUID
-}
-
-func (q *Queries) BumpTasksForDeletedLabel(ctx context.Context, arg BumpTasksForDeletedLabelParams) error {
-	_, err := q.db.Exec(ctx, bumpTasksForDeletedLabel, arg.WorkspaceID, arg.LabelID)
-	return err
-}
-
-const clearTaskLabels = `-- name: ClearTaskLabels :exec
-DELETE FROM task_labels WHERE workspace_id = $1 AND task_id = $2
-`
-
-type ClearTaskLabelsParams struct {
-	WorkspaceID uuid.UUID
-	TaskID      uuid.UUID
-}
-
-func (q *Queries) ClearTaskLabels(ctx context.Context, arg ClearTaskLabelsParams) error {
-	_, err := q.db.Exec(ctx, clearTaskLabels, arg.WorkspaceID, arg.TaskID)
-	return err
-}
-
-const deleteLabel = `-- name: DeleteLabel :execrows
-DELETE FROM labels WHERE workspace_id = $1 AND id = $2
-`
-
-type DeleteLabelParams struct {
-	WorkspaceID uuid.UUID
-	ID          uuid.UUID
-}
-
-func (q *Queries) DeleteLabel(ctx context.Context, arg DeleteLabelParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteLabel, arg.WorkspaceID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const findMemberTask = `-- name: FindMemberTask :one
-SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at FROM tasks t JOIN workspace_members m ON m.workspace_id = t.workspace_id
+SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type FROM tasks t JOIN workspace_members m ON m.workspace_id = t.workspace_id
 JOIN workspaces w ON w.id = t.workspace_id
 WHERE t.id = $1 AND m.user_id = $2 AND m.removed_at IS NULL AND w.archived_at IS NULL
 `
@@ -174,12 +110,13 @@ func (q *Queries) FindMemberTask(ctx context.Context, arg FindMemberTaskParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
+		&i.TaskType,
 	)
 	return i, err
 }
 
 const getWorkspaceTask = `-- name: GetWorkspaceTask :one
-SELECT id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at FROM tasks WHERE workspace_id = $1 AND id = $2
+SELECT id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type FROM tasks WHERE workspace_id = $1 AND id = $2
 `
 
 type GetWorkspaceTaskParams struct {
@@ -206,42 +143,14 @@ func (q *Queries) GetWorkspaceTask(ctx context.Context, arg GetWorkspaceTaskPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
-	)
-	return i, err
-}
-
-const insertLabel = `-- name: InsertLabel :one
-INSERT INTO labels (id, workspace_id, name, color) VALUES ($1,$2,$3,$4) RETURNING id, workspace_id, name, color, created_at
-`
-
-type InsertLabelParams struct {
-	ID          uuid.UUID
-	WorkspaceID uuid.UUID
-	Name        string
-	Color       string
-}
-
-func (q *Queries) InsertLabel(ctx context.Context, arg InsertLabelParams) (Label, error) {
-	row := q.db.QueryRow(ctx, insertLabel,
-		arg.ID,
-		arg.WorkspaceID,
-		arg.Name,
-		arg.Color,
-	)
-	var i Label
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.Name,
-		&i.Color,
-		&i.CreatedAt,
+		&i.TaskType,
 	)
 	return i, err
 }
 
 const insertTask = `-- name: InsertTask :one
-INSERT INTO tasks (id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, created_by)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at
+INSERT INTO tasks (id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, created_by, task_type)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
 `
 
 type InsertTaskParams struct {
@@ -256,6 +165,7 @@ type InsertTaskParams struct {
 	DueDate      pgtype.Date
 	Position     int64
 	CreatedBy    uuid.UUID
+	TaskType     pgtype.Text
 }
 
 func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, error) {
@@ -271,6 +181,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		arg.DueDate,
 		arg.Position,
 		arg.CreatedBy,
+		arg.TaskType,
 	)
 	var i Task
 	err := row.Scan(
@@ -289,6 +200,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
+		&i.TaskType,
 	)
 	return i, err
 }
@@ -363,108 +275,6 @@ func (q *Queries) ListColumnTasks(ctx context.Context, arg ListColumnTasksParams
 	return items, nil
 }
 
-const listLabelTaskRepositories = `-- name: ListLabelTaskRepositories :many
-SELECT DISTINCT t.repository_id FROM tasks t JOIN task_labels l ON l.workspace_id = t.workspace_id AND l.task_id = t.id
-WHERE t.workspace_id = $1 AND l.label_id = $2
-ORDER BY t.repository_id
-`
-
-type ListLabelTaskRepositoriesParams struct {
-	WorkspaceID uuid.UUID
-	LabelID     uuid.UUID
-}
-
-func (q *Queries) ListLabelTaskRepositories(ctx context.Context, arg ListLabelTaskRepositoriesParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listLabelTaskRepositories, arg.WorkspaceID, arg.LabelID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var repository_id uuid.UUID
-		if err := rows.Scan(&repository_id); err != nil {
-			return nil, err
-		}
-		items = append(items, repository_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listLabels = `-- name: ListLabels :many
-SELECT id, workspace_id, name, color, created_at FROM labels WHERE workspace_id = $1 AND ($2::uuid IS NULL OR id > $2::uuid)
-ORDER BY id LIMIT $3
-`
-
-type ListLabelsParams struct {
-	WorkspaceID uuid.UUID
-	AfterID     pgtype.UUID
-	PageLimit   int32
-}
-
-func (q *Queries) ListLabels(ctx context.Context, arg ListLabelsParams) ([]Label, error) {
-	rows, err := q.db.Query(ctx, listLabels, arg.WorkspaceID, arg.AfterID, arg.PageLimit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Label
-	for rows.Next() {
-		var i Label
-		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.Name,
-			&i.Color,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listLabelsOfTasks = `-- name: ListLabelsOfTasks :many
-SELECT task_id, label_id FROM task_labels WHERE workspace_id = $1 AND task_id = ANY($2::uuid[]) ORDER BY label_id
-`
-
-type ListLabelsOfTasksParams struct {
-	WorkspaceID uuid.UUID
-	TaskIds     []uuid.UUID
-}
-
-type ListLabelsOfTasksRow struct {
-	TaskID  uuid.UUID
-	LabelID uuid.UUID
-}
-
-func (q *Queries) ListLabelsOfTasks(ctx context.Context, arg ListLabelsOfTasksParams) ([]ListLabelsOfTasksRow, error) {
-	rows, err := q.db.Query(ctx, listLabelsOfTasks, arg.WorkspaceID, arg.TaskIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListLabelsOfTasksRow
-	for rows.Next() {
-		var i ListLabelsOfTasksRow
-		if err := rows.Scan(&i.TaskID, &i.LabelID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTaskAssignees = `-- name: ListTaskAssignees :many
 SELECT user_id FROM task_assignees WHERE workspace_id = $1 AND task_id = $2 ORDER BY user_id
 `
@@ -495,7 +305,7 @@ func (q *Queries) ListTaskAssignees(ctx context.Context, arg ListTaskAssigneesPa
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at FROM tasks t WHERE t.workspace_id = $1 AND t.archived_at IS NULL
+SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type FROM tasks t WHERE t.workspace_id = $1 AND t.archived_at IS NULL
 AND t.repository_id = ANY($2::uuid[])
 AND ($3::uuid IS NULL OR t.id > $3::uuid)
 AND ($4::uuid IS NULL OR t.repository_id = $4::uuid)
@@ -503,8 +313,7 @@ AND ($5::text IS NULL OR t.status = $5::text)
 AND ($6::text IS NULL OR t.priority = $6::text)
 AND ($7::text IS NULL OR strpos(lower(t.title), lower($7::text)) > 0)
 AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.workspace_id = t.workspace_id AND a.task_id = t.id AND a.user_id = $8::uuid))
-AND ($9::uuid IS NULL OR EXISTS (SELECT 1 FROM task_labels l WHERE l.workspace_id = t.workspace_id AND l.task_id = t.id AND l.label_id = $9::uuid))
-ORDER BY t.id LIMIT $10
+ORDER BY t.id LIMIT $9
 `
 
 type ListTasksParams struct {
@@ -516,7 +325,6 @@ type ListTasksParams struct {
 	Priority              pgtype.Text
 	Search                pgtype.Text
 	AssigneeID            pgtype.UUID
-	LabelID               pgtype.UUID
 	PageLimit             int32
 }
 
@@ -530,7 +338,6 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 		arg.Priority,
 		arg.Search,
 		arg.AssigneeID,
-		arg.LabelID,
 		arg.PageLimit,
 	)
 	if err != nil {
@@ -556,6 +363,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ArchivedAt,
+			&i.TaskType,
 		); err != nil {
 			return nil, err
 		}
@@ -652,40 +460,10 @@ func (q *Queries) SetTaskPosition(ctx context.Context, arg SetTaskPositionParams
 	return err
 }
 
-const updateLabel = `-- name: UpdateLabel :one
-UPDATE labels SET name = COALESCE($3, name), color = COALESCE($4, color)
-WHERE workspace_id = $1 AND id = $2 RETURNING id, workspace_id, name, color, created_at
-`
-
-type UpdateLabelParams struct {
-	WorkspaceID uuid.UUID
-	ID          uuid.UUID
-	Name        pgtype.Text
-	Color       pgtype.Text
-}
-
-func (q *Queries) UpdateLabel(ctx context.Context, arg UpdateLabelParams) (Label, error) {
-	row := q.db.QueryRow(ctx, updateLabel,
-		arg.WorkspaceID,
-		arg.ID,
-		arg.Name,
-		arg.Color,
-	)
-	var i Label
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.Name,
-		&i.Color,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const updateTask = `-- name: UpdateTask :one
 UPDATE tasks SET repository_id = $1, title = $2, description = $3,
-status = $4, priority = $5, due_date = $6, position = $7, version = version + 1, updated_at = now()
-WHERE workspace_id = $8 AND id = $9 AND version = $10 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at
+status = $4, priority = $5, task_type = $6, due_date = $7, position = $8, version = version + 1, updated_at = now()
+WHERE workspace_id = $9 AND id = $10 AND version = $11 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
 `
 
 type UpdateTaskParams struct {
@@ -694,6 +472,7 @@ type UpdateTaskParams struct {
 	Description     string
 	Status          string
 	Priority        string
+	TaskType        pgtype.Text
 	DueDate         pgtype.Date
 	Position        int64
 	WorkspaceID     uuid.UUID
@@ -708,6 +487,7 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (Task, e
 		arg.Description,
 		arg.Status,
 		arg.Priority,
+		arg.TaskType,
 		arg.DueDate,
 		arg.Position,
 		arg.WorkspaceID,
@@ -731,6 +511,7 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (Task, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
+		&i.TaskType,
 	)
 	return i, err
 }

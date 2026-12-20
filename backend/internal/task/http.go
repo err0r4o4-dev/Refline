@@ -36,7 +36,7 @@ func canonicalIDs(name string, value json.RawMessage) bool {
 		if id != nil {
 			ids = append(ids, *id)
 		}
-	case "assignee_ids", "label_ids":
+	case "assignee_ids":
 		if json.Unmarshal(value, &ids) != nil {
 			return false
 		}
@@ -83,10 +83,6 @@ func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Ha
 		p.Get("/api/v1/tasks/{task_id}", s.handle("task_id", s.getHTTP))
 		p.Patch("/api/v1/tasks/{task_id}", s.handle("task_id", s.updateHTTP))
 		p.Delete("/api/v1/tasks/{task_id}", s.handle("task_id", s.archiveHTTP))
-		p.Get("/api/v1/workspaces/{workspace_id}/labels", s.handle("workspace_id", s.listLabelsHTTP))
-		p.Post("/api/v1/workspaces/{workspace_id}/labels", s.handle("workspace_id", s.createLabelHTTP))
-		p.Patch("/api/v1/workspaces/{workspace_id}/labels/{label_id}", s.handle("workspace_id", s.updateLabelHTTP))
-		p.Delete("/api/v1/workspaces/{workspace_id}/labels/{label_id}", s.handle("workspace_id", s.deleteLabelHTTP))
 	})
 }
 
@@ -151,7 +147,7 @@ func parseFilter(r *http.Request, actor, workspace uuid.UUID) (sqlc.ListTasksPar
 	}
 	filter := sqlc.ListTasksParams{WorkspaceID: workspace, PageLimit: int32(limit)}
 	query := r.URL.Query()
-	for key, target := range map[string]*pgtype.UUID{"repository_id": &filter.RepositoryID, "assignee_id": &filter.AssigneeID, "label_id": &filter.LabelID} {
+	for key, target := range map[string]*pgtype.UUID{"repository_id": &filter.RepositoryID, "assignee_id": &filter.AssigneeID} {
 		if query.Has(key) {
 			id, err := middleware.ParseID(query.Get(key))
 			if err != nil {
@@ -223,39 +219,4 @@ func (s *Service) listHTTP(_ http.ResponseWriter, r *http.Request, actor, worksp
 		page.NextCursor = &cursor
 	}
 	return 200, page, err
-}
-func (s *Service) listLabelsHTTP(_ http.ResponseWriter, r *http.Request, actor, workspace uuid.UUID) (int, any, error) {
-	limit, after, err := middleware.PageParams(r)
-	if err != nil {
-		return 0, nil, apperr.ErrInvalid
-	}
-	page, err := s.ListLabels(r.Context(), actor, workspace, limit, after)
-	return 200, page, err
-}
-func (s *Service) createLabelHTTP(w http.ResponseWriter, r *http.Request, actor, workspace uuid.UUID) (int, any, error) {
-	var input LabelInput
-	if decodeMutation(w, r, &input, 16*1024) != nil {
-		return 0, nil, apperr.ErrInvalid
-	}
-	item, err := s.SaveLabel(r.Context(), actor, workspace, uuid.Nil, input)
-	return 201, item, err
-}
-func (s *Service) updateLabelHTTP(w http.ResponseWriter, r *http.Request, actor, workspace uuid.UUID) (int, any, error) {
-	id, err := middleware.ParseID(chi.URLParam(r, "label_id"))
-	if err != nil {
-		return 0, nil, apperr.ErrInvalid
-	}
-	var input LabelInput
-	if decodeMutation(w, r, &input, 16*1024) != nil {
-		return 0, nil, apperr.ErrInvalid
-	}
-	item, err := s.SaveLabel(r.Context(), actor, workspace, id, input)
-	return 200, item, err
-}
-func (s *Service) deleteLabelHTTP(_ http.ResponseWriter, r *http.Request, actor, workspace uuid.UUID) (int, any, error) {
-	id, err := middleware.ParseID(chi.URLParam(r, "label_id"))
-	if err != nil {
-		return 0, nil, apperr.ErrInvalid
-	}
-	return 204, nil, s.DeleteLabel(r.Context(), actor, workspace, id)
 }

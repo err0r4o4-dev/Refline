@@ -401,7 +401,7 @@
           "Workspaces"
         ],
         "operationId": "createWorkspace",
-        "summary": "Create workspace and owner membership",
+        "summary": "Create a GitHub-managed workspace with one permanent repository and synchronized members",
         "parameters": [
           {
             "$ref": "#/components/parameters/CsrfToken"
@@ -538,6 +538,51 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Workspaces"
+        ],
+        "operationId": "archiveWorkspace",
+        "summary": "Delete a workspace from active use and retain its history",
+        "description": "Only the workspace owner can archive it. Tasks, membership, repositories and activity are retained. Archived workspaces are inaccessible via the active workspace API.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Workspace archived"
           },
           "400": {
             "$ref": "#/components/responses/InvalidInput"
@@ -1076,7 +1121,8 @@
           "Repositories"
         ],
         "operationId": "listAvailableRepositories",
-        "summary": "Discover connectable GitHub repositories",
+        "summary": "Discover repositories available for initial binding or reconnection",
+        "description": "A bound workspace can discover only its existing associated repositories that are not currently usable. Legacy multiple associations are preserved.",
         "parameters": [
           {
             "$ref": "#/components/parameters/WorkspaceId"
@@ -1186,7 +1232,8 @@
           "Repositories"
         ],
         "operationId": "connectRepository",
-        "summary": "Connect authorized repository",
+        "summary": "Connect or reconnect an authorized workspace repository",
+        "description": "After a workspace has a repository association, another GitHub repository identity is rejected with 409 workspace_repository_bound. A disconnected or unavailable association can be reconnected using its original identity. Legacy additional associations remain accessible and reconnectable.",
         "parameters": [
           {
             "$ref": "#/components/parameters/WorkspaceId"
@@ -1410,237 +1457,6 @@
         }
       }
     },
-    "/workspaces/{workspace_id}/labels": {
-      "get": {
-        "tags": [
-          "Tasks"
-        ],
-        "operationId": "listLabels",
-        "summary": "List workspace labels",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/WorkspaceId"
-          },
-          {
-            "$ref": "#/components/parameters/PageLimit"
-          },
-          {
-            "$ref": "#/components/parameters/PageCursor"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LabelPage"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/AuthenticationRequired"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "502": {
-            "$ref": "#/components/responses/ProviderFailure"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Tasks"
-        ],
-        "operationId": "createLabel",
-        "summary": "Create label",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/WorkspaceId"
-          },
-          {
-            "$ref": "#/components/parameters/CsrfToken"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LabelCreate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Label"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/AuthenticationRequired"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "502": {
-            "$ref": "#/components/responses/ProviderFailure"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/workspaces/{workspace_id}/labels/{label_id}": {
-      "patch": {
-        "tags": [
-          "Tasks"
-        ],
-        "operationId": "updateLabel",
-        "summary": "Update label",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/LabelId"
-          },
-          {
-            "$ref": "#/components/parameters/WorkspaceId"
-          },
-          {
-            "$ref": "#/components/parameters/CsrfToken"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LabelUpdate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Label"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/AuthenticationRequired"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "502": {
-            "$ref": "#/components/responses/ProviderFailure"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Tasks"
-        ],
-        "operationId": "deleteLabel",
-        "summary": "Remove label and its task links",
-        "description": "Requires the actor's GitHub access to every active repository whose tasks use the label. If any of those tasks is in an inactive repository, the Owner or Admin role is required.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/LabelId"
-          },
-          {
-            "$ref": "#/components/parameters/WorkspaceId"
-          },
-          {
-            "$ref": "#/components/parameters/CsrfToken"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Success"
-          },
-          "400": {
-            "$ref": "#/components/responses/InvalidInput"
-          },
-          "401": {
-            "$ref": "#/components/responses/AuthenticationRequired"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "429": {
-            "$ref": "#/components/responses/RateLimited"
-          },
-          "502": {
-            "$ref": "#/components/responses/ProviderFailure"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
     "/workspaces/{workspace_id}/tasks": {
       "get": {
         "tags": [
@@ -1697,16 +1513,6 @@
           },
           {
             "name": "assignee_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Internal UUID v7."
-            }
-          },
-          {
-            "name": "label_id",
             "in": "query",
             "required": false,
             "schema": {
@@ -1890,7 +1696,7 @@
         ],
         "operationId": "updateTask",
         "summary": "Update task, primary repository, status or board position",
-        "description": "Version must match current task version. A repository change requires an active destination repository in the same workspace and the actor's necessary access to both repositories. While the current repository is not active, only a request that moves the task to an active repository is accepted; others return 409 repository_unavailable. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. If that task is no longer in the column, the request returns 409 board_changed. A repository change without before_task_id appends the task to the destination column.",
+        "description": "Version must match current task version. Repository changes are available only in legacy multi-repository workspaces and require an active existing destination repository and the actor's necessary access to both repositories. While the current repository is not active, only a valid move in a legacy workspace is accepted; other requests return 409 repository_unavailable. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. If that task is no longer in the column, the request returns 409 board_changed. A repository change without before_task_id appends the task to the destination column.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TaskId"
@@ -2474,6 +2280,359 @@
           }
         }
       }
+    },
+    "/workspaces/github/repositories": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "listOnboardingRepositories",
+        "summary": "Discover repositories the user can administer for onboarding",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryCandidatePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/workspaces/github/installation-url": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "getOnboardingInstallationURL",
+        "summary": "Get GitHub App installation navigation URL before workspace creation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallationURL"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/workspaces/{workspace_id}/members/sync": {
+      "post": {
+        "tags": [
+          "Members"
+        ],
+        "operationId": "syncGitHubMembers",
+        "summary": "Synchronize members with all connected GitHub repositories",
+        "description": "Imports the complete collaborator roster. With if_stale=true the server skips the import, without calling GitHub, when the roster was imported at the current membership epoch within the last 10 minutes. Webhooks for collaborator, installation and repository-access changes advance the epoch.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          },
+          {
+            "name": "if_stale",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Synchronize only when the roster is stale. Without it the roster is always imported."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "synced": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "skipped": {
+                      "type": "boolean",
+                      "const": true,
+                      "description": "Present only when if_stale was true and the roster was already current, so nothing was imported."
+                    }
+                  },
+                  "required": [
+                    "synced"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/workspaces/{workspace_id}/github-management": {
+      "post": {
+        "tags": [
+          "Members"
+        ],
+        "operationId": "enableGitHubManagement",
+        "summary": "Let an owner opt an existing workspace into GitHub-managed membership. With apply false it only previews the effect.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "apply": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "apply"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "added": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "username": {
+                            "type": "string"
+                          },
+                          "new_role": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "username",
+                          "new_role"
+                        ]
+                      }
+                    },
+                    "sent_invitations": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "pending_invitations": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "applied": {
+                      "type": "boolean"
+                    },
+                    "removed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "user_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "new_role": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "user_id",
+                          "username",
+                          "role",
+                          "new_role"
+                        ]
+                      }
+                    },
+                    "changed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "user_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "new_role": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "user_id",
+                          "username",
+                          "role",
+                          "new_role"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "applied",
+                    "removed",
+                    "changed",
+                    "added",
+                    "pending_invitations",
+                    "sent_invitations"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2656,6 +2815,10 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "github_managed": {
+            "type": "boolean",
+            "description": "Membership is derived from connected GitHub repositories."
           }
         },
         "required": [
@@ -2686,11 +2849,21 @@
             "type": "string",
             "pattern": "^[A-Z][A-Z0-9]{1,9}$",
             "default": "REF"
+          },
+          "github_repo_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
+          },
+          "github_installation_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
           }
         },
         "required": [
           "name",
-          "slug"
+          "slug",
+          "github_repo_id",
+          "github_installation_id"
         ]
       },
       "WorkspaceUpdate": {
@@ -2735,6 +2908,10 @@
           "joined_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "has_signed_in": {
+            "type": "boolean",
+            "description": "The GitHub identity has signed in to Refline at least once."
           }
         },
         "required": [
@@ -3079,80 +3256,59 @@
           },
           "protected": {
             "type": "boolean"
+          },
+          "author": {
+            "description": "Author of the latest commit on the branch. GitHub does not record who created a branch. Null when unavailable.",
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "avatar_url": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "avatar_url"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "name",
           "sha",
-          "protected"
+          "protected",
+          "author"
         ]
       },
-      "Label": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Internal UUID v7."
-          },
-          "workspace_id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Internal UUID v7."
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 60
-          },
-          "color": {
-            "type": "string",
-            "pattern": "^#[0-9a-fA-F]{6}$"
-          }
-        },
-        "required": [
-          "id",
-          "workspace_id",
-          "name",
-          "color"
+      "TaskType": {
+        "type": "string",
+        "enum": [
+          "feature",
+          "fix",
+          "hotfix",
+          "refactor",
+          "docs",
+          "test",
+          "chore"
         ]
-      },
-      "LabelCreate": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 60
-          },
-          "color": {
-            "type": "string",
-            "pattern": "^#[0-9a-fA-F]{6}$"
-          }
-        },
-        "required": [
-          "name",
-          "color"
-        ]
-      },
-      "LabelUpdate": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 60
-          },
-          "color": {
-            "type": "string",
-            "pattern": "^#[0-9a-fA-F]{6}$"
-          }
-        },
-        "required": [],
-        "minProperties": 1
       },
       "Task": {
         "type": "object",
@@ -3192,6 +3348,17 @@
             "minimum": 1,
             "maximum": 9007199254740991
           },
+          "task_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskType"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for tasks created before task type was introduced."
+          },
           "title": {
             "type": "string",
             "minLength": 1,
@@ -3219,15 +3386,6 @@
             ]
           },
           "assignee_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Internal UUID v7."
-            },
-            "maxItems": 50
-          },
-          "label_ids": {
             "type": "array",
             "items": {
               "type": "string",
@@ -3282,12 +3440,12 @@
           "repository_state",
           "display_id",
           "task_number",
+          "task_type",
           "title",
           "description",
           "status",
           "priority",
           "assignee_ids",
-          "label_ids",
           "due_date",
           "position",
           "version",
@@ -3304,6 +3462,9 @@
             "type": "string",
             "format": "uuid",
             "description": "Internal UUID v7."
+          },
+          "task_type": {
+            "$ref": "#/components/schemas/TaskType"
           },
           "title": {
             "type": "string",
@@ -3345,17 +3506,6 @@
             "uniqueItems": true,
             "default": []
           },
-          "label_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Internal UUID v7."
-            },
-            "maxItems": 50,
-            "uniqueItems": true,
-            "default": []
-          },
           "due_date": {
             "anyOf": [
               {
@@ -3371,6 +3521,7 @@
         },
         "required": [
           "repository_id",
+          "task_type",
           "title"
         ]
       },
@@ -3381,7 +3532,10 @@
           "repository_id": {
             "type": "string",
             "format": "uuid",
-            "description": "Optional destination primary repository UUID v7 in the task's workspace."
+            "description": "Optional destination primary repository UUID v7 among existing associations in a legacy multi-repository workspace."
+          },
+          "task_type": {
+            "$ref": "#/components/schemas/TaskType"
           },
           "title": {
             "type": "string",
@@ -3410,16 +3564,6 @@
             ]
           },
           "assignee_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid",
-              "description": "Internal UUID v7."
-            },
-            "maxItems": 50,
-            "uniqueItems": true
-          },
-          "label_ids": {
             "type": "array",
             "items": {
               "type": "string",
@@ -3678,6 +3822,11 @@
               }
             ]
           },
+          "created_by": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Internal UUID v7 of the workspace member who requested the branch."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -3699,6 +3848,7 @@
           "remote_sha",
           "html_url",
           "error_code",
+          "created_by",
           "created_at",
           "updated_at"
         ]
@@ -3929,34 +4079,6 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RemoteBranch"
-            }
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor"
-        ]
-      },
-      "LabelPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Label"
             }
           },
           "next_cursor": {
@@ -4224,16 +4346,6 @@
       },
       "RepositoryId": {
         "name": "repository_id",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "type": "string",
-          "format": "uuid",
-          "description": "Internal UUID v7."
-        }
-      },
-      "LabelId": {
-        "name": "label_id",
         "in": "path",
         "required": true,
         "schema": {

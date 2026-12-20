@@ -20,18 +20,20 @@ function failure(path:string,status:number,code:string,message:string):Response 
 
 // The webhook is absent on purpose, because GitHub calls the API directly.
 const resourceMethods=new Map([
-  ['workspaces/:id',['GET','PATCH']],
+  ['workspaces/:id',['GET','PATCH','DELETE']],
   ['workspaces/:id/github/installation-url',['GET']],
   ['workspaces/:id/repositories',['GET','POST']],
   ['workspaces/:id/repositories/available',['GET']],
   ['workspaces/:id/members',['GET']],
+  ['workspaces/:id/members/sync',['POST']],
+  ['workspaces/:id/github-management',['POST']],
+  ['workspaces/github/repositories',['GET']],
+  ['workspaces/github/installation-url',['GET']],
   ['workspaces/:id/members/:id',['PATCH','DELETE']],
   ['workspaces/:id/invitations',['GET','POST']],
   ['workspaces/:id/invitations/:id',['DELETE']],
   ['workspaces/:id/activity',['GET']],
   ['workspaces/:id/tasks',['GET','POST']],
-  ['workspaces/:id/labels',['GET','POST']],
-  ['workspaces/:id/labels/:id',['PATCH','DELETE']],
   ['tasks/:id',['GET','PATCH','DELETE']],
   ['tasks/:id/branch-suggestions',['POST']],
   ['tasks/:id/branches',['GET','POST']],
