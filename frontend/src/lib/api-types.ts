@@ -2297,7 +2297,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Existing completed idempotent operation */
+            /** @description Recorded completed operation, including an idempotent replay or a confirmed failure or conflict */
             200: {
                 headers: {
                     [name: string]: unknown;

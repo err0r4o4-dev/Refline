@@ -602,6 +602,18 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .task-page .detail-properties { margin-top: 8px; }
 .task-page .item-actions { margin-top: 10px; }
 .task-page-branch { display: grid; gap: 10px; margin-top: var(--gap); }
+.branch-history { margin-bottom: var(--stack); }
+.branch-operations { display: grid; gap: var(--gap); min-width: 0; }
+.branch-operation { display: grid; gap: 8px; min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: var(--inset); overflow-wrap: anywhere; }
+.branch-operation-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.branch-operation-heading .branch-name { max-width: 100%; }
+.branch-operation-heading .branch-name code { overflow-wrap: anywhere; }
+.branch-operation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.branch-operation-actions > :is(button,a) { max-width: 100%; min-width: 0; white-space: normal; }
+.branch-command { margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); white-space: pre-wrap; overflow-wrap: anywhere; font: .86rem/1.5 var(--mono); }
+.branch-review { display: grid; gap: 6px; margin: var(--gap) 0; min-width: 0; }
+.branch-review dt { color: var(--text-muted); font-weight: 500; }
+.branch-review dd { margin: 0 0 8px; overflow-wrap: anywhere; }
 .workspace-dialog.task-dialog { width: min(calc(100% - 32px), 520px); }
 .task-dialog .task-options { max-height: 128px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; }
 .task-dialog fieldset fieldset { margin-top: 10px; }

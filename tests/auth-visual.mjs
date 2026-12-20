@@ -20,8 +20,10 @@ const invitations=[];
 const activity=[];
 const tasks=[];
 const labels=[];
+const operations=[];
+const branchKeys=new Map();
 let taskRequests=0,taskConflict=false,tasksIncomplete=false,branchRequests=0;
-let availableRequests=0, invitationKey;
+let availableRequests=0, remoteBranchRequests=0, invitationKey;
 const candidate={github_repo_id:'42',github_installation_id:'12',owner_name:'refline-fixture',repo_name:'long-repository-name-for-responsive-layout-verification',default_branch:'main',html_url:'https://github.com/refline-fixture/example'};
 const fixture=createServer(async (req,res)=>{
   const reply=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'private, no-store'});res.end(JSON.stringify(data));};
@@ -41,7 +43,12 @@ const fixture=createServer(async (req,res)=>{
   if (req.method==='GET' && path===`${workspacePath}/members`) return reply(200,{items:[{workspace_id:items[0].id,role:'owner',user:profile.user,joined_at:'2026-12-20T00:00:00Z'}],next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/invitations`) return reply(200,{items:invitations,next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/activity`) return reply(200,{items:activity,next_cursor:null});
-  if (req.method==='GET' && path===`/api/v1/repositories/${repositories[0]?.id}/remote-branches`) return reply(200,{items:[{name:'main',sha:'1234567890abcdef',protected:true},{name:'feature/001-'+'long-'.repeat(20)+'slug',sha:'abcdef1234567890',protected:false}],next_cursor:null});
+  if(req.method==='GET' && (path===`${workspacePath}/branches` || path===`/api/v1/tasks/${tasks[0]?.id}/branches`))return reply(200,{items:operations,next_cursor:null});
+  if(req.method==='GET' && path.startsWith('/api/v1/branches/')){const operation=operations.find(item=>path.endsWith(item.id));if(operation)return reply(200,operation);}
+  if (req.method==='GET' && path===`/api/v1/repositories/${repositories[0]?.id}/remote-branches`) {
+    if(remoteBranchRequests++===0){await new Promise(resolve=>setTimeout(resolve,350));return reply(502,{message:'Base branches unavailable'});}
+    return reply(200,{items:[{name:'main',sha:'1234567890abcdef',protected:true},{name:'feature/001-'+'long-'.repeat(20)+'slug',sha:'abcdef1234567890',protected:false}],next_cursor:null});
+  }
   if (req.method==='GET' && path===`${workspacePath}/labels`) return reply(200,{items:labels,next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/tasks`) {
     if(taskRequests++===0){await new Promise(resolve=>setTimeout(resolve,350));return reply(502,{message:'Tasks unavailable'});}
@@ -75,6 +82,13 @@ const fixture=createServer(async (req,res)=>{
     await new Promise(resolve=>setTimeout(resolve,350));
     if(branchRequests++===0)return reply(502,{message:'AI unavailable. Enter a branch name manually.'});
     return reply(201,{id:'019abc00-0000-7000-8000-000000000012',task_id:tasks[0].id,repository_id:input.repository_id,base_branch:input.base_branch,branch_name:'feature/001-'+ 'long-'.repeat(20)+'slug',model:'LLM-Model',created_at:'2026-12-20T00:00:00Z'});
+  }
+  if(req.method==='POST'&&path===`/api/v1/tasks/${tasks[0]?.id}/branches`){
+    const key=req.headers['idempotency-key'];assert(key);assert.equal(input.repository_id,repositories[0].id);assert.equal(input.base_branch,'main');
+    if(branchKeys.has(key))return reply(202,branchKeys.get(key));
+    const created=operations.length>0;
+    const item={...input,id:`019abc00-0000-7000-8000-00000000002${operations.length}`,workspace_id:items[0].id,task_id:tasks[0].id,base_sha:'0123456789abcdef0123456789abcdef01234567',status:created?'created':'unknown',remote_sha:created?'0123456789abcdef0123456789abcdef01234567':null,html_url:created?`https://github.com/refline-fixture/example/tree/${input.branch_name}`:null,error_code:created?null:'github_outcome_unknown',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z'};
+    operations.push(item);branchKeys.set(key,item);await new Promise(resolve=>setTimeout(resolve,350));return reply(created?201:202,item);
   }
   if(req.method==='PATCH'&&path===`/api/v1/tasks/${tasks[0]?.id}`){
     const task=tasks[0];assert.equal(input.version,task.version);
@@ -249,8 +263,16 @@ try {
   await evaluate('document.querySelector(".task-title-button").click();true');
   await waitFor('document.querySelector(".task-details-dialog")?.open');
   await screenshot('task-detail-360');
-  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Branch name").click();true');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Create branch").click();true');
   await waitFor('!!document.querySelector("#branch-name")');
+  await waitFor('document.querySelector("dialog")?.innerText.includes("Base branches unavailable")');
+  assert(await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Generate name")?.disabled'));
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Retry").click();true');
+  await waitFor('document.querySelector("#branch-base")?.value==="main"');
+  assert(await evaluate('document.querySelector("#branch-base").options.length>2'));
+  await evaluate('(()=>{const base=document.querySelector("#branch-base");base.selectedIndex=2;base.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
+  assert(await evaluate('document.querySelector("#branch-base").value!=="main"'));
+  await evaluate('(()=>{const base=document.querySelector("#branch-base");base.value="main";base.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
   await checkDialogSizes('branch-name-empty');
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Generate name").click();true');
   await waitFor('document.querySelector("dialog")?.innerText.includes("Generating…")');
@@ -262,8 +284,31 @@ try {
   await checkDialogSizes('branch-name-generated');
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Regenerate name").click();true');
   await waitFor('document.querySelector("dialog")?.innerText.includes("Regenerate name")');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Review branch").click();true');
+  assert.equal(operations.length,0);
+  await checkDialogSizes('branch-confirmation');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Back").click();true');
+  assert.equal(operations.length,0);
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Review branch").click();true');
+  await evaluate('(()=>{const button=[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Confirm creation");button.click();button.click();return true;})()');
+  await waitFor('document.querySelector("dialog")?.innerText.includes("Outcome unknown")');
+  assert.equal(operations.length,1);
+  assert(await evaluate('!document.querySelector("dialog .branch-command")'));
+  await checkDialogSizes('branch-outcome-unknown');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Check status").click();true');
+  await waitFor('document.querySelector("dialog")?.innerText.includes("Check status")');
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Close").click();true');
   await waitFor('document.querySelector(".task-details-dialog")?.open');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Create branch").click();true');
+  await waitFor('document.querySelector("#branch-base")?.value==="main"');
+  await evaluate('document.querySelector("#branch-name").focus();true');await send('Input.insertText',{text:'fix/001-manual'});
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Review branch").click();true');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Confirm creation").click();true');
+  await waitFor('document.querySelector("dialog .branch-command")?.innerText.includes("git switch --track origin/fix/001-manual")');
+  assert.equal(operations.length,2);
+  await checkDialogSizes('branch-created');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Close").click();true');
+  await waitFor('document.querySelector(".task-details-dialog")?.querySelectorAll(".branch-operation").length===2');
   console.log('PASS branch suggestion error, manual input, generation, regeneration and responsive modal');
   await evaluate('document.documentElement.style.zoom="2";true');
   assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector("dialog").scrollWidth<=document.querySelector("dialog").clientWidth+1'));

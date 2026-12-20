@@ -50,6 +50,47 @@ func TestAPIMapsFailuresWithoutProviderText(t *testing.T) {
 	}
 }
 
+func TestBranchRefs(t *testing.T) {
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	for _, tc := range []struct {
+		method, path, ref, objectSHA string
+		status                       int
+		want                         error
+	}{
+		{"GET", "/repos/acme/api/git/ref/heads/release/v1", "refs/heads/release/v1", sha, 200, nil},
+		{"GET", "/repos/acme/api/git/ref/heads/release/v1", "refs/heads/release/v10", sha, 200, apperr.ProviderUnavailable},
+		{"GET", "/repos/acme/api/git/ref/heads/release/v1", "", "", 404, apperr.ProviderNotFound},
+		{"POST", "/repos/acme/api/git/refs", "refs/heads/release/v1", sha, 201, nil},
+		{"POST", "/repos/acme/api/git/refs", "refs/heads/release/v1", "bad", 201, apperr.ProviderUnavailable},
+		{"POST", "/repos/acme/api/git/refs", "", "", 422, apperr.ProviderRejected},
+		{"POST", "/repos/acme/api/git/refs", "", "", 502, apperr.ProviderUnavailable},
+	} {
+		api := apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != tc.method || r.URL.Path != tc.path {
+				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			}
+			if tc.method == "POST" {
+				body, _ := io.ReadAll(r.Body)
+				if strings.TrimSpace(string(body)) != `{"ref":"refs/heads/release/v1","sha":"`+sha+`"}` {
+					t.Error("wrong ref payload")
+				}
+			}
+			w.WriteHeader(tc.status)
+			w.Write([]byte(`{"ref":"` + tc.ref + `","object":{"type":"commit","sha":"` + tc.objectSHA + `"}}`))
+		})
+		var got string
+		var err error
+		if tc.method == "GET" {
+			got, err = api.BranchRef(context.Background(), "token", "acme", "api", "release/v1")
+		} else {
+			got, err = api.CreateBranchRef(context.Background(), "token", "acme", "api", "release/v1", sha)
+		}
+		if !errors.Is(err, tc.want) || (tc.want == nil && got != sha) {
+			t.Errorf("%s %d: %s, %v", tc.method, tc.status, got, err)
+		}
+	}
+}
+
 func TestAPIRateLimitIsNotADenial(t *testing.T) {
 	api := apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-RateLimit-Limit", "60")

@@ -85,6 +85,7 @@ func run(logger *slog.Logger) error {
 		namingProvider = ai.NewClient(aiConfig.BaseURL, aiConfig.APIKey, aiConfig.Model, aiConfig.Timeout)
 	}
 	branch.NewService(pool, repositories, namingProvider, aiConfig.Model, aiConfig.DailyLimit, logger).Register(router, authHandler.Require)
+	branch.NewCreationService(pool, repositories, api, logger).Register(router, authHandler.Require)
 	member.NewService(pool, api, authService, logger).Register(router, authHandler.Require)
 	activity.NewService(pool, repositories, logger).Register(router, authHandler.Require)
 	webhook.NewHandler(pool, appConfig.WebhookSecret, logger).Register(router)

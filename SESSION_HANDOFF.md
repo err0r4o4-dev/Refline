@@ -1,5 +1,75 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261220-170658
+Timestamp: 2026-12-20T17:06:58+07:00
+Branch/Workspace: `feature/phase-4` at `d152708`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this file was updated.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. The UI redesign requested by the user is finished; the user confirmed "จัด ui เสร็จแล้ว". It has no entry in [TODO.md](TODO.md).
+
+Authorized scope in this session: frontend UI only, keeping the Phase 06 status. Backend, API contract, database and dependencies were not changed. The user made all commits.
+
+## 2. Completed And Verified Work
+
+Changed files are in four commits:
+
+- `4c7dc65`: workspace shell with sidebar, topbar, board cards and detail panel.
+- `85eed5c`: Overview, Branches and Settings sections, full task view, list rows, grouped My tasks, Activity timeline, Members tabs, Repositories cards and split sign-in page, following the user's 18 screen designs.
+- `b997d1c`: compact minimal style (14px base, 32px controls, 44px on touch) and the Workspaces page with the last opened workspace, search and grid/list views.
+- `d152708`: shared spacing tokens `--edge`, `--stack`, `--gap`, `--inset` and `--row`.
+
+Results on the final code, 2026-12-20, run before this handoff and not repeated for it:
+
+- From `frontend`: `vitest run` passed 67 tests; `eslint .`, `tsc --noEmit` and `next build` exited 0.
+- `tests/auth-visual.mjs` with local Chrome on ports 13100/18100 exited 0 with 14 PASS lines: 1280/390/360 CSS pixels, light/dark/system and 200% zoom. It now also checks the page edges of every workspace section. Data is synthetic.
+- `git diff --check` was clean.
+
+Backend tests were not run in this session. The last backend results are in the brief below.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is the tracker. Open items in Phase 06 are the independent review and live 9Router verification. Phase 07, branch creation, has not started.
+
+Designed screens or parts that were left out because no API or data exists:
+
+- Sign up, Forgot password and Notifications screens, and email/password sign-in.
+- Comments, acceptance criteria, attachments, sprints, pull requests, commits and branch graphs.
+- Profile editing, workspace icons, member email and last activity, repository description and sync time.
+
+The user has not decided whether to add any of these. Email/password needs schema, email delivery and security work. The PRD excludes comments, sprints and PR management from the MVP.
+
+## 4. Verified Decisions
+
+- The UI shows no controls or figures that the API cannot back. Counts of loaded pages carry a plus sign when more pages exist.
+- "Last opened" is stored in browser `localStorage` per user (`features/workspace/last-opened.ts`), because the API does not record visits.
+- The Branches page reads `repositories/:id/remote-branches`, which calls GitHub. Search is debounced. It does not create or link branches.
+- The accent colour is for primary actions, the selected item and small highlights. Change sizes through `font-size` and `--control`, and spacing through the tokens in `frontend/src/app/globals.css`. Rules are in [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
+- No icon library was added. Icons are SVG paths in `frontend/src/components/icon.tsx`.
+- Tool note: `pnpm` is not on the Git Bash PATH. Run tools through `node node_modules/...`.
+
+## 5. Known Failures And Limits
+
+- Not verified: real devices, live GitHub data in the new pages, live 9Router and hosted CI.
+- The redesign was checked by Main only. No independent review was done.
+- The Workspaces page requests members once for each loaded workspace. Its cost with many workspaces was not measured.
+- The development stack on ports 3100 and 8100 belongs to the user and was not touched. Whether it serves the new frontend is unknown. Migration 00004 was not applied to the development database by the agent.
+- `backend/.go-cache` remains tracked in Git. `.env` files were not read.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested next step: Phase 07, starting with base branch selection and explicit confirmation, or the open Phase 06 checks.
+
+Required Approval: starting Phase 07, any new subagent or independent review, each Git write, live GitHub or 9Router calls (9Router may be billable), persistent database migration, development stack changes, deployment and any scope from the undecided list above. This handoff is evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261220-170658
+
+The following brief describes the end of Phase 06, before the UI redesign. Its UI scope is superseded; its Phase 06 evidence and limits still apply.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261220-160614
 Timestamp: 2026-12-20T16:06:14+07:00
 Branch/Workspace: `feature/phase-4` at `0444cfc`, `D:\!Project\Refline(Web_Application)`. Git status was clean immediately before this handoff. The user committed Phase 06 as `0444cfc`.

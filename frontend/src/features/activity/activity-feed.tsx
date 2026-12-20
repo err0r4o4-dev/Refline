@@ -8,15 +8,16 @@ const actions:Record<string,string>={
   'repository.connected':'connected a repository','repository.disconnected':'disconnected a repository','repository.unavailable':'reported a repository as unavailable','repository.available':'made a repository available again',
   'member.role_changed':'changed a member role','member.removed':'removed a member','member.joined':'joined the workspace',
   'invitation.created':'created an invitation','invitation.revoked':'revoked an invitation','invitation.repository_access':'updated repository access',
+  'branch.pending':'requested branch creation','branch.created':'created a branch','branch.failed':'could not create a branch','branch.conflict':'encountered a branch conflict','branch.unknown':'has an unconfirmed branch creation',
 };
-const icons:Record<string,IconName>={task:'checkSquare',label:'tag',repository:'database',member:'users',invitation:'mail'};
+const icons:Record<string,IconName>={task:'checkSquare',label:'tag',repository:'database',member:'users',invitation:'mail',branch:'branch'};
 const outcomes={success:'Succeeded',failure:'Failed',pending:'Pending'} as const;
 const timeFormat=new Intl.DateTimeFormat('en',{timeStyle:'short'});
 const dayFormat=new Intl.DateTimeFormat('en',{dateStyle:'medium'});
 
 function details({metadata}:Activity):string[] {
   const text=(key:string)=>{const value=metadata[key];return typeof value==='string'?value:'';};
-  return [text('username'),text('repository'),text('from')&&text('to')?`${text('from')} to ${text('to')}`:text('role')].filter(Boolean);
+  return [text('username'),text('repository'),text('branch_name'),text('from')&&text('to')?`${text('from')} to ${text('to')}`:text('role')].filter(Boolean);
 }
 
 export function groupByDay(items:Activity[],now=new Date()):{day:string;label:string;items:Activity[]}[] {

@@ -179,6 +179,27 @@ func (s *Service) Readable(ctx context.Context, actor, workspace uuid.UUID, repo
 	return result, nil
 }
 
+// ReadableBranchRepositories additionally verifies the stored installation for branch history.
+func (s *Service) ReadableBranchRepositories(ctx context.Context, actor, workspace uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	proofs, failed, err := s.Proofs(ctx, actor, workspace, ids, true)
+	if err != nil {
+		return nil, err
+	}
+	if failed != nil {
+		return nil, failed
+	}
+	rows, err := s.queries.ListRepositoriesByID(ctx, sqlc.ListRepositoriesByIDParams{WorkspaceID: workspace, RepositoryIds: ids})
+	if err != nil {
+		return nil, err
+	}
+	result := map[uuid.UUID]bool{}
+	for _, row := range rows {
+		proof, ok := proofs[row.ID]
+		result[row.ID] = ok && proof.Installation == row.GithubInstallationID && proof.State == row.State
+	}
+	return result, nil
+}
+
 func (s *Service) InstallationURL(ctx context.Context, actor, workspace uuid.UUID) (string, error) {
 	if err := requireManager(ctx, s.queries, actor, workspace); err != nil {
 		return "", err
@@ -490,6 +511,43 @@ type Proof struct {
 }
 
 func (p Proof) Active() bool { return p.State == "active" }
+
+// BranchTarget carries the current provider identity and user credential for a branch operation.
+// Callers must recheck Proof under the workspace/repository lock before a mutation.
+type BranchTarget struct {
+	Proof  Proof
+	Remote Remote
+	Token  string
+}
+
+func (s *Service) BranchTarget(ctx context.Context, actor, workspace, id uuid.UUID, write bool) (BranchTarget, error) {
+	row, err := s.memberRepository(ctx, actor, id, false)
+	if err != nil {
+		return BranchTarget{}, err
+	}
+	if row.WorkspaceID != workspace || (write && row.State != "active") {
+		return BranchTarget{}, apperr.ErrNotFound
+	}
+	token, err := s.tokens.GitHubToken(ctx, actor)
+	if err != nil {
+		return BranchTarget{}, err
+	}
+	remote, err := LookupInstalled(ctx, s.provider, token, row.GithubInstallationID, row.GithubRepoID, row.OwnerName, row.RepoName)
+	if err != nil {
+		return BranchTarget{}, err
+	}
+	if write && remote.Permission < Push {
+		return BranchTarget{}, apperr.ErrForbidden
+	}
+	current, err := s.memberRepository(ctx, actor, id, false)
+	if err != nil {
+		return BranchTarget{}, err
+	}
+	if current.WorkspaceID != workspace || current.GithubInstallationID != row.GithubInstallationID || current.GithubRepoID != row.GithubRepoID || current.State != row.State {
+		return BranchTarget{}, ErrStateChanged
+	}
+	return BranchTarget{Proof: Proof{Installation: current.GithubInstallationID, State: current.State}, Remote: remote, Token: token}, nil
+}
 
 // UsableInstallation proves current access to an active, connected repository.
 func (s *Service) UsableInstallation(ctx context.Context, actor, workspace, id uuid.UUID) (Proof, error) {

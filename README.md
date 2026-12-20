@@ -52,6 +52,8 @@ Supply configuration through your environment or ignored local configuration bef
 
 For Phase 04, register a GitHub App with expiring user authorization tokens and enable installation on the intended test repositories. Grant repository Metadata read, Contents read and Administration write permissions. Configure the callback URL above and a webhook secret. When an authorized HTTPS ingress is available, set its webhook endpoint to `/api/v1/webhooks/github` and subscribe to repository lifecycle changes. Installation and user authorization events are also handled. See the [GitHub App configuration and permission references](docs/PHASE_04_REVIEW.md) before live testing.
 
+Phase 07 branch creation also requires GitHub App repository Contents write permission and effective push access for the signed-in user on the target repository. Review and approve the App permission update in GitHub before a live test. See the provider feasibility notes in [Phase 01 review](docs/PHASE_01_REVIEW.md). The local fixture uses synthetic provider responses. The operation history reserves each repository and branch name permanently, including failed and uncertain attempts, so a retry with the same key retrieves the recorded operation.
+
 Open [Refline](http://localhost:3100), [liveness](http://localhost:3100/api/v1/health/live) and [readiness](http://localhost:3100/api/v1/health/ready). Retain the same password for subsequent starts using the existing development database. Store real configuration securely using the variable names in `.env.example`. `docker compose down` stops the project and preserves its database volume.
 
 ### Quality checks

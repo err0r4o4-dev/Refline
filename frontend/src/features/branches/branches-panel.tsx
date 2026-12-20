@@ -9,16 +9,17 @@ import type { components } from '@/lib/api-types';
 import { useDebounced } from '@/lib/use-debounced';
 import { usePages } from '@/lib/use-pages';
 import type { PanelProps,Repository } from '../auth/api';
+import { BranchOperations } from './branch-operation';
 
 type RemoteBranch=components['schemas']['RemoteBranch'];
 
-// Lists branches that exist on GitHub. Creating branches and linking them to tasks is a separate feature.
 export function BranchesPanel({workspaceId,profile,repository}:PanelProps&{repository:string}) {
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
   const active=repositories.items.filter(item=>item.state==='active');
   const selected=active.find(item=>item.id===repository)??active[0];
   return <section aria-labelledby="branches-title">
     <div className="workspace-heading"><h1 id="branches-title">Branches</h1></div>
+    <section className="panel-card branch-history" aria-label="Task-linked branches"><header className="card-header"><h2><Icon name="branch"/>Task-linked branches</h2></header><BranchOperations path={`workspaces/${workspaceId}/branches${repository?`?repository_id=${encodeURIComponent(repository)}`:''}`} queryKey={['branch-operations',profile.user.id,workspaceId,'workspace',repository]} repositories={repositories.items}/></section>
     {repositories.isPending&&<p role="status">Loading repositories…</p>}
     <RequestError error={repositories.error} onRetry={()=>repositories.refetch()}/>
     {repositories.isSuccess&&!selected&&!repositories.hasNextPage&&<div className="workspace-state"><h2>No connected repositories</h2><p>Connect a GitHub repository to see its branches.</p></div>}

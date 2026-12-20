@@ -2151,7 +2151,7 @@
         },
         "responses": {
           "200": {
-            "description": "Existing completed idempotent operation",
+            "description": "Recorded completed operation, including an idempotent replay or a confirmed failure or conflict",
             "content": {
               "application/json": {
                 "schema": {

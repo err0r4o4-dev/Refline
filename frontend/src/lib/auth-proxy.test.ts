@@ -101,3 +101,21 @@ it('forwards branch suggestion POST only',async()=>{
   expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/'+segments.join('/')),segments,origin,fetcher)).status).toBe(405);
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it('forwards branch creation and status reads with a stable idempotency key and CSRF header',async()=>{
+  const id='019abc00-0000-7000-8000-000000000002';
+  const route=['tasks',id,'branches'];
+  const url='http://localhost:3100/api/v1/'+route.join('/');
+  const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>Response.json({status:'unknown'},{status:202}));
+  const key='019abc00-0000-4000-8000-000000000003';
+  const response=await forwardBrowserAPI(new Request(url,{method:'POST',headers:{'Idempotency-Key':key,'X-CSRF-Token':'fixture-csrf'},body:'{}'}),route,origin,fetcher);
+  expect(response.status).toBe(202);
+  const headers=new Headers(fetcher.mock.calls[0][1]?.headers);
+  expect(headers.get('idempotency-key')).toBe(key);
+  expect(headers.get('x-csrf-token')).toBe('fixture-csrf');
+  expect((await forwardBrowserAPI(new Request(url,{method:'DELETE'}),route,origin,fetcher)).status).toBe(405);
+  for(const segments of [route,['branches',id],['workspaces',id,'branches']]){
+    expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/'+segments.join('/')),segments,origin,fetcher)).status).toBe(202);
+  }
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});

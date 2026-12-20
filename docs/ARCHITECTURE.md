@@ -89,8 +89,8 @@ Sessions use a fixed seven-day absolute lifetime and a 24-hour idle timeout, wit
 
 1. Validate session, workspace role, repository access and task/repository relationship.
 2. Validate base ref and target name and check naming policy.
-3. Create or reuse a durable operation reservation under a unique repository/name key and idempotency key.
-4. Resolve the base branch to a commit SHA and record it before the external create attempt.
+3. Resolve the base branch to a commit SHA and check whether the target ref exists.
+4. Create or reuse a durable operation reservation under a unique repository/name key and idempotency key. Atomically record the base SHA and attempt timestamp before the external create attempt.
 5. Attempt the remote ref creation through an authorized GitHub adapter.
 6. Record the confirmed outcome and activity in a database transaction.
 7. For timeout or ambiguous responses, keep the operation pending reconciliation. An existing ref does not by itself prove that this operation created it. Verify evidence and surface conflict or unresolved status rather than inventing success.

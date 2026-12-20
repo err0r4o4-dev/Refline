@@ -10,6 +10,7 @@ import { RequestError } from '@/components/request-error';
 import { usePages } from '@/lib/use-pages';
 import { api,APIError,withCurrentSession,type Member,type PanelProps,type Repository } from '../auth/api';
 import { BranchNameDialog,type Suggestion,type SuggestionInput } from '../branches/branch-name-dialog';
+import { BranchOperations,type BranchCreate,type BranchOperation } from '../branches/branch-operation';
 import { LabelsDialog } from './labels-dialog';
 import { MoveTaskDialog } from './move-task-dialog';
 import { LabelPills,PriorityBadge,StatusIcon } from './task-badges';
@@ -68,6 +69,13 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   const save=useMutation({mutationFn:({task,input}:{task?:Task;input:TaskCreate})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(task?`tasks/${task.id}`:`workspaces/${workspaceId}/tasks`,{method:task?'PATCH':'POST',body:task?taskChanges(task,input):input,csrf})),onSuccess:async()=>{setEditor(null);setNotice('Task saved');await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setEditor(null);setNotice('Task changed. Review the refreshed task before editing again.');await refresh();}}});
   const move=useMutation({mutationFn:({task,input}:{task:Task;input:TaskUpdate})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(`tasks/${task.id}`,{method:'PATCH',body:input,csrf})),onSuccess:()=>{setRelocating(null);setNotice('Task moved');},onError:error=>{if(relocating&&error instanceof APIError&&error.status===409){setRelocating(null);move.reset();setNotice('The task or a repository changed. Review the refreshed task before moving it.');void repositories.refetch();}},onSettled:async()=>{await refresh();}});
   const suggestion=useMutation({mutationFn:({task,input}:{task:Task;input:SuggestionInput})=>api<Suggestion>(`tasks/${task.id}/branch-suggestions`,{method:'POST',body:input,csrf:profile.csrf_token}),retry:false});
+  async function refreshBranches(repositoryId?:string){
+    await Promise.all([client.invalidateQueries({queryKey:['branch-operations',profile.user.id,workspaceId]}),client.invalidateQueries({queryKey:['activity',profile.user.id,workspaceId]}),...(repositoryId?[client.invalidateQueries({queryKey:['remote-branches',profile.user.id,repositoryId]})]:[])]);
+  }
+  async function createBranch(task:Task,input:BranchCreate,idempotencyKey:string){
+    try{return await withCurrentSession(profile,onProfile,csrf=>api<BranchOperation>(`tasks/${task.id}/branches`,{method:'POST',body:input,csrf,idempotencyKey}));}
+    finally{await refreshBranches(input.repository_id);}
+  }
   const archive=useMutation({mutationFn:(task:Task)=>withCurrentSession(profile,onProfile,csrf=>api<void>(`tasks/${task.id}?version=${task.version}`,{method:'DELETE',csrf})),onSuccess:async()=>{setArchiving(null);setSelected(null);setNotice('Task archived');await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setArchiving(null);setNotice('Task changed. Review the refreshed task before archiving.');await refresh();}}});
   // The API rejects every change to a task in an inactive repository except a move to an active one.
   function editable(task:Task){return writable&&task.repository_state==='active';}
@@ -112,7 +120,6 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   const ordered=sortTasks(tasks.items,sort);
   const shownStatus=status||mobileStatus;
   const activeFilters=[priority,status,assignee,label].filter(Boolean).length;
-  const defaultBranch=active&&repositories.items.find(item=>item.id===active.repository_id)?.default_branch;
   const full=!!active&&expanded&&!overlay;
   const properties=active&&<dl className="detail-properties">
       <div><dt><Icon name="circle"/>Status</dt><dd>{editable(active)?statusSelect(active,'Task status'):statusNames[active.status]}</dd></div>
@@ -123,8 +130,8 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
       <div><dt><Icon name="database"/>Repository</dt><dd><span>{repositoryNotice(active)??taskRepo(active)}</span></dd></div>
     </dl>;
   const readOnlyNote=active&&active.repository_state!=='active'&&<p role="note" className="detail-note">This task is read-only.{writable?' Move it to an active repository to continue working on it.':''}</p>;
-  const branch=active&&editable(active)&&<><div className="branch-box"><span className="branch-node"><Icon name="branch"/><code>{defaultBranch||'Default branch'}</code></span><span className="branch-route" aria-hidden="true"/><span className="branch-node branch-target"><Icon name="branch"/><span>New branch</span></span><p>No branch linked</p></div>
-        <button type="button" className="primary-button" onClick={()=>{suggestion.reset();setNaming(active);}}><Icon name="branch"/>Branch name</button></>;
+  const branch=active&&<><BranchOperations path={`tasks/${active.id}/branches`} queryKey={['branch-operations',profile.user.id,workspaceId,active.id]} repositories={repositories.items}/>
+        {editable(active)&&<button type="button" className="primary-button" onClick={()=>{suggestion.reset();setNaming(active);}}><Icon name="branch"/>Create branch</button>}</>;
   const actions=active&&<>
     {writable&&!editable(active)&&<div className="item-actions"><button type="button" className="primary-button" onClick={()=>{move.reset();setRelocating(active);}}>Move to another repository</button></div>}
     {editable(active)&&<div className="item-actions"><button type="button" className="secondary-button" onClick={()=>{archive.reset();setArchiving(active);}}>Archive</button></div>}
@@ -180,7 +187,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
     {editor&&<TaskDialog task={editor.task} initialStatus={editor.status} initialRepository={repo||undefined} repositories={repositories} members={members} labels={labels} busy={save.isPending} error={save.error} onDismiss={()=>setEditor(null)} onSave={input=>{if(editor.task&&Object.keys(taskChanges(editor.task,input)).length===1){setEditor(null);return;}save.mutate({task:editor.task,input});}}/>}
     {archiving&&<ConfirmDialog title="Archive task" message={`Archive ${archiving.display_id}? Its history will be retained.`} action="Archive" busy={archive.isPending} error={archive.error} onConfirm={()=>archive.mutate(archiving)} onDismiss={()=>setArchiving(null)}/>}
     {relocating&&<MoveTaskDialog task={relocating} repositories={repositories} busy={move.isPending} error={move.error} onDismiss={()=>{move.reset();setRelocating(null);}} onMove={repository_id=>{setNotice('');move.mutate({task:relocating,input:{version:relocating.version,repository_id}});}}/>}
-    {naming&&<BranchNameDialog task={naming} template={props.branchTemplate} repositories={repositories} busy={suggestion.isPending} error={suggestion.error} onDismiss={()=>{suggestion.reset();setNaming(null);}} onGenerate={input=>suggestion.mutateAsync({task:naming,input})}/>}
+    {naming&&<BranchNameDialog task={naming} template={props.branchTemplate} repositories={repositories} userId={profile.user.id} busy={suggestion.isPending} error={suggestion.error} onDismiss={()=>{suggestion.reset();setNaming(null);}} onGenerate={input=>suggestion.mutateAsync({task:naming,input})} onCreate={(input,key)=>createBranch(naming,input,key)} onRefresh={async id=>{const result=await api<BranchOperation>(`branches/${id}`);await refreshBranches();return result;}}/>}
     {manageLabels&&<LabelsDialog {...props} onDismiss={()=>setManageLabels(false)}/>}
   </section>;
 }

@@ -36,6 +36,25 @@ type AiRequest struct {
 	CompletedAt pgtype.Timestamptz
 }
 
+type Branch struct {
+	ID                 uuid.UUID
+	WorkspaceID        uuid.UUID
+	TaskID             uuid.UUID
+	RepositoryID       uuid.UUID
+	BaseBranch         string
+	BaseSha            string
+	BranchName         string
+	IdempotencyKey     uuid.UUID
+	RequestFingerprint []byte
+	Status             string
+	CreatedBy          uuid.UUID
+	AttemptedAt        time.Time
+	RemoteSha          pgtype.Text
+	ErrorCode          pgtype.Text
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
 type BranchSuggestion struct {
 	ID           uuid.UUID
 	WorkspaceID  uuid.UUID

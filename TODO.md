@@ -61,10 +61,13 @@ Phase 06 implementation and local evidence are recorded in [PHASE_06_REVIEW.md](
 
 ## Phase 07 — Branch creation
 
-- [ ] Base branch selection and explicit confirmation
-- [ ] Idempotent GitHub operations and reconciliation
-- [ ] Multiple task branches, branch list and switch command
-- [ ] Activity log and permission checks
+- [x] Base branch selection and explicit confirmation (local browser fixture)
+- [x] Idempotent GitHub operations and reconciliation (disposable PostgreSQL and fake-provider verification)
+- [x] Multiple task branches, branch list and switch command (local API and browser fixture verification)
+- [x] Activity log and permission checks (disposable PostgreSQL verification)
+- [ ] Authorized independent review and review fixes
+
+Phase 07 implementation and local verification are recorded in [PHASE_07_REVIEW.md](docs/PHASE_07_REVIEW.md). Independent review is pending at the user's direction. Live GitHub branch creation and App Contents write permission remain unverified.
 
 ## Phase 08 — Validation
 

@@ -9,7 +9,7 @@ import type { Activity,Member,PanelProps } from '../auth/api';
 import { NewTaskButton } from '../tasks/new-task-button';
 import { ActivityItem,groupByDay } from './activity-feed';
 
-const filters:{id:string;label:string;icon?:IconName}[]=[{id:'',label:'All activity'},{id:'task',label:'Tasks',icon:'checkSquare'},{id:'repository',label:'Repositories',icon:'database'},{id:'member',label:'Members',icon:'users'}];
+const filters:{id:string;label:string;icon?:IconName}[]=[{id:'',label:'All activity'},{id:'task',label:'Tasks',icon:'checkSquare'},{id:'repository',label:'Repositories',icon:'database'},{id:'branch',label:'Branches',icon:'branch'},{id:'member',label:'Members',icon:'users'}];
 
 export function ActivityPanel(props:PanelProps) {
   const {workspaceId,profile}=props;
@@ -22,7 +22,7 @@ export function ActivityPanel(props:PanelProps) {
     {list.isPending && <p role="status">Loading activity…</p>}
     <RequestError error={list.error} onRetry={()=>list.refetch()}/>
     <RequestError error={members.error} onRetry={()=>members.refetch()}/>
-    {list.isSuccess && list.items.length===0 && !list.hasNextPage && <div className="workspace-state"><h2>No activity to show</h2><p>Changes to tasks, repositories and members appear here.</p></div>}
+    {list.isSuccess && list.items.length===0 && !list.hasNextPage && <div className="workspace-state"><h2>No activity to show</h2><p>Changes to tasks, repositories, branches and members appear here.</p></div>}
     {list.items.length>0 && <div className="panel-card timeline">{groupByDay(list.items).map(group=><section key={group.day} aria-label={group.label||group.day}>
       <h2>{group.label||group.day}{group.label&&<span>{group.day}</span>}</h2>
       <ol>{group.items.map(item=><ActivityItem key={item.id} item={item} members={members.items}/>)}</ol>

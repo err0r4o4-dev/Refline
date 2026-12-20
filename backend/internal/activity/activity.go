@@ -78,6 +78,7 @@ type Page struct {
 // Access reports which repositories the actor can currently read on GitHub.
 type Access interface {
 	Readable(ctx context.Context, actor, workspace uuid.UUID, repositories []uuid.UUID) (map[uuid.UUID]bool, error)
+	ReadableBranchRepositories(context.Context, uuid.UUID, uuid.UUID, []uuid.UUID) (map[uuid.UUID]bool, error)
 }
 
 type Service struct {
@@ -128,16 +129,45 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 		page.NextCursor = &next
 	}
 	var repositories []uuid.UUID
+	var branchIDs []uuid.UUID
+	branchRepositories := map[uuid.UUID]bool{}
 	seen := map[uuid.UUID]bool{}
 	for _, row := range rows {
+		if row.ResourceType == "branch" {
+			if row.ResourceID.Valid {
+				branchIDs = append(branchIDs, uuid.UUID(row.ResourceID.Bytes))
+			}
+			if row.RepositoryID.Valid {
+				branchRepositories[uuid.UUID(row.RepositoryID.Bytes)] = true
+			}
+			continue
+		}
 		if id := uuid.UUID(row.RepositoryID.Bytes); row.RepositoryID.Valid && !seen[id] {
 			seen[id] = true
 			repositories = append(repositories, id)
 		}
 	}
+	branchRepos, err := s.queries.BranchActivityRepositories(ctx, sqlc.BranchActivityRepositoriesParams{WorkspaceID: workspace, BranchIds: branchIDs})
+	if err != nil {
+		return Page{}, err
+	}
+	for _, branch := range branchRepos {
+		branchRepositories[branch.PrimaryRepositoryID] = true
+	}
 	readable := map[uuid.UUID]bool{}
 	if len(repositories) > 0 {
 		if readable, err = s.access.Readable(ctx, actor, workspace, repositories); err != nil {
+			return Page{}, err
+		}
+	}
+	branchReadable := map[uuid.UUID]bool{}
+	if len(branchRepositories) > 0 {
+		ids := make([]uuid.UUID, 0, len(branchRepositories))
+		for id := range branchRepositories {
+			ids = append(ids, id)
+		}
+		branchReadable, err = s.access.ReadableBranchRepositories(ctx, actor, workspace, ids)
+		if err != nil {
 			return Page{}, err
 		}
 	}
@@ -149,6 +179,14 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 		return Page{}, err
 	}
 	manager = role == "owner" || role == "admin"
+	currentBranches, err := s.queries.BranchActivityRepositories(ctx, sqlc.BranchActivityRepositoriesParams{WorkspaceID: workspace, BranchIds: branchIDs})
+	if err != nil {
+		return Page{}, err
+	}
+	primaryAccess := map[uuid.UUID]bool{}
+	for _, branch := range currentBranches {
+		primaryAccess[branch.ID] = branchReadable[branch.PrimaryRepositoryID]
+	}
 	for _, row := range rows {
 		if !manager && row.ResourceType == "invitation" {
 			continue
@@ -157,7 +195,11 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 			ID: row.ID, WorkspaceID: row.WorkspaceID, ActorID: pointer(row.ActorID), Action: row.Action, ResourceType: row.ResourceType,
 			ResourceID: pointer(row.ResourceID), Outcome: row.Outcome, Metadata: row.Metadata, CreatedAt: row.CreatedAt.UTC(),
 		}
-		if row.RepositoryID.Valid && !readable[uuid.UUID(row.RepositoryID.Bytes)] {
+		allowed := !row.RepositoryID.Valid || readable[uuid.UUID(row.RepositoryID.Bytes)]
+		if row.ResourceType == "branch" {
+			allowed = row.RepositoryID.Valid && branchReadable[uuid.UUID(row.RepositoryID.Bytes)] && primaryAccess[uuid.UUID(row.ResourceID.Bytes)]
+		}
+		if !allowed {
 			if !manager {
 				continue
 			}

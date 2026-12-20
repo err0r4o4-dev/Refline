@@ -2,8 +2,10 @@ package github
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	gh "github.com/google/go-github/v93/github"
@@ -143,6 +145,47 @@ func (a *API) Branches(ctx context.Context, token, owner, name string, page int)
 		branches = append(branches, repository.RemoteBranch{Name: item.GetName(), SHA: item.GetCommit().GetSHA(), Protected: item.GetProtected()})
 	}
 	return branches, response.NextPage != 0, nil
+}
+
+func refSHA(ref *gh.Reference, branch string) (string, error) {
+	if ref == nil || ref.GetRef() != "refs/heads/"+branch || ref.Object == nil || ref.Object.GetType() != "commit" {
+		return "", apperr.ProviderUnavailable
+	}
+	sha := ref.Object.GetSHA()
+	if _, err := hex.DecodeString(sha); err != nil || len(sha) != 40 || sha != strings.ToLower(sha) {
+		return "", apperr.ProviderUnavailable
+	}
+	return sha, nil
+}
+
+// BranchRef resolves an exact branch ref, including its commit SHA.
+func (a *API) BranchRef(ctx context.Context, token, owner, repo, branch string) (string, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return "", err
+	}
+	ref, _, err := client.Git.GetRef(ctx, owner, repo, "heads/"+branch)
+	if err != nil {
+		return "", failure(err)
+	}
+	return refSHA(ref, branch)
+}
+
+// CreateBranchRef uses GitHub's create-only endpoint. A malformed success is uncertain.
+func (a *API) CreateBranchRef(ctx context.Context, token, owner, repo, branch, sha string) (string, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return "", err
+	}
+	ref, response, err := client.Git.CreateRef(ctx, owner, repo, gh.CreateRef{Ref: "refs/heads/" + branch, SHA: sha})
+	if err != nil {
+		return "", failure(err)
+	}
+	got, err := refSHA(ref, branch)
+	if err != nil || response == nil || response.StatusCode != http.StatusCreated || got != sha {
+		return "", apperr.ProviderUnavailable
+	}
+	return got, nil
 }
 
 // User resolves a username to its current stable identity.

@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/pressly/goose/v3"
+	"refline/backend/internal/activity"
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/auth"
 	"refline/backend/internal/branch"
@@ -88,6 +89,10 @@ func TestTaskManagementDisposable(t *testing.T) {
 	tasks.Register(router, handler.Require)
 	naming := branch.NewService(pool, repositories, &fixtureNamingProvider{}, "LLM-Model", 4, logger)
 	naming.Register(router, handler.Require)
+	refs := &fixtureBranchRefs{refs: map[string]string{}}
+	creation := branch.NewCreationService(pool, repositories, refs, logger)
+	creation.Register(router, handler.Require)
+	activity.NewService(pool, repositories, logger).Register(router, handler.Require)
 	secret := []byte(strings.Repeat("w", 32))
 	webhook.NewHandler(pool, secret, logger).Register(router)
 	f := fixture04{t: t, ctx: ctx, pool: pool, github: github, auth: authService, router: router, secret: secret}
@@ -123,6 +128,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 	}
 	path := "tasks/" + first.ID.String()
 	testBranchSuggestions(f, naming, owner, viewer, member, outside, first, repo.ID, external.ID)
+	testBranchCreation(f, creation, refs, owner, viewer, member, outside, first, repo.ID, destination.ID, external.ID)
 	viewer.call("GET", path, "", 200)
 	outside.call("GET", path, "", 404)
 	github.set(func() { github.repos[101].installation = 99 })
@@ -152,6 +158,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 	if moved.RepositoryID != destination.ID || moved.Version != 2 || moved.DueDate != nil || moved.DisplayID != first.DisplayID {
 		t.Fatal("repository move failed")
 	}
+	assertRetainedBranches(t, owner, member, moved)
 	owner.call("PATCH", path, `{"version":1,"title":"Stale"}`, 409)
 	member.call("GET", path, "", 404)
 	if page := decode[repository.Page[task.Task]](t, member.call("GET", base+"/tasks", "", 200)); len(page.Items) != 0 {
@@ -217,6 +224,8 @@ func TestTaskManagementDisposable(t *testing.T) {
 	if archived.ArchivedAt == nil {
 		t.Fatal("archive lost history")
 	}
+	assertRetainedBranches(t, owner, member, archived)
+	owner.call("POST", path+"/branches", fmt.Sprintf(`{"repository_id":"%s","base_branch":"main","branch_name":"fix/001-archived"}`, destination.ID), 409, "Idempotency-Key", uuid.NewString())
 	times := decode[map[string]any](t, owner.call("GET", path, "", 200))
 	for _, name := range []string{"created_at", "updated_at", "archived_at"} {
 		if value, _ := times[name].(string); !strings.HasSuffix(value, "Z") {
