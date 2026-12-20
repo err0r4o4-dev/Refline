@@ -2,6 +2,7 @@ param(
     [string]$DockerPath = 'docker',
     [string]$GoPath = 'go',
     [string]$NodePath = 'node',
+    [string]$ChromePath = '',
     [string]$DockerContext = '',
     [ValidateRange(1024,65535)][int]$FrontendPort = 13106,
     [ValidateRange(1024,65535)][int]$DatabasePort = 15436
@@ -29,10 +30,14 @@ foreach ($port in @($FrontendPort,$DatabasePort)) {
 }
 if (-not (Test-Path (Join-Path $repoRoot 'frontend/.next/BUILD_ID'))) { throw 'Build the frontend before running the domain E2E fixture.' }
 $node = (Get-Command $NodePath -ErrorAction Stop).Source
+if (-not $ChromePath) {
+    $ChromePath = if ($IsWindows) { Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe' } else { 'google-chrome' }
+}
+$chrome = (Get-Command $ChromePath -ErrorAction Stop).Source
 $id = [Guid]::NewGuid().ToString('N')
 $container = "refline-domain-$id"
 $database = "refline_test_domain_$id"
-$names = 'POSTGRES_PASSWORD','REFLINE_DOMAIN_TEST_DATABASE_URL','REFLINE_TEST_DATABASE_PORT','REFLINE_DOMAIN_FRONTEND_PORT','REFLINE_E2E_NODE'
+$names = 'POSTGRES_PASSWORD','REFLINE_DOMAIN_TEST_DATABASE_URL','REFLINE_TEST_DATABASE_PORT','REFLINE_DOMAIN_FRONTEND_PORT','REFLINE_E2E_NODE','REFLINE_E2E_CHROME'
 $previous = @{}
 foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVariable($name) }
 $started = $false
@@ -42,6 +47,7 @@ try {
     $env:REFLINE_TEST_DATABASE_PORT = "$DatabasePort"
     $env:REFLINE_DOMAIN_FRONTEND_PORT = "$FrontendPort"
     $env:REFLINE_E2E_NODE = $node
+    $env:REFLINE_E2E_CHROME = $chrome
     Invoke-Docker run --pull never --detach --rm --name $container --tmpfs /var/lib/postgresql -e POSTGRES_PASSWORD -e POSTGRES_USER=refline -e "POSTGRES_DB=$database" -p "127.0.0.1:${DatabasePort}:5432" postgres:18.7 | Out-Null
     $started = $true
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
@@ -53,7 +59,7 @@ try {
     if (-not $ready) { throw 'Disposable PostgreSQL did not become ready.' }
     Push-Location (Join-Path $repoRoot 'backend')
     try {
-        & $GoPath test -tags=integration ./internal/database -run '^TestFullStackDomainDisposable$' -count=1 -v
+        & $GoPath test -tags=integration ./internal/database -run '^Test(FullStackDomainDisposable|DomainProcessTimeout)$' -count=1 -v
         if ($LASTEXITCODE -ne 0) { throw 'Full-stack domain E2E failed.' }
     } finally { Pop-Location }
 } finally {

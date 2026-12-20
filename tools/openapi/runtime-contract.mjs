@@ -54,6 +54,10 @@ function parameterValue(value,schema) {
   return value;
 }
 
+function isJSON(headers) {
+  return headers.get('content-type')?.split(';',1)[0].trim().toLowerCase() === 'application/json';
+}
+
 export const contract = {
   operations: Object.values(document.paths).flatMap(item=>Object.values(item).filter(value=>value.operationId).map(value=>value.operationId)),
   request(method,path,headers,body) {
@@ -67,7 +71,7 @@ export const contract = {
     const request=dereference(operation.requestBody);
     if (body === undefined) assert.ok(!request?.required,`${operation.operationId}: missing request body`);
     else {
-      assert.ok(headers.get('content-type')?.startsWith('application/json'),`${operation.operationId}: request media type`);
+      assert.ok(isJSON(headers),`${operation.operationId}: request media type`);
       validate(request?.content?.['application/json']?.schema,body,`${operation.operationId} request body`);
     }
     return operation;
@@ -81,7 +85,7 @@ export const contract = {
       validate(header.schema,parameterValue(value,header.schema),`${operation.operationId} response header ${name}`);
     }
     if (!response.content) {assert.equal(body,undefined,`${operation.operationId}: unexpected response body`);return;}
-    assert.ok(headers.get('content-type')?.startsWith('application/json'),`${operation.operationId}: response media type`);
+    assert.ok(isJSON(headers),`${operation.operationId}: response media type`);
     validate(response.content['application/json']?.schema,body,`${operation.operationId} response ${status}`);
   }
 };

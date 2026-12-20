@@ -81,14 +81,14 @@ pwsh -NoProfile -File tests/foundation-smoke.ps1
 
 The script uses a uniquely named Compose project and temporary PostgreSQL storage. It exercises the frontend and Go health routes, database readiness failure, Goose migration up/down/up, and authentication, workspace, repository, invitation, webhook and task integration tests with fake providers. When the development stack is running, choose unused test ports with `-FrontendPort 13105 -ApiPort 18105 -DatabasePort 15435`. CI runs these checks using local services and fixtures.
 
-After the frontend build, install the OpenAPI tooling using `npm ci --prefix tools/openapi --ignore-scripts --no-audit --no-fund` if it is not already installed. Run the full-stack domain fixture with the local `postgres:18.7` image available:
+After the frontend build, install the OpenAPI tooling using `npm ci --prefix tools/openapi --ignore-scripts --no-audit --no-fund` if it is not already installed. Run the full-stack domain fixture with the local `postgres:18.7` image and Chrome available:
 
 ```powershell
 node --test tools/openapi/*.test.mjs
 pwsh -NoProfile -File tests/domain-e2e.ps1
 ```
 
-The domain fixture uses the production Next.js server and same-origin forwarding, Go HTTP handlers with fake GitHub and naming providers, and a fresh PostgreSQL database in a uniquely named temporary container. It validates observed requests and responses against the OpenAPI schemas, asserts that every documented operation was exercised, and checks successful and denied workflows, idempotent replay and uncertain branch outcomes. The fixture uses loopback ports 13106 and 15436 by default, configurable with `-FrontendPort` and `-DatabasePort`. CI runs it after the foundation smoke test.
+The domain fixture uses the production Next.js server and same-origin forwarding, Go HTTP handlers with fake GitHub and naming providers, and a fresh PostgreSQL database in a uniquely named temporary container. It validates observed requests and responses against the OpenAPI schemas, asserts that every documented operation was exercised, and drives Chrome through login, invitation acceptance, task management and reviewed branch creation. It also verifies denied actions, idempotent replay, uncertain branch outcomes and timeout cleanup. The fixture uses loopback ports 13106 and 15436 by default, configurable with `-FrontendPort` and `-DatabasePort`. Use `-ChromePath` if Chrome is installed at a different path. CI runs it after the foundation smoke test.
 
 ### AI branch naming (Phase 06)
 

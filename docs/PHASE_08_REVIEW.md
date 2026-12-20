@@ -2,7 +2,7 @@
 
 Date — 2026-12-20
 
-Status — local fixture validation, full Compose smoke rebuild and scoped independent architecture/security review passed in the first Phase 08 session. The follow-up full-stack domain E2E and runtime contract validation passed. Independent review of the follow-up test and CI changes remains pending at the user's direction.
+Status — local fixture validation, full Compose smoke rebuild, full-stack domain E2E and runtime contract validation passed. The authorized independent reviews and re-review of all three follow-up findings passed within their scoped evidence. Live provider and hosted CI verification remain open.
 
 ## Changes
 
@@ -28,7 +28,7 @@ Status — local fixture validation, full Compose smoke rebuild and scoped indep
 | Full Compose smoke rebuild | PASS (authorized disposable project, four database suites in 3.702s) |
 | Full-stack domain E2E | PASS (follow-up, real Next.js → Go → PostgreSQL with fake providers) |
 | Runtime contract drift checks | PASS (follow-up, 74 validated exchanges over 42/42 documented operations) |
-| Independent review of follow-up changes | BLOCKED (user selected Main-only work) |
+| Independent review of follow-up changes | PASS (three findings fixed and re-reviewed) |
 | Live provider, hosted CI and real-device tests | BLOCKED (outside local fixture scope) |
 
 The database suites exercised migration round trips, authentication, workspace authorization, repository access, invitations, signed webhooks, task management, AI suggestions and branch creation with fake providers. The first disposable database start encountered a PostgreSQL readiness race. Waiting for TCP readiness inside the container resolved it. Both temporary containers were removed.
@@ -51,10 +51,28 @@ The review identified two validation gaps. The browser domain workflows use a fa
 - The contract tool suite passed 9 tests, including rejection of missing required parameters, wrong formats, invalid dates, unexpected fields, undocumented response statuses, incorrect media types and malformed nested response objects. OpenAPI lint and generated type consistency passed. Coverage is across all operations and the observed success and error cases; every possible status and input combination was not exercised.
 - Go unit tests, vet, integration-tag vet and build passed. Frontend Vitest (75 tests), ESLint, Next typegen, TypeScript and production build passed. No production behavior or schema changes were needed. The CI workflow now runs the domain fixture after its foundation smoke step; hosted execution remains unverified.
 - The foundation smoke rerun passed, including all four original database integration suites (3.405s), and cleaned up its disposable Compose resources. The domain test is intentionally skipped in the foundation-only runner because it needs its own database and Node frontend; it ran successfully in the separate domain runner. Workflow YAML parsing, PowerShell parsing and Node syntax checks passed.
-- The full-stack domain scenario drives HTTP through the actual frontend proxy. Browser UI interactions remain covered by the separate Chrome fixture. The user selected Main-only work for the follow-up, so the previous scoped review remains valid for its original scope while independent review of the new test and CI diff is pending.
+- At the time of the follow-up, the domain scenario drove HTTP through the actual frontend proxy, and browser UI interactions were covered by the separate Chrome fixture. The subsequent independent review and fixes are recorded below.
+
+## Follow-up independent review and fixes
+
+The user authorized a read-only independent review of commit `c7c29ad` against `658c731`. The reviewer inspected the scoped test, validation and CI diff and its verification evidence, and identified three findings. Main checked each against the implementation, made fixture-only corrections, and provided the resulting source excerpts and test output for independent re-review.
+
+| Finding | Severity | Verified correction |
+| --- | --- | --- |
+| Domain browser interactions were isolated from the real Go and PostgreSQL stack | Medium | `tests/domain-browser.mjs` now drives the production Next.js UI through the actual Go fixture and disposable database. OAuth redirects are intercepted before any external request. The scenario verifies login, invite/accept, task create/edit/archive, AI suggestion, confirmation cancellation, duplicate click, uncertain branch result, confirmed manual creation and denied viewer controls. |
+| Timeout could kill the Node scenario before its child Next.js server was stopped | Medium | Go directly owns Next.js and Chrome under the same bounded context and reaps each process. `TestDomainProcessTimeout` verifies that the listener port is available after a real timeout. |
+| Media type prefix lookalikes were accepted | Low | The validator compares the media type token before parameters, case-insensitively. Regression tests initially failed for `application/jsonp` and `application/json-malformed`, then passed after the correction. |
+
+All three findings were re-reviewed with no outstanding findings in the supplied scope. The reviewer inspected Main-provided scoped source excerpts and actual test output; the reviewer did not execute commands or inspect the entire repository. The previous scoped review covers the prior domain implementation. Hosted CI and live providers were outside both reviews.
+
+### Current verification after review fixes
+
+- `TestDomainProcessTimeout` passed (3.02s). `TestFullStackDomainDisposable` passed (6.35s), including the real full-stack Chrome scenario. The Go integration run completed in 9.592s. The HTTP fixture still validated 74 exchanges across all 42 OpenAPI operations, and the database fixture asserted exactly four provider branch mutations across the HTTP and browser scenarios.
+- All 9 OpenAPI tool tests passed. Go unit tests, default and integration-tag vet, and build passed. Node syntax, PowerShell parsing and diff checks passed. Frontend code and dependencies were unchanged. The actual browser used desktop emulation on local Chrome; the earlier responsive browser fixture remains the evidence for 360/390/1280px and zoom.
+- The final foundation Compose smoke rerun passed all four original database integration suites (4.447s), health and readiness checks, and cleanup. The domain and process timeout tests were intentionally skipped by the foundation-only runner because both passed separately in the domain runner.
+- The disposable database and fixture processes were cleaned up. No development stack, persistent database, production service or real provider was used.
 
 ## Remaining work
 
-- Obtain independent review of the new domain E2E, contract validator and CI diff before closing Phase 08.
 - Verify GitHub App Contents write permission, live GitHub branch creation and 9Router compatibility within explicitly approved provider scopes.
 - Verify hosted CI and real devices when available. The persistent development database was outside the fixture scope.

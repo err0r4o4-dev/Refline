@@ -13,6 +13,8 @@ test('runtime request validation rejects missing required headers, invalid UUIDs
   assert.throws(() => contract.request('POST','/tasks/invalid/branches',headers,body), /uuid/);
   assert.throws(() => contract.request('POST',path,headers,{...body,unexpected:true}), /additional/);
   assert.throws(() => contract.request('POST',path,headers), /body/);
+  const lookalike=new Headers(headers);lookalike.set('Content-Type','application/jsonp');
+  assert.throws(() => contract.request('POST',path,lookalike,body), /media type/);
 });
 
 test('runtime response validation rejects undocumented status, malformed JSON shape and wrong media type', () => {
@@ -22,6 +24,8 @@ test('runtime response validation rejects undocumented status, malformed JSON sh
   assert.throws(() => contract.response(operation,201,json,{status:'ok'}), /status/);
   assert.throws(() => contract.response(operation,200,json,{status:'invalid'}), /allowed values/);
   assert.throws(() => contract.response(operation,200,new Headers(),{status:'ok'}), /media type/);
+  assert.throws(() => contract.response(operation,200,new Headers({'Content-Type':'application/json-malformed'}),{status:'ok'}), /media type/);
+  assert.doesNotThrow(() => contract.response(operation,200,new Headers({'Content-Type':'Application/JSON; charset=utf-8'}),{status:'ok'}));
 });
 
 test('runtime validation resolves nested schema references and validates dates and query parameters', () => {

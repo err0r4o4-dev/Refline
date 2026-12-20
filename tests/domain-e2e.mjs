@@ -1,22 +1,14 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { fileURLToPath } from 'node:url';
 import { contract } from '../tools/openapi/runtime-contract.mjs';
+import { runDomainBrowser } from './domain-browser.mjs';
 
-const [apiOrigin, origin] = process.argv.slice(2);
+const [apiOrigin, origin, profile] = process.argv.slice(2);
 for (const value of [apiOrigin,origin]) {
   const url = new URL(value);
   assert.equal(url.hostname,'127.0.0.1','Fixture servers must be local');
   assert.equal(url.protocol,'http:');
 }
-const frontend = fileURLToPath(new URL('../frontend/',import.meta.url));
-const port = new URL(origin).port;
-const next = spawn(process.execPath,['node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port',port],{
-  cwd:frontend,env:{...process.env,APP_ORIGIN:origin,API_INTERNAL_URL:apiOrigin,NEXT_TELEMETRY_DISABLED:'1'},windowsHide:true,stdio:'ignore'
-});
-const closed = once(next,'close');
 const seen = new Set();
 let exchanges = 0;
 
@@ -60,10 +52,9 @@ function browser() {
   };
 }
 
-try {
+{
   let ready=false;
   for (let i=0;i<100 && !ready;i++) {
-    assert.equal(next.exitCode,null,'Next.js exited during fixture startup');
     try {ready=(await fetch(`${origin}/api/v1/health/live`,{signal:AbortSignal.timeout(1000)})).ok;} catch {}
     if(!ready)await new Promise(resolve=>setTimeout(resolve,200));
   }
@@ -155,6 +146,7 @@ try {
   assert.equal(linked.items.length,2);
   await owner.request('GET',`${base}/branches?status=created`,200);
   await owner.request('GET',`${base}/activity?resource_type=branch`,200);
+  await runDomainBrowser({origin,profile,workspaceId:space.id,repositoryId:repo.id});
   await dev.request('DELETE',`${taskPath}?version=${updated.version}`,204);
   await owner.request('DELETE',`${base}/labels/${label.id}`,204);
   await owner.request('DELETE',`${base}/members/${viewerProfile.user.id}`,204);
@@ -169,7 +161,4 @@ try {
   await dev.request('GET','/me',401);
   assert.deepEqual([...seen].sort(),[...contract.operations].sort(),'Every documented operation must have a runtime exchange');
   console.log(`PASS full-stack domain E2E: ${exchanges} validated exchanges, ${seen.size}/${contract.operations.length} OpenAPI operations`);
-} finally {
-  next.kill();
-  await closed;
 }

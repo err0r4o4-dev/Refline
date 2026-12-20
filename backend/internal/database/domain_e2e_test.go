@@ -7,10 +7,12 @@ import (
 	"database/sql"
 	"io"
 	"log/slog"
+	"net"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -32,8 +34,65 @@ import (
 // proxy validates the real GitHub URL, and the test never follows that redirect.
 type domainGitHub struct{ *fakeGitHub }
 
+type domainBranchRefs struct{ *fixtureBranchRefs }
+
+func (f domainBranchRefs) CreateBranchRef(ctx context.Context, token, owner, repo, name, sha string) (string, error) {
+	if name == "fix/002-login" {
+		f.mu.Lock()
+		f.loseResponse = true
+		f.mu.Unlock()
+	}
+	return f.fixtureBranchRefs.CreateBranchRef(ctx, token, owner, repo, name, sha)
+}
+
 func (f domainGitHub) AuthorizeURL(state, verifier string) string {
 	return "https://github.com/login/oauth/authorize?state=" + url.QueryEscape(state) + "&code_challenge_method=S256"
+}
+
+// Go owns each server process directly. Cancellation of the scenario cannot
+// bypass cleanup by killing a parent Node process before its finally block.
+func startDomainProcess(t *testing.T, parent context.Context, executable, dir string, env []string, args ...string) func() {
+	t.Helper()
+	ctx, cancel := context.WithCancel(parent)
+	cmd := exec.CommandContext(ctx, executable, args...)
+	cmd.Dir, cmd.Env = dir, env
+	if err := cmd.Start(); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	return func() {
+		cancel()
+		_ = cmd.Wait()
+	}
+}
+
+func TestDomainProcessTimeout(t *testing.T) {
+	node := os.Getenv("REFLINE_E2E_NODE")
+	if node == "" {
+		t.Skip("run tests/domain-e2e.ps1 for fixture process validation")
+	}
+	ready := filepath.Join(t.TempDir(), "port")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	stop := startDomainProcess(t, ctx, node, "", nil, "-e", `require('node:net').createServer().listen(0,'127.0.0.1',function(){require('node:fs').writeFileSync(process.argv[1],String(this.address().port))})`, ready)
+	var port []byte
+	for ctx.Err() == nil {
+		port, _ = os.ReadFile(ready)
+		if len(port) > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	<-ctx.Done()
+	stop()
+	if len(port) == 0 {
+		t.Fatal("fixture listener did not start before timeout")
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:"+string(port))
+	if err != nil {
+		t.Fatal("timed-out process retained its listener")
+	}
+	listener.Close()
 }
 
 func TestFullStackDomainDisposable(t *testing.T) {
@@ -46,8 +105,9 @@ func TestFullStackDomainDisposable(t *testing.T) {
 		t.Fatal("domain E2E requires a disposable local Refline database")
 	}
 	frontendPort := os.Getenv("REFLINE_DOMAIN_FRONTEND_PORT")
-	if frontendPort == "" || os.Getenv("REFLINE_E2E_NODE") == "" {
-		t.Fatal("domain E2E requires a fixture frontend port and Node executable")
+	node, chrome := os.Getenv("REFLINE_E2E_NODE"), os.Getenv("REFLINE_E2E_CHROME")
+	if frontendPort == "" || node == "" || chrome == "" {
+		t.Fatal("domain E2E requires a fixture frontend port, Node and Chrome executables")
 	}
 	origin := "http://127.0.0.1:" + frontendPort
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
@@ -74,7 +134,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	}
 	defer pool.Close()
 	github := domainGitHub{&fakeGitHub{
-		users: map[string]int64{"owner": 1, "dev": 2, "viewer": 3, "outsider": 4}, tokens: map[string]int64{}, nextID: 500,
+		users: map[string]int64{"owner": 1, "dev": 2, "viewer": 3, "outsider": 4, "browserdev": 5}, tokens: map[string]int64{}, nextID: 500,
 		repos: map[int64]*fakeRepo{101: {owner: "acme", name: "api", organization: true, installation: 11, access: map[int64]repository.Permission{1: repository.Admin}, invitations: map[int64]int64{}}},
 	}}
 	// Simulate the invited user accepting GitHub's invitation. Refline must
@@ -83,7 +143,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 		github.set(func() {
 			for _, user := range github.repos[101].invitations {
 				permission := repository.Pull
-				if user == 2 {
+				if user == 2 || user == 5 {
 					permission = repository.Push
 				}
 				github.repos[101].access[user] = permission
@@ -106,20 +166,25 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	member.NewService(pool, github, service, logger).Register(router, handler.Require)
 	task.NewService(pool, repositories, logger).Register(router, handler.Require)
 	branch.NewService(pool, repositories, &fixtureNamingProvider{}, "LLM-Model", 4, logger).Register(router, handler.Require)
-	refs := &fixtureBranchRefs{refs: map[string]string{}, loseResponse: true}
+	refs := domainBranchRefs{&fixtureBranchRefs{refs: map[string]string{}, loseResponse: true}}
 	branch.NewCreationService(pool, repositories, refs, logger).Register(router, handler.Require)
 	activity.NewService(pool, repositories, logger).Register(router, handler.Require)
 	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).Register(router)
 	server := httptest.NewServer(router)
 	defer server.Close()
-	cmd := exec.CommandContext(ctx, os.Getenv("REFLINE_E2E_NODE"), "../../../tests/domain-e2e.mjs", server.URL, origin)
+	stopNext := startDomainProcess(t, ctx, node, "../../../frontend", append(os.Environ(), "APP_ORIGIN="+origin, "API_INTERNAL_URL="+server.URL, "NEXT_TELEMETRY_DISABLED=1"), "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", frontendPort)
+	defer stopNext()
+	profile := t.TempDir()
+	stopChrome := startDomainProcess(t, ctx, chrome, "", nil, "--headless", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--user-data-dir="+profile, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "about:blank")
+	defer stopChrome()
+	cmd := exec.CommandContext(ctx, node, "../../../tests/domain-e2e.mjs", server.URL, origin, profile)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("full-stack domain fixture failed: %v", err)
 	}
 	refs.mu.Lock()
 	defer refs.mu.Unlock()
-	if refs.calls != 2 {
-		t.Fatalf("provider create calls = %d, want 2", refs.calls)
+	if refs.calls != 4 {
+		t.Fatalf("provider create calls = %d, want 4", refs.calls)
 	}
 }
