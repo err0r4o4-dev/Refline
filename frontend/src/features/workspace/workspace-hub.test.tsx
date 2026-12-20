@@ -109,8 +109,12 @@ it('shows task search only with tasks and the workspace switcher without a repos
   await screen.findByRole('navigation',{name:'Workspace'});
   expect(screen.queryByRole('searchbox')).toBeNull();
   const sidebar=within(screen.getByRole('complementary',{name:'Sidebar'}));
-  expect(await sidebar.findByRole('option',{name:'CodeEnd Studio'})).toBeTruthy();
-  expect(sidebar.getByRole<HTMLSelectElement>('combobox',{name:'Workspace'}).value).toBe(id);
+  const trigger=await sidebar.findByRole('button',{name:'Workspace'});
+  await waitFor(()=>expect(trigger.textContent).toContain('CodeEnd Studio'));
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(trigger);
+  expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  expect(sidebar.getByRole('link',{name:'CodeEnd Studio'}).getAttribute('href')).toBe(`/workspaces/${id}/activity`);
   expect(sidebar.queryByRole('combobox',{name:'Repository'})).toBeNull();
 });
 

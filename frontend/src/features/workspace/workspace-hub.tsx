@@ -1,7 +1,6 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
 import { useEffect,useRef,useState } from 'react';
 import { Dialog } from '@/components/dialog';
 import { Icon } from '@/components/icon';
@@ -21,6 +20,7 @@ import { recordOpened } from './last-opened';
 import type { Section } from './sections';
 import { SettingsPanel } from './settings-panel';
 import { WorkspaceNav } from './workspace-nav';
+import { WorkspaceSwitcher } from './workspace-switcher';
 
 export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initialRepository}:{initialProfile:Profile;id:string;section:Section;taskId?:string;settingsTab?:'integrations';initialRepository?:string}) {
   const [profile,setProfile]=useState(initialProfile);
@@ -29,7 +29,6 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initi
   const [search,setSearch]=useState('');
   const [chosenRepository,setRepository]=useState('');
   const account=useAccount({profile,onProfile:setProfile});
-  const router=useRouter();
   const workspaceList=usePages<Workspace>(['workspaces',profile.user.id],'workspaces');
   const workspace=useQuery({queryKey:['workspace',profile.user.id,id],queryFn:()=>api<Workspace>(`workspaces/${id}`)});
   const loaded=workspace.isSuccess;
@@ -48,7 +47,7 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initi
   const selectedRepository=options.find(item=>item.id===requestedRepository)??options.find(item=>item.state==='active')??options[0];
   const repository=selectedRepository?.id??'';
   const selecting=repositories.isPending||(tasks&&!!taskId&&linkedTask.isPending)||requestedDetail.isFetching&&!listedRepository&&!extra;
-  const nav={id,workspace:workspace.data,section,profile,account,repository,workspaces:<WorkspaceSelect items={workspaceList.items} current={workspace.data} id={id} onChange={next=>router.push(`/workspaces/${next}/${section}`)}/>};
+  const nav={id,workspace:workspace.data,section,profile,account,repository,workspaces:<WorkspaceSwitcher items={workspaceList.items} current={workspace.data} id={id} section={section}/>};
   return <div className="hub">
     {!collapsed&&<aside className="sidebar" aria-label="Sidebar"><WorkspaceNav {...nav}/></aside>}
     <div className="hub-body">
@@ -83,11 +82,6 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initi
       <WorkspaceNav {...nav} onNavigate={()=>setMenuOpen(false)}/>
     </Dialog>}
   </div>;
-}
-
-function WorkspaceSelect({items,current,id,onChange}:{items:Workspace[];current?:Workspace;id:string;onChange:(id:string)=>void}) {
-  const options=current&&!items.some(item=>item.id===current.id)?[current,...items]:items;
-  return <select className="sidebar-repository" aria-label="Workspace" value={options.some(item=>item.id===id)?id:''} disabled={!options.length} onChange={event=>onChange(event.target.value)}>{!options.some(item=>item.id===id)&&<option value="">Loading workspace…</option>}{options.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;
 }
 
 function TaskSearch({value,onChange}:{value:string;onChange:(value:string)=>void}) {
