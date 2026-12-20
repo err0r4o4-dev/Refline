@@ -75,6 +75,14 @@ type InvitationRepository struct {
 	UpdatedAt            time.Time
 }
 
+type Label struct {
+	ID          uuid.UUID
+	WorkspaceID uuid.UUID
+	Name        string
+	Color       string
+	CreatedAt   time.Time
+}
+
 type OauthState struct {
 	StateHash   []byte
 	BrowserHash []byte
@@ -103,6 +111,37 @@ type Session struct {
 	LastSeenAt time.Time
 	RevokedAt  pgtype.Timestamptz
 	CreatedAt  time.Time
+}
+
+type Task struct {
+	ID           uuid.UUID
+	WorkspaceID  uuid.UUID
+	RepositoryID uuid.UUID
+	TaskNumber   int64
+	Title        string
+	Description  string
+	Status       string
+	Priority     string
+	DueDate      pgtype.Date
+	Position     int64
+	Version      int64
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	ArchivedAt   pgtype.Timestamptz
+}
+
+type TaskAssignee struct {
+	WorkspaceID uuid.UUID
+	TaskID      uuid.UUID
+	UserID      uuid.UUID
+	AssignedAt  time.Time
+}
+
+type TaskLabel struct {
+	WorkspaceID uuid.UUID
+	TaskID      uuid.UUID
+	LabelID     uuid.UUID
 }
 
 type User struct {

@@ -18,6 +18,7 @@ import (
 	"refline/backend/internal/health"
 	"refline/backend/internal/member"
 	"refline/backend/internal/repository"
+	"refline/backend/internal/task"
 	"refline/backend/internal/webhook"
 	"refline/backend/internal/workspace"
 )
@@ -72,6 +73,7 @@ func run(logger *slog.Logger) error {
 	api := github.NewAPI()
 	repositories := repository.NewService(pool, api, authService, appConfig.Slug, logger)
 	repositories.Register(router, authHandler.Require)
+	task.NewService(pool, repositories, logger).Register(router, authHandler.Require)
 	member.NewService(pool, api, authService, logger).Register(router, authHandler.Require)
 	activity.NewService(pool, repositories, logger).Register(router, authHandler.Require)
 	webhook.NewHandler(pool, appConfig.WebhookSecret, logger).Register(router)

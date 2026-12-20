@@ -464,6 +464,33 @@ func (s *Service) Get(ctx context.Context, actor, id uuid.UUID) (Repository, err
 	return merge(id, current.row.WorkspaceID, current.row.State, current.remote), nil
 }
 
+// UsableInstallation proves current access to an active, connected repository.
+// The caller rechecks the returned installation ID under its local transaction lock.
+func (s *Service) UsableInstallation(ctx context.Context, actor, workspace, id uuid.UUID) (int64, error) {
+	row, err := s.memberRepository(ctx, actor, id, false)
+	if err != nil {
+		return 0, err
+	}
+	if row.WorkspaceID != workspace || row.State != "active" {
+		return 0, apperr.ErrNotFound
+	}
+	token, err := s.tokens.GitHubToken(ctx, actor)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := LookupInstalled(ctx, s.provider, token, row.GithubInstallationID, row.GithubRepoID, row.OwnerName, row.RepoName); err != nil {
+		return 0, err
+	}
+	current, err := s.memberRepository(ctx, actor, id, false)
+	if err != nil {
+		return 0, err
+	}
+	if current.WorkspaceID != workspace || current.State != "active" || current.GithubInstallationID != row.GithubInstallationID || current.GithubRepoID != row.GithubRepoID {
+		return 0, apperr.ErrNotFound
+	}
+	return current.GithubInstallationID, nil
+}
+
 func (s *Service) Disconnect(ctx context.Context, actor, id uuid.UUID) (Repository, error) {
 	current, err := s.authorize(ctx, actor, id, true)
 	if err != nil {

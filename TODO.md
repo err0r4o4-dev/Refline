@@ -41,9 +41,13 @@ Phase 04 local verification and scoped independent review are recorded in [PHASE
 ## Phase 05 — Task management and UI
 
 - [ ] Task CRUD, assignment, labels, due date and priority
-- [ ] Kanban, List, Search, Filter and My Tasks
-- [ ] Refline shell, themes, responsive modal forms
+- [x] Kanban, List, Search, Filter and My Tasks (local browser fixture)
+- [x] Refline shell, themes, responsive modal forms (local browser fixture)
 - [ ] Database integrity checks and conflict handling
+- [x] Final disposable PostgreSQL integration rerun after repository installation authorization changes
+- [ ] Authorized independent review of task authorization and database integrity, with findings fixed (deadlocks and removed assignees fixed and re-reviewed; M1, M2, M4, M5 and Low findings open)
+
+Phase 05 implementation and local verification evidence are recorded in [PHASE_05_REVIEW.md](docs/PHASE_05_REVIEW.md). Final PostgreSQL integration passed. The deadlock and removed-assignee review findings are fixed and re-reviewed. The other findings remain open.
 
 ## Phase 06 — AI branch names
 

@@ -2,8 +2,27 @@ package task
 
 import (
 	"github.com/google/uuid"
+	"net/http/httptest"
+	"strings"
 	"testing"
 )
+
+func TestDecodeTaskMutations(t *testing.T) {
+	for _, body := range []string{`null`, `{"status":null}`, `{"version":1,"unknown":true}`, `{"version":1,"title":null}`} {
+		r := httptest.NewRequest("PATCH", "/", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		var input UpdateInput
+		if decodeMutation(httptest.NewRecorder(), r, &input, 96*1024, "due_date", "before_task_id") == nil {
+			t.Errorf("accepted invalid mutation %s", body)
+		}
+	}
+	r := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"version":1,"due_date":null}`))
+	r.Header.Set("Content-Type", "application/json")
+	var input UpdateInput
+	if err := decodeMutation(httptest.NewRecorder(), r, &input, 96*1024, "due_date", "before_task_id"); err != nil || string(input.DueDate) != "null" {
+		t.Fatal("explicit nullable field must be preserved")
+	}
+}
 
 func TestValidateTaskFields(t *testing.T) {
 	repo, _ := uuid.NewV7()

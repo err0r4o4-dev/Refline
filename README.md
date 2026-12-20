@@ -6,6 +6,8 @@ Refline is a developer workspace that connects GitHub repositories, team tasks a
 
 Phase 01 design and planning have been approved. Phase 02 provides the application foundation, health endpoints, local containers and baseline quality checks. Phase 03 adds GitHub sign-in, sessions and workspaces, verified locally with a fake OAuth provider and a live GitHub login. Phase 04 adds GitHub App repository connections, members, invitations, signed webhook processing and activity history, verified with local fixtures. See [TODO.md](TODO.md) and [Phase 04 verification](docs/PHASE_04_REVIEW.md) for progress and live integration limits.
 
+Phase 05 adds task and label APIs, task assignment, filtering, Kanban and List views, My Tasks and responsive forms. The local browser fixture passed. Final disposable database verification passed. Independent review found deadlock and assignee issues that are now fixed, and other findings that are still open. See [Phase 05 verification](docs/PHASE_05_REVIEW.md).
+
 ## Technology
 
 | Layer | Planned stack |
@@ -28,7 +30,7 @@ The foundation pins Node.js 24.24.0, pnpm 12.30.1, Next.js 16.5.3, React 19.3.1,
 | Go API | 8100 | 8080 |
 | PostgreSQL | 5433 | 5432 |
 
-The browser API base is same-origin `/api/v1`. Next.js forwards the health, authentication, profile, workspace, repository, member, invitation and activity routes to Go. See the [architecture](docs/ARCHITECTURE.md) for routing and the [implementation plan](docs/PLANS.md) for upcoming features.
+The browser API base is same-origin `/api/v1`. Next.js forwards the health, authentication, profile, workspace, repository, member, invitation, activity, task and label routes to Go. See the [architecture](docs/ARCHITECTURE.md) for routing and the [implementation plan](docs/PLANS.md) for upcoming features.
 
 ### Run locally
 
@@ -73,7 +75,7 @@ Run the end-to-end foundation test with a local Docker Linux engine and the deve
 pwsh -NoProfile -File tests/foundation-smoke.ps1
 ```
 
-The script uses a uniquely named Compose project and temporary PostgreSQL storage. It exercises the frontend and Go health routes, database readiness failure, Goose migration up/down/up, and authentication, workspace, repository, invitation and webhook integration tests with fake providers. When the development stack is running, choose unused test ports with `-FrontendPort 13105 -ApiPort 18105 -DatabasePort 15435`. CI runs these checks using local services and fixtures.
+The script uses a uniquely named Compose project and temporary PostgreSQL storage. It exercises the frontend and Go health routes, database readiness failure, Goose migration up/down/up, and authentication, workspace, repository, invitation, webhook and task integration tests with fake providers. When the development stack is running, choose unused test ports with `-FrontendPort 13105 -ApiPort 18105 -DatabasePort 15435`. CI runs these checks using local services and fixtures.
 
 ## Documentation
 

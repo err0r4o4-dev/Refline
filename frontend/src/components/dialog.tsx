@@ -4,10 +4,10 @@ import { useEffect,useRef,type ReactNode } from 'react';
 import { RequestError } from './request-error';
 
 // Mount to open and unmount to close. The browser keeps focus inside and returns it to the opener.
-export function Dialog({title,busy=false,onDismiss,children}:{title:string;busy?:boolean;onDismiss:()=>void;children:ReactNode}) {
+export function Dialog({title,busy=false,onDismiss,children,className}:{title:string;busy?:boolean;onDismiss:()=>void;children:ReactNode;className?:string}) {
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{const element=dialog.current;element?.showModal();return ()=>element?.close();},[]);
-  return <dialog ref={dialog} className="workspace-dialog" aria-label={title} onCancel={event=>{event.preventDefault();if(!busy)onDismiss();}}>
+  return <dialog ref={dialog} className={`workspace-dialog${className?` ${className}`:''}`} aria-label={title} onCancel={event=>{event.preventDefault();if(!busy)onDismiss();}}>
     <h2>{title}</h2>
     {children}
   </dialog>;

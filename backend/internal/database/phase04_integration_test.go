@@ -257,8 +257,8 @@ type client struct {
 	id      uuid.UUID
 }
 
-func (c client) call(method, path, body string, want int, headers ...string) []byte {
-	c.t.Helper()
+// send does not touch testing.T, so goroutines can use it.
+func (c client) send(method, path, body string, headers ...string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
 	r.AddCookie(&http.Cookie{Name: "refline_session", Value: c.session})
 	if body != "" {
@@ -273,6 +273,12 @@ func (c client) call(method, path, body string, want int, headers ...string) []b
 	}
 	w := httptest.NewRecorder()
 	c.router.ServeHTTP(w, r)
+	return w
+}
+
+func (c client) call(method, path, body string, want int, headers ...string) []byte {
+	c.t.Helper()
+	w := c.send(method, path, body, headers...)
 	if w.Code != want {
 		c.t.Fatalf("%s %s = %d %s, want %d", method, path, w.Code, w.Body.String(), want)
 	}

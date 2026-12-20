@@ -62,11 +62,15 @@ func Error(w http.ResponseWriter, status int, code, message string) {
 }
 
 func DecodeJSON(w http.ResponseWriter, r *http.Request, target any) error {
+	return DecodeJSONLimit(w, r, target, 16*1024)
+}
+
+func DecodeJSONLimit(w http.ResponseWriter, r *http.Request, target any, limit int64) error {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
 		return errors.New("invalid content type")
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {

@@ -81,3 +81,14 @@ describe('browser API forwarding', () => {
     expect(response.headers.getSetCookie()).toEqual([session]);
   });
 });
+
+it('forwards a task description at the contract Unicode limit and blocks oversized task bodies',async()=>{
+  const id='019abc00-0000-7000-8000-000000000001';
+  const route=['workspaces',id,'tasks'];
+  const url=`http://localhost:3100/api/v1/${route.join('/')}`;
+  const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>Response.json({id},{status:201}));
+  const body=JSON.stringify({repository_id:id,title:'Task',description:'🚀'.repeat(6000)});
+  expect((await forwardBrowserAPI(new Request(url,{method:'POST',body}),route,origin,fetcher)).status).toBe(201);
+  expect((await forwardBrowserAPI(new Request(url,{method:'POST',body:'x'.repeat(100000)}),route,origin,fetcher)).status).toBe(400);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

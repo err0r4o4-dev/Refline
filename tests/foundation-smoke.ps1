@@ -51,7 +51,7 @@ $FrontendPort, $ApiPort, $DatabasePort | ForEach-Object { Assert-FreePort $_ }
 $frontendOrigin = "http://127.0.0.1:$FrontendPort"
 $apiOrigin = "http://127.0.0.1:$ApiPort"
 
-$fixtureVariables = 'REFLINE_TEST_DB', 'POSTGRES_PASSWORD', 'DATABASE_URL', 'REFLINE_TEST_DATABASE_URL', 'REFLINE_AUTH_TEST_DATABASE_URL', 'REFLINE_GITHUB_TEST_DATABASE_URL',
+$fixtureVariables = 'REFLINE_TEST_DB', 'POSTGRES_PASSWORD', 'DATABASE_URL', 'REFLINE_TEST_DATABASE_URL', 'REFLINE_AUTH_TEST_DATABASE_URL', 'REFLINE_GITHUB_TEST_DATABASE_URL', 'REFLINE_TASK_TEST_DATABASE_URL',
     'APP_ORIGIN', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'SESSION_SECRET', 'GITHUB_CALLBACK_URL', 'GITHUB_APP_SLUG', 'GITHUB_WEBHOOK_SECRET', 'TOKEN_ENCRYPTION_KEY',
     'REFLINE_SMOKE_FRONTEND_PORT', 'REFLINE_SMOKE_API_PORT', 'REFLINE_TEST_DATABASE_PORT'
 $callerEnvironment = @{}
@@ -148,12 +148,15 @@ try {
     $fixtureDb = "refline_test_fixture_$runId"
     $authDb = "refline_test_auth_$runId"
     $githubDb = "refline_test_github_$runId"
+    $taskDb = "refline_test_task_$runId"
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $fixtureDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $authDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $githubDb
+    Invoke-Docker @composeArgs exec -T postgres createdb -U refline $taskDb
     $env:REFLINE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${fixtureDb}?sslmode=disable"
     $env:REFLINE_AUTH_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${authDb}?sslmode=disable"
     $env:REFLINE_GITHUB_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${githubDb}?sslmode=disable"
+    $env:REFLINE_TASK_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${taskDb}?sslmode=disable"
 
     Push-Location (Join-Path $repoRoot 'backend')
     try {

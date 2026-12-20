@@ -1,0 +1,369 @@
+//go:build integration
+
+package database
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/pressly/goose/v3"
+	"refline/backend/internal/auth"
+	"refline/backend/internal/health"
+	"refline/backend/internal/repository"
+	"refline/backend/internal/task"
+	"refline/backend/internal/webhook"
+	"refline/backend/internal/workspace"
+	"refline/backend/migrations"
+)
+
+func TestTaskManagementDisposable(t *testing.T) {
+	dsn := os.Getenv("REFLINE_TASK_TEST_DATABASE_URL")
+	parsed, err := url.Parse(dsn)
+	if err != nil || parsed.Hostname() != "127.0.0.1" || parsed.Port() != fixtureDatabasePort(t) || !strings.HasPrefix(parsed.Path, "/refline_test_task_") {
+		t.Fatal("task integration requires a disposable local Refline database")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal("open fixture")
+	}
+	defer db.Close()
+	var exists bool
+	if err := db.QueryRowContext(ctx, "SELECT to_regclass('public.users') IS NOT NULL OR to_regclass('public.goose_db_version') IS NOT NULL").Scan(&exists); err != nil || exists {
+		t.Fatal("fixture database must be fresh")
+	}
+	migrator, err := goose.NewProvider(goose.DialectPostgres, db, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.DownTo(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrator.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal("fixture pool")
+	}
+	defer pool.Close()
+	github := &fakeGitHub{users: map[string]int64{"owner": 1, "viewer": 2, "member": 3, "outside": 4}, tokens: map[string]int64{}, repos: map[int64]*fakeRepo{
+		101: {owner: "acme", name: "api", installation: 11, access: map[int64]repository.Permission{1: repository.Admin, 2: repository.Pull, 3: repository.Push}, invitations: map[int64]int64{}},
+		102: {owner: "acme", name: "web", installation: 11, access: map[int64]repository.Permission{1: repository.Admin}, invitations: map[int64]int64{}},
+		103: {owner: "outside", name: "other", installation: 12, access: map[int64]repository.Permission{4: repository.Admin, 1: repository.Admin}, invitations: map[int64]int64{}},
+	}}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	key := make([]byte, 32)
+	cipher, err := auth.NewTokenCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authService := auth.NewService(pool, github, key, "http://localhost:3100", cipher)
+	handler := auth.NewHandler(authService, false, logger)
+	router := health.NewRouter(pool, logger)
+	handler.Register(router)
+	workspace.NewService(pool, logger).Register(router, handler.Require)
+	repositories := repository.NewService(pool, github, authService, "refline-test", logger)
+	repositories.Register(router, handler.Require)
+	tasks := task.NewService(pool, repositories, logger)
+	tasks.Register(router, handler.Require)
+	secret := []byte(strings.Repeat("w", 32))
+	webhook.NewHandler(pool, secret, logger).Register(router)
+	f := fixture04{t: t, ctx: ctx, pool: pool, github: github, auth: authService, router: router, secret: secret}
+	owner, viewer, member, outside := f.login("owner"), f.login("viewer"), f.login("member"), f.login("outside")
+	space := decode[workspace.Workspace](t, owner.call("POST", "workspaces", `{"name":"Tasks","slug":"tasks"}`, 201))
+	other := decode[workspace.Workspace](t, outside.call("POST", "workspaces", `{"name":"Outside","slug":"outside"}`, 201))
+	base := "workspaces/" + space.ID.String()
+	otherBase := "workspaces/" + other.ID.String()
+	f.exec("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'viewer'),($1,$3,'member')", space.ID, viewer.id, member.id)
+	f.exec("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'member')", other.ID, owner.id)
+	repo := decode[repository.Repository](t, owner.call("POST", base+"/repositories", `{"github_repo_id":"101","github_installation_id":"11"}`, 201))
+	destination := decode[repository.Repository](t, owner.call("POST", base+"/repositories", `{"github_repo_id":"102","github_installation_id":"11"}`, 201))
+	external := decode[repository.Repository](t, outside.call("POST", otherBase+"/repositories", `{"github_repo_id":"103","github_installation_id":"12"}`, 201))
+	label := decode[task.Label](t, owner.call("POST", base+"/labels", `{"name":"Backend","color":"#ff6b35"}`, 201))
+	otherLabel := decode[task.Label](t, outside.call("POST", otherBase+"/labels", `{"name":"Private","color":"#ff6b35"}`, 201))
+	viewer.call("POST", base+"/labels", `{"name":"Denied","color":"#ffffff"}`, 403)
+	owner.call("POST", base+"/labels", `{"name":" backend ","color":"#123456"}`, 409)
+	owner.call("PATCH", base+"/labels/"+otherLabel.ID.String(), `{"name":"Denied"}`, 404)
+	create := func(repoID, assignee, labelID uuid.UUID) string {
+		return fmt.Sprintf(`{"repository_id":"%s","title":"Fix task","status":"todo","priority":"high","assignee_ids":["%s"],"label_ids":["%s"],"due_date":"2026-12-31"}`, repoID, assignee, labelID)
+	}
+	owner.call("POST", base+"/tasks", create(repo.ID, outside.id, label.ID), 400)
+	owner.call("POST", base+"/tasks", create(repo.ID, member.id, otherLabel.ID), 400)
+	owner.call("POST", base+"/tasks", create(external.ID, member.id, label.ID), 404)
+	viewer.call("POST", base+"/tasks", create(repo.ID, member.id, label.ID), 403)
+	outside.call("POST", base+"/tasks", create(repo.ID, member.id, label.ID), 404)
+	if f.count("SELECT count(*) FROM tasks") != 0 {
+		t.Fatal("invalid create left tasks")
+	}
+	first := decode[task.Task](t, member.call("POST", base+"/tasks", create(repo.ID, member.id, label.ID), 201))
+	if first.DisplayID != "REF-001" || first.Version != 1 || len(first.AssigneeIDs) != 1 || len(first.LabelIDs) != 1 {
+		t.Fatalf("invalid task result %+v", first)
+	}
+	path := "tasks/" + first.ID.String()
+	viewer.call("GET", path, "", 200)
+	outside.call("GET", path, "", 404)
+	github.set(func() { github.repos[101].installation = 99 })
+	owner.call("GET", path, "", 404)
+	if page := decode[repository.Page[task.Task]](t, owner.call("GET", base+"/tasks", "", 200)); len(page.Items) != 0 {
+		t.Fatal("task list exposed repository outside its stored installation")
+	}
+	github.set(func() { github.repos[101].installation = 11 })
+	github.set(func() {
+		github.onRepository = func() {
+			f.exec("UPDATE workspace_members SET removed_at=now() WHERE workspace_id=$1 AND user_id=$2", space.ID, member.id)
+		}
+	})
+	member.call("GET", path, "", 404)
+	f.exec("UPDATE workspace_members SET removed_at=NULL WHERE workspace_id=$1 AND user_id=$2", space.ID, member.id)
+	viewer.call("PATCH", path, `{"version":1,"status":"done"}`, 403)
+	member.call("PATCH", path, fmt.Sprintf(`{"version":1,"repository_id":"%s"}`, destination.ID), 404)
+	owner.call("PATCH", path, fmt.Sprintf(`{"version":1,"repository_id":"%s"}`, external.ID), 404)
+	owner.call("PATCH", path, fmt.Sprintf(`{"version":1,"assignee_ids":["%s"]}`, outside.id), 400)
+	if got := decode[task.Task](t, owner.call("GET", path, "", 200)); got.Version != 1 || got.AssigneeIDs[0] != member.id {
+		t.Fatal("failed update changed task")
+	}
+	if page := decode[repository.Page[task.Task]](t, member.call("GET", base+"/tasks?assigned_to_me=true&q=FIX&priority=high", "", 200)); len(page.Items) != 1 || page.Items[0].ID != first.ID {
+		t.Fatal("combined filters failed")
+	}
+	moved := decode[task.Task](t, owner.call("PATCH", path, fmt.Sprintf(`{"version":1,"repository_id":"%s","status":"in_progress","due_date":null}`, destination.ID), 200))
+	if moved.RepositoryID != destination.ID || moved.Version != 2 || moved.DueDate != nil || moved.DisplayID != first.DisplayID {
+		t.Fatal("repository move failed")
+	}
+	owner.call("PATCH", path, `{"version":1,"title":"Stale"}`, 409)
+	member.call("GET", path, "", 404)
+	if page := decode[repository.Page[task.Task]](t, member.call("GET", base+"/tasks", "", 200)); len(page.Items) != 0 {
+		t.Fatal("task list leaked inaccessible repository")
+	}
+	member.call("DELETE", base+"/labels/"+label.ID.String(), "", 403)
+	if got := decode[task.Task](t, owner.call("GET", path, "", 200)); got.Version != 2 || len(got.LabelIDs) != 1 || got.LabelIDs[0] != label.ID {
+		t.Fatal("actor without repository access changed task labels")
+	}
+	// Concurrent creates must allocate distinct numbers and commit only complete tasks.
+	var group sync.WaitGroup
+	results := make(chan int64, 8)
+	for range 8 {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			item, err := tasks.Create(ctx, owner.id, space.ID, task.CreateInput{RepositoryID: repo.ID, Title: "Concurrent", Status: "todo", Priority: "medium"})
+			if err != nil {
+				t.Errorf("concurrent create: %v", err)
+				return
+			}
+			results <- item.TaskNumber
+		}()
+	}
+	group.Wait()
+	close(results)
+	seen := map[int64]bool{1: true}
+	for number := range results {
+		if seen[number] {
+			t.Errorf("duplicate number %d", number)
+		}
+		seen[number] = true
+	}
+	if len(seen) != 9 {
+		t.Fatal("missing created task")
+	}
+	visible := decode[repository.Page[task.Task]](t, member.call("GET", base+"/tasks?limit=1", "", 200))
+	if len(visible.Items) != 1 || visible.Items[0].RepositoryID != repo.ID || visible.NextCursor == nil || strings.Contains(*visible.NextCursor, first.ID.String()) {
+		t.Fatal("task pagination exposed an inaccessible task or skipped accessible results")
+	}
+	if next := decode[repository.Page[task.Task]](t, member.call("GET", base+"/tasks?limit=1&cursor="+*visible.NextCursor, "", 200)); len(next.Items) != 1 || next.Items[0].ID == visible.Items[0].ID {
+		t.Fatal("filtered pagination failed to advance")
+	}
+	page := decode[repository.Page[task.Task]](t, owner.call("GET", base+"/tasks?repository_id="+repo.ID.String()+"&limit=2", "", 200))
+	if len(page.Items) != 2 || page.NextCursor == nil {
+		t.Fatal("missing task cursor")
+	}
+	owner.call("GET", base+"/tasks?status=done&cursor="+*page.NextCursor, "", 400)
+	before := page.Items[0]
+	after := page.Items[1]
+	reordered := decode[task.Task](t, owner.call("PATCH", "tasks/"+after.ID.String(), fmt.Sprintf(`{"version":%d,"before_task_id":"%s"}`, after.Version, before.ID), 200))
+	if reordered.Position == after.Position {
+		t.Fatal("reorder did not update position")
+	}
+	owner.call("DELETE", base+"/labels/"+label.ID.String(), "", 204)
+	changed := decode[task.Task](t, owner.call("GET", path, "", 200))
+	if len(changed.LabelIDs) != 0 || changed.Version != 3 {
+		t.Fatal("label removal did not update task state")
+	}
+	owner.call("DELETE", path+"?version=2", "", 409)
+	owner.call("DELETE", path+"?version=3", "", 204)
+	archived := decode[task.Task](t, owner.call("GET", path, "", 200))
+	if archived.ArchivedAt == nil {
+		t.Fatal("archive lost history")
+	}
+	if page := decode[repository.Page[task.Task]](t, owner.call("GET", base+"/tasks?repository_id="+destination.ID.String(), "", 200)); len(page.Items) != 0 {
+		t.Fatal("archived task listed")
+	}
+	// A new association can appear while the deletion is waiting on GitHub.
+	// The transaction must recheck the affected repositories, including archived tasks.
+	raceLabel := decode[task.Label](t, member.call("POST", base+"/labels", `{"name":"Race label","color":"#123456"}`, 201))
+	activeTask := decode[task.Task](t, member.call("GET", "tasks/"+visible.Items[0].ID.String(), "", 200))
+	linked := decode[task.Task](t, member.call("PATCH", "tasks/"+activeTask.ID.String(), fmt.Sprintf(`{"version":%d,"label_ids":["%s"]}`, activeTask.Version, raceLabel.ID), 200))
+	github.set(func() {
+		github.onRepository = func() {
+			f.exec("INSERT INTO task_labels(workspace_id,task_id,label_id) VALUES($1,$2,$3)", space.ID, first.ID, raceLabel.ID)
+		}
+	})
+	member.call("DELETE", base+"/labels/"+raceLabel.ID.String(), "", 403)
+	if got := decode[task.Task](t, member.call("GET", "tasks/"+linked.ID.String(), "", 200)); got.Version != linked.Version || len(got.LabelIDs) != 1 || got.LabelIDs[0] != raceLabel.ID {
+		t.Fatal("failed concurrent label deletion changed accessible task")
+	}
+	if got := decode[task.Task](t, owner.call("GET", path, "", 200)); len(got.LabelIDs) != 1 || got.LabelIDs[0] != raceLabel.ID {
+		t.Fatal("failed concurrent label deletion changed inaccessible task")
+	}
+	owner.call("DELETE", base+"/labels/"+raceLabel.ID.String(), "", 204)
+	if f.count("SELECT count(*) FROM activity_logs WHERE action='task.created'") != 9 {
+		t.Fatal("task activity missing")
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO task_labels(workspace_id,task_id,label_id) VALUES($1,$2,$3)", space.ID, first.ID, otherLabel.ID); err == nil {
+		t.Fatal("cross-workspace label FK accepted")
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO task_assignees(workspace_id,task_id,user_id) VALUES($1,$2,$3)", space.ID, first.ID, outside.id); err == nil {
+		t.Fatal("cross-workspace assignee FK accepted")
+	}
+	testRemovedAssignee(f, owner, member, space.ID, repo.ID, destination.ID)
+	testTaskLocks(f, owner, member, space.ID, repo.ID, destination.ID)
+}
+
+// A removed member keeps historical assignments. They must not block other
+// changes, but the member cannot be assigned again.
+func testRemovedAssignee(f fixture04, owner, member client, space, source, destination uuid.UUID) {
+	f.t.Helper()
+	body := fmt.Sprintf(`{"repository_id":"%s","title":"Removed assignee","assignee_ids":["%s"]}`, source, member.id)
+	item := decode[task.Task](f.t, owner.call("POST", "workspaces/"+space.String()+"/tasks", body, 201))
+	path := "tasks/" + item.ID.String()
+	f.exec("UPDATE task_assignees SET assigned_at='2026-01-01' WHERE task_id=$1", item.ID)
+	f.exec("UPDATE workspace_members SET removed_at=now() WHERE workspace_id=$1 AND user_id=$2", space, member.id)
+	patch := func(fields string, want int) {
+		f.t.Helper()
+		response := owner.call("PATCH", path, fmt.Sprintf(`{"version":%d,%s}`, item.Version, fields), want)
+		if want == 200 {
+			item = decode[task.Task](f.t, response)
+		}
+	}
+	patch(fmt.Sprintf(`"repository_id":"%s"`, destination), 200)
+	if item.RepositoryID != destination || len(item.AssigneeIDs) != 1 || item.AssigneeIDs[0] != member.id {
+		f.t.Fatal("repository move lost the removed assignee")
+	}
+	patch(fmt.Sprintf(`"assignee_ids":["%s","%s"]`, member.id, owner.id), 200)
+	if len(item.AssigneeIDs) != 2 || f.count("SELECT count(*) FROM task_assignees WHERE task_id=$1 AND user_id=$2 AND assigned_at='2026-01-01'", item.ID, member.id) != 1 {
+		f.t.Fatal("unchanged assignment was rewritten")
+	}
+	patch(fmt.Sprintf(`"assignee_ids":["%s"]`, owner.id), 200)
+	if len(item.AssigneeIDs) != 1 || item.AssigneeIDs[0] != owner.id {
+		f.t.Fatal("assignee was not removed")
+	}
+	patch(fmt.Sprintf(`"assignee_ids":["%s","%s"]`, member.id, owner.id), 400)
+	patch(`"assignee_ids":[]`, 200)
+	if len(item.AssigneeIDs) != 0 {
+		f.t.Fatal("assignees were not cleared")
+	}
+	f.exec("UPDATE workspace_members SET removed_at=NULL WHERE workspace_id=$1 AND user_id=$2", space, member.id)
+}
+
+// testTaskLocks holds one row lock to stop a request at a known point, so each
+// lock-order check is deterministic.
+func testTaskLocks(f fixture04, owner, member client, space, low, high uuid.UUID) {
+	f.t.Helper()
+	if low.String() >= high.String() {
+		f.t.Fatal("fixture repositories must be in ID order")
+	}
+	// Release held locks before the caller closes the pool, also on failure.
+	var held []pgx.Tx
+	defer func() {
+		for _, tx := range held {
+			_ = tx.Rollback(context.Background())
+		}
+	}()
+	hold := func(query string, args ...any) pgx.Tx {
+		f.t.Helper()
+		tx, err := f.pool.Begin(f.ctx)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		held = append(held, tx)
+		if _, err := tx.Exec(f.ctx, query, args...); err != nil {
+			f.t.Fatal(err)
+		}
+		return tx
+	}
+	start := func(c client, method, path, body string) <-chan *httptest.ResponseRecorder {
+		f.t.Helper()
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() { done <- c.send(method, path, body) }()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if f.count("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'") > 0 {
+				return done
+			}
+		}
+		f.t.Fatalf("%s %s did not wait for the held lock", method, path)
+		return nil
+	}
+	finish := func(tx pgx.Tx, done <-chan *httptest.ResponseRecorder, want int) []byte {
+		f.t.Helper()
+		if err := tx.Commit(f.ctx); err != nil {
+			f.t.Fatal(err)
+		}
+		w := <-done
+		if w.Code != want {
+			f.t.Fatalf("waiting request = %d %s, want %d", w.Code, w.Body.String(), want)
+		}
+		return w.Body.Bytes()
+	}
+	const holdRepository = "SELECT id FROM repositories WHERE id=$1 FOR NO KEY UPDATE"
+	base := "workspaces/" + space.String()
+
+	// A role change committed while a write waits must apply to that write.
+	tx := hold("UPDATE workspace_members SET role='viewer' WHERE workspace_id=$1 AND user_id=$2", space, member.id)
+	finish(tx, start(member, "POST", base+"/labels", `{"name":"Demoted","color":"#123456"}`), 403)
+	f.exec("UPDATE workspace_members SET role='member' WHERE workspace_id=$1 AND user_id=$2", space, member.id)
+
+	// A move locks repositories in ID order, like the webhook. While it waits
+	// for the lower ID it must not hold the higher one.
+	item := decode[task.Task](f.t, owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Lock order"}`, high), 201))
+	path := "tasks/" + item.ID.String()
+	tx = hold(holdRepository, low)
+	done := start(owner, "PATCH", path, fmt.Sprintf(`{"version":%d,"repository_id":"%s"}`, item.Version, low))
+	if _, err := f.pool.Exec(f.ctx, holdRepository+" NOWAIT", high); err != nil {
+		f.t.Fatalf("move locked repositories out of ID order: %v", err)
+	}
+	item = decode[task.Task](f.t, finish(tx, done, 200))
+	if item.RepositoryID != low {
+		f.t.Fatal("repository move failed")
+	}
+
+	// The webhook locks the installation, then references the workspace from
+	// activity_logs. It must not wait for a task transaction, which locks the
+	// workspace first and the installation last.
+	tx = hold(holdRepository, low)
+	done = start(owner, "PATCH", path, fmt.Sprintf(`{"version":%d,"title":"Suspended"}`, item.Version))
+	f.deliver("installation", "task-lock-suspend", `{"action":"suspend","installation":{"id":11},"sender":{"id":1}}`, f.secret, 202)
+	finish(tx, done, 404)
+	if f.count("SELECT count(*) FROM github_installations WHERE github_installation_id=11 AND state='unavailable'") != 1 {
+		f.t.Fatal("suspension was not recorded")
+	}
+	f.deliver("installation", "task-lock-unsuspend", `{"action":"unsuspend","installation":{"id":11},"sender":{"id":1}}`, f.secret, 202)
+	if got := decode[task.Task](f.t, owner.call("GET", path, "", 200)); got.Version != item.Version || got.Title != item.Title {
+		f.t.Fatal("suspended update changed the task")
+	}
+}

@@ -18,6 +18,9 @@ const items=[];
 const repositories=[];
 const invitations=[];
 const activity=[];
+const tasks=[];
+const labels=[];
+let taskRequests=0,taskConflict=false;
 let availableRequests=0, invitationKey;
 const candidate={github_repo_id:'42',github_installation_id:'12',owner_name:'refline-fixture',repo_name:'long-repository-name-for-responsive-layout-verification',default_branch:'main',html_url:'https://github.com/refline-fixture/example'};
 const fixture=createServer(async (req,res)=>{
@@ -38,6 +41,13 @@ const fixture=createServer(async (req,res)=>{
   if (req.method==='GET' && path===`${workspacePath}/members`) return reply(200,{items:[{workspace_id:items[0].id,role:'owner',user:profile.user,joined_at:'2026-12-20T00:00:00Z'}],next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/invitations`) return reply(200,{items:invitations,next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/activity`) return reply(200,{items:activity,next_cursor:null});
+  if (req.method==='GET' && path===`${workspacePath}/labels`) return reply(200,{items:labels,next_cursor:null});
+  if (req.method==='GET' && path===`${workspacePath}/tasks`) {
+    if(taskRequests++===0){await new Promise(resolve=>setTimeout(resolve,350));return reply(502,{message:'Tasks unavailable'});}
+    const query=new URL(req.url,'http://localhost').searchParams;
+    const shown=tasks.filter(task=>!task.archived_at&&(!query.get('q')||task.title.toLowerCase().includes(query.get('q').toLowerCase()))&&(!query.get('assigned_to_me')||task.assignee_ids.includes(profile.user.id)));
+    return reply(200,{items:shown,next_cursor:null});
+  }
   if (req.headers.origin!==origin || req.headers['x-csrf-token']!==csrf) return reply(403,{message:'Invalid CSRF'});
   let body='';for await(const chunk of req)body+=chunk;
   const input=JSON.parse(body||'{}');
@@ -57,6 +67,14 @@ const fixture=createServer(async (req,res)=>{
     invitations.push(item);return reply(201,item);
   }
   if (req.method==='PATCH' && path==='/api/v1/me') {profile.theme=input.theme;return reply(200,profile);}
+  if(req.method==='POST'&&path===`${workspacePath}/labels`){const item={...input,id:'019abc00-0000-7000-8000-000000000010',workspace_id:items[0].id};labels.push(item);return reply(201,item);}
+  if(req.method==='POST'&&path===`${workspacePath}/tasks`){const item={...input,id:'019abc00-0000-7000-8000-000000000011',workspace_id:items[0].id,display_id:'REF-001',task_number:1,position:'1024',version:1,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',archived_at:null};tasks.push(item);return reply(201,item);}
+  if(req.method==='PATCH'&&path===`/api/v1/tasks/${tasks[0]?.id}`){
+    const task=tasks[0];assert.equal(input.version,task.version);
+    if(taskConflict){taskConflict=false;task.version++;return reply(409,{message:'Task changed. Refresh and try again'});}
+    Object.assign(task,input,{version:task.version+1});return reply(200,task);
+  }
+  if(req.method==='DELETE'&&path===`/api/v1/tasks/${tasks[0]?.id}`){tasks[0].archived_at='2026-12-20T00:00:00Z';res.writeHead(204);return res.end();}
   return reply(404,{message:'Not found'});
 });
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -162,5 +180,71 @@ try {
   assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
   await screenshot('activity-360');
   console.log('PASS repository and invitation dialogs, loading/error/recovery, light/dark, 200% zoom and activity (1280/390/360 CSS pixels)');
+  await send('Page.navigate',{url:sectionPath+'/board'});
+  await waitFor('document.body.innerText.includes("Tasks unavailable")');
+  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Retry").click();true');
+  await waitFor('document.body.innerText.includes("No tasks found")');
+  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Manage labels").click();true');
+  await waitFor('!!document.querySelector("#label-name")');
+  await evaluate('document.querySelector("#label-name").focus();true');await send('Input.insertText',{text:'Backend'});
+  await evaluate('document.querySelector("dialog form button.primary-button").click();true');
+  await waitFor('document.querySelector("dialog .item-list")?.textContent.includes("Backend")');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Done").click();true');
+  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="+ New task").click();true');
+  await waitFor('!!document.querySelector("#task-title")');
+  await checkDialogSizes('task-create');
+  const taskTitle='Implement database integrity and tenant isolation '+ 'รายละเอียดภาษาไทย'.repeat(5);
+  await evaluate('document.querySelector("#task-title").focus();true');await send('Input.insertText',{text:taskTitle});
+  await evaluate(`(()=>{const select=document.querySelector('#task-repo');select.value=${JSON.stringify(repositories[0].id)};select.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('input[name="assignee_ids"]').click();document.querySelector('input[name="label_ids"]').click();return true})()`);
+  await evaluate('document.querySelector("dialog button[type=submit]").click();true');
+  await waitFor('!document.querySelector("dialog") && !!document.querySelector(".task-card")');
+  assert.equal(tasks.length,1);assert.equal(tasks[0].assignee_ids[0],profile.user.id);assert.equal(tasks[0].label_ids[0],labels[0].id);
+  for(const theme of ['light','dark']){
+    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
+    await waitFor(`getComputedStyle(document.documentElement).colorScheme===${JSON.stringify(theme)}`);
+    for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`task-board-${width}-${theme}`);}
+  }
+  await evaluate('document.querySelector(".task-title-button").click();true');
+  await waitFor('document.querySelector(".task-details-dialog")?.open');
+  await screenshot('task-detail-360');
+  await evaluate('document.documentElement.style.zoom="2";true');
+  assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector("dialog").scrollWidth<=document.querySelector("dialog").clientWidth+1'));
+  await evaluate('document.documentElement.style.zoom="1";true');
+  await size(1280);
+  await waitFor('!!document.querySelector("aside.task-detail")');
+  assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
+  await screenshot('task-detail-1280');
+  await size(360);
+  await waitFor('document.querySelector(".task-details-dialog")?.open');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Close").click();true');
+  await evaluate(`(()=>{const select=document.querySelector('select[aria-label="Status of REF-001"]');select.value='in_progress';select.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  await waitFor(`!!document.querySelector('section[aria-label="In progress"] .task-card')`);
+  assert.equal(tasks[0].status,'in_progress');
+  await size(1280);
+  await evaluate(`(()=>{const dataTransfer=new DataTransfer();document.querySelector('.task-card').dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer}));return true})()`);
+  await evaluate(`(()=>{document.querySelector('section[aria-label="Done"]').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:new DataTransfer()}));return true})()`);
+  await waitFor(`!!document.querySelector('section[aria-label="Done"] .task-card')`);
+  assert.equal(tasks[0].status,'done');
+  await evaluate(`(()=>{const select=document.querySelector('select[aria-label="Status of REF-001"]');select.value='in_progress';select.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  await waitFor(`!!document.querySelector('section[aria-label="In progress"] .task-card')`);
+  await size(360);
+  taskConflict=true;
+  await evaluate(`(()=>{const select=document.querySelector('select[aria-label="Status of REF-001"]');select.value='done';select.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  await waitFor('document.body.innerText.includes("Task changed. Refresh and try again")');
+  await waitFor(`document.querySelector('select[aria-label="Status of REF-001"]').value==='in_progress'`);
+  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="List").click();true');
+  await waitFor('!!document.querySelector(".task-list .task-card")');
+  await evaluate('document.querySelector("input[type=search]").focus();true');await send('Input.insertText',{text:'unmatched'});
+  await waitFor('document.body.innerText.includes("No tasks found")');
+  await evaluate('document.querySelector(".mobile-filter-toggle").click();true');
+  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Clear filters").click();true');
+  await waitFor('!!document.querySelector(".task-card")');
+  await send('Page.navigate',{url:sectionPath+'/my-tasks'});await waitFor('!!document.querySelector(".task-card")');
+  await evaluate('document.querySelector(".task-title-button").click();true');await waitFor('document.querySelector(".task-details-dialog")?.open');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Archive").click();true');
+  await waitFor(`document.querySelector('dialog[aria-label="Archive task"]')?.open`);
+  await evaluate(`document.querySelector('dialog[aria-label="Archive task"] .danger-button').click();true`);
+  await waitFor('document.body.innerText.includes("No tasks found")');assert(tasks[0].archived_at);
+  console.log('PASS task board, modal, labels, status, conflict refresh, List, Search, My tasks, archive, Light/Dark/System, 1280/390/360 and 200% zoom');
   console.log(`Screenshots: ${output}`);
 } finally {clearTimeout(deadline);socket?.close();browser?.kill();next?.kill();fixture.close();}

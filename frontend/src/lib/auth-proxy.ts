@@ -29,6 +29,10 @@ const resourceMethods=new Map([
   ['workspaces/:id/invitations',['GET','POST']],
   ['workspaces/:id/invitations/:id',['DELETE']],
   ['workspaces/:id/activity',['GET']],
+  ['workspaces/:id/tasks',['GET','POST']],
+  ['workspaces/:id/labels',['GET','POST']],
+  ['workspaces/:id/labels/:id',['PATCH','DELETE']],
+  ['tasks/:id',['GET','PATCH','DELETE']],
   ['invitations/:id/accept',['POST']],
   ['repositories/:id',['GET','DELETE']],
   ['repositories/:id/remote-branches',['GET']],
@@ -55,10 +59,10 @@ function approvedRedirect(path:string,location:string): boolean {
   } catch { return false; }
 }
 
-async function boundedBody(request: Request): Promise<Uint8Array<ArrayBuffer> | undefined> {
+async function boundedBody(request: Request,limit:number): Promise<Uint8Array<ArrayBuffer> | undefined> {
   if (!request.body) return undefined;
   const reader=request.body.getReader();
-  const bytes=new Uint8Array(16*1024);
+  const bytes=new Uint8Array(limit);
   let count=0;
   try {
     for (;;) {
@@ -84,7 +88,7 @@ export async function forwardBrowserAPI(request: Request,segments:string[],apiOr
   const cookies=request.headers.get('cookie')?.split(';').map(cookie=>cookie.trim()).filter(cookie=>cookieNames.has(cookieName(cookie)));
   if (cookies?.length) headers.set('cookie',cookies.join('; '));
   let body:Uint8Array<ArrayBuffer> | undefined;
-  try { body=await boundedBody(request); } catch { return error(400,'invalid_input','Invalid request body'); }
+  try { body=await boundedBody(request, (segments[0]===`tasks` || segments[2]===`tasks`)?96*1024:16*1024); } catch { return error(400,'invalid_input','Invalid request body'); }
   try {
     const upstream=await fetcher(new URL(`/api/v1/${path}${query}`,apiOrigin),{method:request.method,headers,body,redirect:'manual',cache:'no-store',signal:AbortSignal.any([request.signal,AbortSignal.timeout(12000)])});
     const outgoing=new Headers(responseHeaders);

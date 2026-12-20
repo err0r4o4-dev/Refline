@@ -6,7 +6,7 @@ type Page<T>={items:T[];next_cursor:string|null};
 // A page can be short or empty while more results exist, so only the cursor decides whether to offer more.
 export function usePages<T>(queryKey:readonly unknown[],path:string) {
   const query=useInfiniteQuery({queryKey,initialPageParam:'',
-    queryFn:({pageParam})=>api<Page<T>>(pageParam?`${path}?cursor=${encodeURIComponent(pageParam)}`:path),
+    queryFn:({pageParam})=>api<Page<T>>(pageParam?`${path}${path.includes('?')?'&':'?'}cursor=${encodeURIComponent(pageParam)}`:path),
     getNextPageParam:last=>last.next_cursor??undefined});
   return {...query,items:query.data?.pages.flatMap(page=>page.items)??[]};
 }
