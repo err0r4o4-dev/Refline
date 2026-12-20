@@ -54,10 +54,10 @@ Phase 05 implementation and local verification evidence are recorded in [PHASE_0
 - [x] 9Router adapter and configuration (local fake-provider verification)
 - [x] Naming templates, validated suggestions and manual entry (local API and browser fixtures)
 - [x] Usage limits and fake provider tests (disposable PostgreSQL verification)
-- [ ] Authorized independent review and review fixes
+- [x] Authorized independent review and review fixes (scoped Phase 08 review, no verified defects)
 - [ ] Authorized live 9Router instance and model verification
 
-Phase 06 implementation and local evidence are recorded in [PHASE_06_REVIEW.md](docs/PHASE_06_REVIEW.md). Independent review is pending at the user's direction.
+Phase 06 implementation and local evidence are recorded in [PHASE_06_REVIEW.md](docs/PHASE_06_REVIEW.md). The scoped independent review is recorded in [PHASE_08_REVIEW.md](docs/PHASE_08_REVIEW.md). Live 9Router verification remains open.
 
 ## Phase 07 — Branch creation
 
@@ -65,16 +65,21 @@ Phase 06 implementation and local evidence are recorded in [PHASE_06_REVIEW.md](
 - [x] Idempotent GitHub operations and reconciliation (disposable PostgreSQL and fake-provider verification)
 - [x] Multiple task branches, branch list and switch command (local API and browser fixture verification)
 - [x] Activity log and permission checks (disposable PostgreSQL verification)
-- [ ] Authorized independent review and review fixes
+- [x] Authorized independent review and review fixes (scoped Phase 08 review, no verified defects)
 
-Phase 07 implementation and local verification are recorded in [PHASE_07_REVIEW.md](docs/PHASE_07_REVIEW.md). Independent review is pending at the user's direction. Live GitHub branch creation and App Contents write permission remain unverified.
+Phase 07 implementation and local verification are recorded in [PHASE_07_REVIEW.md](docs/PHASE_07_REVIEW.md). The scoped independent review is recorded in [PHASE_08_REVIEW.md](docs/PHASE_08_REVIEW.md). Live GitHub branch creation and App Contents write permission remain unverified.
 
 ## Phase 08 — Validation
 
-- [ ] OpenAPI and frontend/backend contract checks
-- [ ] Unit, integration, migration, E2E, security tests
-- [ ] Desktop/mobile, keyboard, zoom and theme validation
-- [ ] Authorized independent review
+- [x] OpenAPI and frontend/backend contract checks (local contract fixtures)
+- [x] Unit, integration, migration, E2E, security tests (local fake-provider and browser fixtures)
+- [x] Desktop/mobile, keyboard, zoom and theme validation (local browser emulation)
+- [x] Authorized independent review (scoped architecture/security review, no verified defects)
+- [x] Full disposable Compose smoke rebuild
+- [ ] Full-stack domain E2E across frontend, Go and PostgreSQL with fake providers
+- [ ] Comprehensive runtime request/response contract drift checks
+
+Phase 08 verification and independent review are recorded in [PHASE_08_REVIEW.md](docs/PHASE_08_REVIEW.md). Remaining validation gaps are listed above. Live provider verification remains open.
 
 ## Phase 09 — Deployment
 
