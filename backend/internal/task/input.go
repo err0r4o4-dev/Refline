@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"refline/backend/internal/apperr"
+	"refline/backend/internal/workspace"
 )
 
 type CreateInput struct {
@@ -16,6 +17,7 @@ type CreateInput struct {
 	Description  string      `json:"description"`
 	Status       string      `json:"status"`
 	Priority     string      `json:"priority"`
+	TaskType     string      `json:"task_type"`
 	AssigneeIDs  []uuid.UUID `json:"assignee_ids"`
 	LabelIDs     []uuid.UUID `json:"label_ids"`
 	DueDate      *string     `json:"due_date"`
@@ -48,6 +50,13 @@ func validPriority(value string) bool {
 }
 
 func (input CreateInput) Validate() error {
+	if !workspace.ValidBranchType(input.TaskType) {
+		return apperr.ErrInvalid
+	}
+	return input.validateFields()
+}
+
+func (input CreateInput) validateFields() error {
 	if input.RepositoryID.Version() != 7 || strings.TrimSpace(input.Title) == "" || !validText(input.Title, 160) || !validText(input.Description, 6000) ||
 		!validStatus(input.Status) || !validPriority(input.Priority) || !validIDs(input.AssigneeIDs) || !validIDs(input.LabelIDs) {
 		return apperr.ErrInvalid
@@ -68,6 +77,7 @@ type UpdateInput struct {
 	Description  *string         `json:"description"`
 	Status       *string         `json:"status"`
 	Priority     *string         `json:"priority"`
+	TaskType     *string         `json:"task_type"`
 	AssigneeIDs  *[]uuid.UUID    `json:"assignee_ids"`
 	LabelIDs     *[]uuid.UUID    `json:"label_ids"`
 	DueDate      json.RawMessage `json:"due_date"`
@@ -77,6 +87,15 @@ type UpdateInput struct {
 
 func (input UpdateInput) apply(current Task) (CreateInput, *uuid.UUID, error) {
 	result := CreateInput{RepositoryID: current.RepositoryID, Title: current.Title, Description: current.Description, Status: current.Status, Priority: current.Priority, AssigneeIDs: current.AssigneeIDs, LabelIDs: current.LabelIDs, DueDate: current.DueDate}
+	if current.TaskType != nil {
+		result.TaskType = *current.TaskType
+	}
+	if input.TaskType != nil {
+		if !workspace.ValidBranchType(*input.TaskType) {
+			return result, nil, apperr.ErrInvalid
+		}
+		result.TaskType = *input.TaskType
+	}
 	if input.RepositoryID != nil {
 		result.RepositoryID = *input.RepositoryID
 	}
@@ -108,8 +127,8 @@ func (input UpdateInput) apply(current Task) (CreateInput, *uuid.UUID, error) {
 	if before != nil && (before.Version() != 7 || *before == current.ID) {
 		return result, nil, apperr.ErrInvalid
 	}
-	if input.Version < 1 || (input.RepositoryID == nil && input.Title == nil && input.Description == nil && input.Status == nil && input.Priority == nil && input.AssigneeIDs == nil && input.LabelIDs == nil && input.DueDate == nil && input.BeforeTaskID == nil) {
+	if input.Version < 1 || (input.RepositoryID == nil && input.Title == nil && input.Description == nil && input.Status == nil && input.Priority == nil && input.TaskType == nil && input.AssigneeIDs == nil && input.LabelIDs == nil && input.DueDate == nil && input.BeforeTaskID == nil) {
 		return result, nil, apperr.ErrInvalid
 	}
-	return result, before, result.Validate()
+	return result, before, result.validateFields()
 }

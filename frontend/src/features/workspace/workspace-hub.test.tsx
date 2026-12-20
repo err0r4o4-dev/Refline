@@ -10,23 +10,25 @@ vi.mock('next/navigation',()=>({useRouter:()=>({replace:vi.fn(),refresh:vi.fn()}
 vi.mock('next-themes',()=>({useTheme:()=>({setTheme:vi.fn()})}));
 const id='019abc00-0000-7000-8000-000000000002';
 const profile:Profile={user:{id:'019abc00-0000-7000-8000-000000000001',github_id:'123',username:'title',avatar_url:null},csrf_token:'fixture-csrf',theme:'system'};
-const repository={id:'repo-1',workspace_id:id,owner_name:'codeend',repo_name:'api-service',default_branch:'main',state:'active',html_url:'https://github.com/codeend/api-service'};
+const repository={id:'019abc00-0000-7000-8000-000000000003',workspace_id:id,owner_name:'codeend',repo_name:'api-service',default_branch:'main',state:'active',html_url:'https://github.com/codeend/api-service'};
 const base={workspace_id:id,repository_id:repository.id,repository_state:'active',description:'',due_date:null,assignee_ids:[profile.user.id],label_ids:['label-1'],version:1,archived_at:null,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z'};
-const first={...base,id:'task-1',display_id:'REF-001',task_number:1,title:'First task',status:'todo',priority:'low',position:'1'};
-const second={...base,id:'task-2',display_id:'REF-002',task_number:2,title:'Second task',status:'todo',priority:'urgent',position:'2'};
+const first={...base,id:'task-1',display_id:'REF-001',task_number:1,title:'First task',status:'todo',priority:'low',position:'1',task_type:'fix'};
+const second={...base,id:'task-2',display_id:'REF-002',task_number:2,title:'Second task',status:'todo',priority:'urgent',position:'2',task_type:null};
 
 let patches:unknown[];
+let creates:unknown[];
 let taskQueries:string[];
 let branchPaths:string[];
 let settings:unknown[];
 function mount(section:Section='board',role='owner',taskId?:string){
-  patches=[];taskQueries=[];branchPaths=[];settings=[];
+  patches=[];creates=[];taskQueries=[];branchPaths=[];settings=[];
   const page=(items:unknown[])=>Response.json({items,next_cursor:null});
   vi.stubGlobal('fetch',vi.fn(async(path:RequestInfo|URL,options?:RequestInit)=>{
     const [url,query]=String(path).replace('/api/v1/','').split('?');
     if(options?.method==='PATCH'&&url==='tasks/task-1'){const body=JSON.parse(String(options.body));patches.push(body);return Response.json({...first,...body,version:2});}
+    if(options?.method==='POST'&&url===`workspaces/${id}/tasks`){const body=JSON.parse(String(options.body));creates.push(body);return Response.json({...first,...body});}
     if(options?.method!=='PATCH'&&url===`workspaces/${id}`)return Response.json({id,name:'CodeEnd Studio',slug:'codeend',task_prefix:'REF',branch_template:'{type}/{task_number}-{slug}',role,created_at:'2026-12-20T00:00:00Z'});
-    if(url===`workspaces/${id}/repositories`)return page([repository]);
+    if(url===`workspaces/${id}/repositories`)return page([repository,{...repository,id:'repo-2',repo_name:'paused',state:'unavailable'}]);
     if(options?.method==='PATCH'&&url===`workspaces/${id}`){const body=JSON.parse(String(options.body));settings.push(body);return Response.json({id,name:'CodeEnd Studio',branch_template:'{type}/{task_number}-{slug}',role,...body});}
     if(url===`workspaces/${id}/activity`)return page([{id:'activity-1',workspace_id:id,actor_id:profile.user.id,action:'task.created',resource_type:'task',resource_id:'task-1',outcome:'success',metadata:{},created_at:'2026-12-20T00:00:00Z'}]);
     if(url.endsWith('/remote-branches')){branchPaths.push(String(path).replace('/api/v1/',''));return page([{name:'main',sha:'1234567890abcdef',protected:true},{name:'fix/a#b',sha:'abcdef1234567890',protected:false}]);}
@@ -75,9 +77,35 @@ it('focuses the task search with the shortcut except while a dialog is open',asy
   fireEvent.keyDown(document,{key:'k',ctrlKey:true});
   expect(document.activeElement).toBe(search);
   search.blur();
+  await screen.findByRole('option',{name:'codeend/api-service'});
+  fireEvent.change(screen.getByRole('combobox',{name:'Repository'}),{target:{value:repository.id}});
   fireEvent.click(screen.getByRole('button',{name:'New task'}));
   fireEvent.keyDown(document,{key:'k',ctrlKey:true});
   expect(document.activeElement).not.toBe(search);
+});
+
+it.each(['board','my-tasks'] as const)('requires an active repository before creating tasks on %s',async section=>{
+  mount(section);
+  await screen.findByRole('option',{name:'codeend/api-service'});
+  const newTask=screen.getByRole<HTMLButtonElement>('button',{name:'New task'});
+  const addButtons=screen.queryAllByRole<HTMLButtonElement>('button',{name:/^Add .*task/});
+  expect(newTask.disabled).toBe(true);
+  expect(addButtons.every(button=>button.disabled)).toBe(true);
+  fireEvent.click(newTask);
+  expect(screen.queryByRole('dialog',{name:'New task'})).toBeNull();
+  const selector=screen.getByRole('combobox',{name:'Repository'});
+  fireEvent.change(selector,{target:{value:'repo-2'}});
+  expect(newTask.disabled).toBe(true);
+  fireEvent.change(selector,{target:{value:repository.id}});
+  expect(newTask.disabled).toBe(false);
+  expect(addButtons.every(button=>!button.disabled)).toBe(true);
+  fireEvent.click(newTask);
+  const dialog=screen.getByRole('dialog',{name:'New task'});
+  expect(within(dialog).getByRole<HTMLSelectElement>('combobox',{name:'Repository'}).value).toBe(repository.id);
+  fireEvent.click(within(dialog).getByRole('button',{name:'Cancel'}));
+  fireEvent.change(selector,{target:{value:''}});
+  expect(newTask.disabled).toBe(true);
+  expect(addButtons.every(button=>button.disabled)).toBe(true);
 });
 
 it('shows task search only with tasks and the repository selector in the sidebar',async()=>{
@@ -105,6 +133,42 @@ it('changes the status from the detail panel',async()=>{
   const detail=screen.getByRole('complementary',{name:'Details of REF-001'});
   fireEvent.change(within(detail).getByRole('combobox',{name:'Task status'}),{target:{value:'done'}});
   await waitFor(()=>expect(patches).toEqual([{version:1,status:'done',before_task_id:null}]));
+});
+
+it('requires task type on creation and sends the selected type',async()=>{
+  mount();
+  await screen.findByRole('option',{name:'codeend/api-service'});
+  fireEvent.change(screen.getByRole('combobox',{name:'Repository'}),{target:{value:repository.id}});
+  fireEvent.click(screen.getByRole('button',{name:'New task'}));
+  const dialog=within(screen.getByRole('dialog',{name:'New task'}));
+  fireEvent.change(dialog.getByLabelText('Title'),{target:{value:'New feature'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Create task'}));
+  expect(await dialog.findByText('Select a task type.')).toBeTruthy();
+  expect(creates).toHaveLength(0);
+  fireEvent.change(dialog.getByLabelText('Task type'),{target:{value:'feature'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Create task'}));
+  await waitFor(()=>expect(creates).toHaveLength(1));
+  expect(creates[0]).toMatchObject({title:'New feature',task_type:'feature',repository_id:repository.id});
+});
+
+it('shows the task type on cards and leaves legacy cards neutral',async()=>{
+  mount();
+  const typed=(await screen.findByRole('button',{name:'Open REF-001 First task'})).closest('article')!;
+  const legacy=screen.getByRole('button',{name:'Open REF-002 Second task'}).closest('article')!;
+  expect(typed.getAttribute('data-task-type')).toBe('fix');
+  expect(within(typed).getByText('Fix')).toBeTruthy();
+  expect(legacy.hasAttribute('data-task-type')).toBe(false);
+});
+
+it('edits the task type using the current version',async()=>{
+  mount();
+  fireEvent.click(await screen.findByRole('button',{name:'Open REF-001 First task'}));
+  fireEvent.click(screen.getByRole('button',{name:'Edit task'}));
+  const dialog=within(screen.getByRole('dialog',{name:'Edit REF-001'}));
+  expect(dialog.getByLabelText<HTMLSelectElement>('Task type').value).toBe('fix');
+  fireEvent.change(dialog.getByLabelText('Task type'),{target:{value:'docs'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Save changes'}));
+  await waitFor(()=>expect(patches).toEqual([{version:1,task_type:'docs'}]));
 });
 
 it('keeps the detail panel read-only for viewers',async()=>{

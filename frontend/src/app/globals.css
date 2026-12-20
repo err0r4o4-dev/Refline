@@ -344,6 +344,16 @@ body {
 .task-card { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 10px; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .task-card:hover { border-color: var(--control-border); }
 .task-card[data-selected] { border-color: var(--accent); }
+[data-task-type='feature'] { --task-type-color: #22a06b; }
+[data-task-type='fix'] { --task-type-color: #e34c4c; }
+[data-task-type='hotfix'] { --task-type-color: #f08a24; }
+[data-task-type='refactor'] { --task-type-color: #9463db; }
+[data-task-type='docs'] { --task-type-color: #4285df; }
+[data-task-type='test'] { --task-type-color: #c99b1d; }
+[data-task-type='chore'] { --task-type-color: #89919e; }
+.task-card[data-task-type] { border-inline-start: 3px solid var(--task-type-color); }
+.task-type-badge { display: inline-flex; align-items: center; gap: 5px; width: fit-content; max-width: 100%; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--task-type-color) 15%, var(--surface)); color: var(--text); font-size: .82rem; font-weight: 550; }
+.task-type-badge::before { content: ''; width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--task-type-color); }
 .task-card[draggable='true'] { cursor: grab; }
 .task-card-meta, .task-card-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; color: var(--text-muted); font-size: .86rem; }
 .task-card-footer { margin-top: auto; }
@@ -372,7 +382,8 @@ body {
 .task-status-control select { min-width: 0; max-width: 100%; min-height: var(--control-sm); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; }
 .task-empty { color: var(--text-muted); font-size: .88rem; padding: 12px 4px; }
 .task-add { display: flex; align-items: center; gap: 8px; min-height: var(--control); margin-top: auto; padding: 4px; border-radius: 8px; text-align: left; font-size: .93rem; color: var(--text-muted); cursor: pointer; }
-.task-add:hover { background: var(--surface-muted); color: var(--text); }
+.task-add:hover:not(:disabled) { background: var(--surface-muted); color: var(--text); }
+.task-add:disabled { cursor: not-allowed; opacity: .65; }
 .task-list { display: grid; gap: var(--gap); }
 .task-detail { position: sticky; top: 48px; align-self: start; height: calc(100dvh - 48px); overflow-y: auto; min-width: 0; padding: var(--stack) var(--edge); overflow-wrap: anywhere; border-left: 1px solid var(--border); background: var(--surface); }
 .detail-top, .detail-top > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }

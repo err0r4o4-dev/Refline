@@ -8,12 +8,12 @@ import type { components } from '@/lib/api-types';
 import { usePages } from '@/lib/use-pages';
 import type { Repository } from '../auth/api';
 import type { Options } from '../tasks/task-dialog';
-import type { Task } from '../tasks/task-model';
+import { taskTypes,type Task } from '../tasks/task-model';
 import { BranchOperationCard,type BranchCreate,type BranchOperation } from './branch-operation';
 
 export type SuggestionInput=components['schemas']['BranchSuggestionCreate'];
 export type Suggestion=components['schemas']['BranchSuggestion'];
-const types=['feature','fix','hotfix','refactor','docs','test','chore'] as const;
+const types=taskTypes;
 const safeName=/^[a-z0-9]+(?:[-_]+[a-z0-9]+)*(?:\/[a-z0-9]+(?:[-_]+[a-z0-9]+)*)*$/;
 
 function validName(name:string,template:string,number:number,type:SuggestionInput['type']| '') {
@@ -31,7 +31,7 @@ function validName(name:string,template:string,number:number,type:SuggestionInpu
 export function BranchNameDialog({task,template,repositories,userId,busy,error,onDismiss,onGenerate,onCreate,onRefresh}:{task:Task;template:string;repositories:Options<Repository>;userId:string;busy:boolean;error:Error|null;onDismiss:()=>void;onGenerate:(input:SuggestionInput)=>Promise<Suggestion>|void;onCreate:(input:BranchCreate,key:string)=>Promise<BranchOperation>;onRefresh:(id:string)=>Promise<BranchOperation>}) {
   const [repository,setRepository]=useState(task.repository_id);
   const [baseChoice,setBaseChoice]=useState<string|null>(null);
-  const [type,setType]=useState<SuggestionInput['type']|''>('');
+  const [type,setType]=useState<SuggestionInput['type']|''>(task.task_type??'');
   const [name,setName]=useState('');
   const [generated,setGenerated]=useState(false);
   const [suggestion,setSuggestion]=useState<Suggestion|null>(null);

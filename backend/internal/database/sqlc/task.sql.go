@@ -66,7 +66,7 @@ func (q *Queries) AllocateTaskNumber(ctx context.Context, id uuid.UUID) (int64, 
 
 const archiveTask = `-- name: ArchiveTask :one
 UPDATE tasks SET archived_at = now(), updated_at = now(), version = version + 1
-WHERE workspace_id = $1 AND id = $2 AND version = $3 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at
+WHERE workspace_id = $1 AND id = $2 AND version = $3 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
 `
 
 type ArchiveTaskParams struct {
@@ -94,6 +94,7 @@ func (q *Queries) ArchiveTask(ctx context.Context, arg ArchiveTaskParams) (Task,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
+		&i.TaskType,
 	)
 	return i, err
 }
@@ -145,7 +146,7 @@ func (q *Queries) DeleteLabel(ctx context.Context, arg DeleteLabelParams) (int64
 }
 
 const findMemberTask = `-- name: FindMemberTask :one
-SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at FROM tasks t JOIN workspace_members m ON m.workspace_id = t.workspace_id
+SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type FROM tasks t JOIN workspace_members m ON m.workspace_id = t.workspace_id
 JOIN workspaces w ON w.id = t.workspace_id
 WHERE t.id = $1 AND m.user_id = $2 AND m.removed_at IS NULL AND w.archived_at IS NULL
 `
@@ -174,12 +175,13 @@ func (q *Queries) FindMemberTask(ctx context.Context, arg FindMemberTaskParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
+		&i.TaskType,
 	)
 	return i, err
 }
 
 const getWorkspaceTask = `-- name: GetWorkspaceTask :one
-SELECT id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at FROM tasks WHERE workspace_id = $1 AND id = $2
+SELECT id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type FROM tasks WHERE workspace_id = $1 AND id = $2
 `
 
 type GetWorkspaceTaskParams struct {
@@ -206,6 +208,7 @@ func (q *Queries) GetWorkspaceTask(ctx context.Context, arg GetWorkspaceTaskPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
+		&i.TaskType,
 	)
 	return i, err
 }
@@ -240,8 +243,8 @@ func (q *Queries) InsertLabel(ctx context.Context, arg InsertLabelParams) (Label
 }
 
 const insertTask = `-- name: InsertTask :one
-INSERT INTO tasks (id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, created_by)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at
+INSERT INTO tasks (id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, created_by, task_type)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
 `
 
 type InsertTaskParams struct {
@@ -256,6 +259,7 @@ type InsertTaskParams struct {
 	DueDate      pgtype.Date
 	Position     int64
 	CreatedBy    uuid.UUID
+	TaskType     pgtype.Text
 }
 
 func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, error) {
@@ -271,6 +275,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		arg.DueDate,
 		arg.Position,
 		arg.CreatedBy,
+		arg.TaskType,
 	)
 	var i Task
 	err := row.Scan(
@@ -289,6 +294,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
+		&i.TaskType,
 	)
 	return i, err
 }
@@ -495,7 +501,7 @@ func (q *Queries) ListTaskAssignees(ctx context.Context, arg ListTaskAssigneesPa
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at FROM tasks t WHERE t.workspace_id = $1 AND t.archived_at IS NULL
+SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type FROM tasks t WHERE t.workspace_id = $1 AND t.archived_at IS NULL
 AND t.repository_id = ANY($2::uuid[])
 AND ($3::uuid IS NULL OR t.id > $3::uuid)
 AND ($4::uuid IS NULL OR t.repository_id = $4::uuid)
@@ -556,6 +562,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ArchivedAt,
+			&i.TaskType,
 		); err != nil {
 			return nil, err
 		}
@@ -684,8 +691,8 @@ func (q *Queries) UpdateLabel(ctx context.Context, arg UpdateLabelParams) (Label
 
 const updateTask = `-- name: UpdateTask :one
 UPDATE tasks SET repository_id = $1, title = $2, description = $3,
-status = $4, priority = $5, due_date = $6, position = $7, version = version + 1, updated_at = now()
-WHERE workspace_id = $8 AND id = $9 AND version = $10 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at
+status = $4, priority = $5, task_type = $6, due_date = $7, position = $8, version = version + 1, updated_at = now()
+WHERE workspace_id = $9 AND id = $10 AND version = $11 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
 `
 
 type UpdateTaskParams struct {
@@ -694,6 +701,7 @@ type UpdateTaskParams struct {
 	Description     string
 	Status          string
 	Priority        string
+	TaskType        pgtype.Text
 	DueDate         pgtype.Date
 	Position        int64
 	WorkspaceID     uuid.UUID
@@ -708,6 +716,7 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (Task, e
 		arg.Description,
 		arg.Status,
 		arg.Priority,
+		arg.TaskType,
 		arg.DueDate,
 		arg.Position,
 		arg.WorkspaceID,
@@ -731,6 +740,7 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (Task, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
+		&i.TaskType,
 	)
 	return i, err
 }

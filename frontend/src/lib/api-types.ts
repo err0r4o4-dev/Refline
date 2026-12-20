@@ -742,6 +742,8 @@ export interface components {
             name?: string;
             color?: string;
         };
+        /** @enum {string} */
+        TaskType: "feature" | "fix" | "hotfix" | "refactor" | "docs" | "test" | "chore";
         Task: {
             /**
              * Format: uuid
@@ -765,6 +767,8 @@ export interface components {
             repository_state: "active" | "unavailable" | "disconnected";
             display_id: string;
             task_number: number;
+            /** @description Null for tasks created before task type was introduced. */
+            task_type: components["schemas"]["TaskType"] | null;
             title: string;
             description: string;
             /** @enum {string} */
@@ -788,6 +792,7 @@ export interface components {
              * @description Internal UUID v7.
              */
             repository_id: string;
+            task_type: components["schemas"]["TaskType"];
             title: string;
             /** @default  */
             description: string;
@@ -814,6 +819,7 @@ export interface components {
              * @description Optional destination primary repository UUID v7 in the task's workspace.
              */
             repository_id?: string;
+            task_type?: components["schemas"]["TaskType"];
             title?: string;
             description?: string;
             /** @enum {string} */

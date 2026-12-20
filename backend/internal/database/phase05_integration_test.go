@@ -112,9 +112,11 @@ func TestTaskManagementDisposable(t *testing.T) {
 	owner.call("POST", base+"/labels", `{"name":" backend ","color":"#123456"}`, 409)
 	owner.call("PATCH", base+"/labels/"+otherLabel.ID.String(), `{"name":"Denied"}`, 404)
 	create := func(repoID, assignee, labelID uuid.UUID) string {
-		return fmt.Sprintf(`{"repository_id":"%s","title":"Fix task","status":"todo","priority":"high","assignee_ids":["%s"],"label_ids":["%s"],"due_date":"2026-12-31"}`, repoID, assignee, labelID)
+		return fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Fix task","status":"todo","priority":"high","assignee_ids":["%s"],"label_ids":["%s"],"due_date":"2026-12-31"}`, repoID, assignee, labelID)
 	}
 	owner.call("POST", base+"/tasks", create(repo.ID, outside.id, label.ID), 400)
+	owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Missing type"}`, repo.ID), 400)
+	owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Invalid type","task_type":"unknown"}`, repo.ID), 400)
 	owner.call("POST", base+"/tasks", create(repo.ID, member.id, otherLabel.ID), 400)
 	owner.call("POST", base+"/tasks", create(external.ID, member.id, label.ID), 404)
 	viewer.call("POST", base+"/tasks", create(repo.ID, member.id, label.ID), 403)
@@ -123,7 +125,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 		t.Fatal("invalid create left tasks")
 	}
 	first := decode[task.Task](t, member.call("POST", base+"/tasks", create(repo.ID, member.id, label.ID), 201))
-	if first.DisplayID != "REF-001" || first.Version != 1 || len(first.AssigneeIDs) != 1 || len(first.LabelIDs) != 1 {
+	if first.DisplayID != "REF-001" || first.Version != 1 || first.TaskType == nil || *first.TaskType != "fix" || len(first.AssigneeIDs) != 1 || len(first.LabelIDs) != 1 {
 		t.Fatalf("invalid task result %+v", first)
 	}
 	path := "tasks/" + first.ID.String()
@@ -145,6 +147,8 @@ func TestTaskManagementDisposable(t *testing.T) {
 	member.call("GET", path, "", 404)
 	f.exec("UPDATE workspace_members SET removed_at=NULL WHERE workspace_id=$1 AND user_id=$2", space.ID, member.id)
 	viewer.call("PATCH", path, `{"version":1,"status":"done"}`, 403)
+	viewer.call("PATCH", path, `{"version":1,"task_type":"docs"}`, 403)
+	owner.call("PATCH", path, `{"version":1,"task_type":"unknown"}`, 400)
 	member.call("PATCH", path, fmt.Sprintf(`{"version":1,"repository_id":"%s"}`, destination.ID), 404)
 	owner.call("PATCH", path, fmt.Sprintf(`{"version":1,"repository_id":"%s"}`, external.ID), 404)
 	owner.call("PATCH", path, fmt.Sprintf(`{"version":1,"assignee_ids":["%s"]}`, outside.id), 400)
@@ -154,8 +158,8 @@ func TestTaskManagementDisposable(t *testing.T) {
 	if page := decode[repository.Page[task.Task]](t, member.call("GET", base+"/tasks?assigned_to_me=true&q=FIX&priority=high", "", 200)); len(page.Items) != 1 || page.Items[0].ID != first.ID {
 		t.Fatal("combined filters failed")
 	}
-	moved := decode[task.Task](t, owner.call("PATCH", path, fmt.Sprintf(`{"version":1,"repository_id":"%s","status":"in_progress","due_date":null}`, destination.ID), 200))
-	if moved.RepositoryID != destination.ID || moved.Version != 2 || moved.DueDate != nil || moved.DisplayID != first.DisplayID {
+	moved := decode[task.Task](t, owner.call("PATCH", path, fmt.Sprintf(`{"version":1,"repository_id":"%s","status":"in_progress","task_type":"refactor","due_date":null}`, destination.ID), 200))
+	if moved.RepositoryID != destination.ID || moved.Version != 2 || moved.DueDate != nil || moved.DisplayID != first.DisplayID || moved.TaskType == nil || *moved.TaskType != "refactor" {
 		t.Fatal("repository move failed")
 	}
 	assertRetainedBranches(t, owner, member, moved)
@@ -175,7 +179,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			item, err := tasks.Create(ctx, owner.id, space.ID, task.CreateInput{RepositoryID: repo.ID, Title: "Concurrent", Status: "todo", Priority: "medium"})
+			item, err := tasks.Create(ctx, owner.id, space.ID, task.CreateInput{RepositoryID: repo.ID, Title: "Concurrent", Status: "todo", Priority: "medium", TaskType: "feature"})
 			if err != nil {
 				t.Errorf("concurrent create: %v", err)
 				return
@@ -285,7 +289,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 // changes, but the member cannot be assigned again.
 func testRemovedAssignee(f fixture04, owner, member client, space, source, destination uuid.UUID) {
 	f.t.Helper()
-	body := fmt.Sprintf(`{"repository_id":"%s","title":"Removed assignee","assignee_ids":["%s"]}`, source, member.id)
+	body := fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Removed assignee","assignee_ids":["%s"]}`, source, member.id)
 	item := decode[task.Task](f.t, owner.call("POST", "workspaces/"+space.String()+"/tasks", body, 201))
 	path := "tasks/" + item.ID.String()
 	f.exec("UPDATE task_assignees SET assigned_at='2026-01-01' WHERE task_id=$1", item.ID)
@@ -376,7 +380,7 @@ func testTaskLocks(f fixture04, owner, member client, space, low, high uuid.UUID
 
 	// A move locks repositories in ID order, like the webhook. While it waits
 	// for the lower ID it must not hold the higher one.
-	item := decode[task.Task](f.t, owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Lock order"}`, high), 201))
+	item := decode[task.Task](f.t, owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Lock order"}`, high), 201))
 	path := "tasks/" + item.ID.String()
 
 	// Reads use a snapshot, so they finish while a writer holds every lock.
@@ -425,7 +429,7 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 	label := decode[task.Label](f.t, owner.call("POST", base+"/labels", `{"name":"Inactive","color":"#123456"}`, 201))
 	create := func(title string) task.Task {
 		f.t.Helper()
-		body := fmt.Sprintf(`{"repository_id":"%s","title":"%s","label_ids":["%s"]}`, inactive, title, label.ID)
+		body := fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"%s","label_ids":["%s"]}`, inactive, title, label.ID)
 		return decode[task.Task](f.t, owner.call("POST", base+"/tasks", body, 201))
 	}
 	moving, staying := create("Moving"), create("Staying")
@@ -473,7 +477,7 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 	readOnly("disconnected")
 
 	// An active repository cannot lose a task to an inactive one.
-	other := decode[task.Task](f.t, owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Active"}`, active), 201))
+	other := decode[task.Task](f.t, owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Active"}`, active), 201))
 	patch(owner, other, fmt.Sprintf(`"repository_id":"%s"`, inactive), 404)
 
 	// A public repository is readable by anyone, but that alone gives no access
@@ -524,7 +528,7 @@ func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
 	second := decode[repository.Repository](f.t, owner.call("POST", base+"/repositories", `{"github_repo_id":"103","github_installation_id":"12"}`, 201))
 	label := decode[task.Label](f.t, owner.call("POST", base+"/labels", `{"name":"Proofs","color":"#123456"}`, 201))
 	for _, repo := range []uuid.UUID{first, second.ID} {
-		owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Proofs","label_ids":["%s"]}`, repo, label.ID), 201)
+		owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Proofs","label_ids":["%s"]}`, repo, label.ID), 201)
 	}
 	type page struct {
 		Items      []task.Task
@@ -585,7 +589,7 @@ func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
 func testHiddenSearch(f fixture04, owner, member client, space, hidden uuid.UUID) {
 	f.t.Helper()
 	base := "workspaces/" + space.String() + "/tasks"
-	owner.call("POST", base, fmt.Sprintf(`{"repository_id":"%s","title":"Zebra","priority":"urgent"}`, hidden), 201)
+	owner.call("POST", base, fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Zebra","priority":"urgent"}`, hidden), 201)
 	if page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"?q=zebra", "", 200)); len(page.Items) != 1 {
 		f.t.Fatal("search did not find the task for its reader")
 	}

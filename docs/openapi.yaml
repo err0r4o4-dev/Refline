@@ -3154,6 +3154,18 @@
         "required": [],
         "minProperties": 1
       },
+      "TaskType": {
+        "type": "string",
+        "enum": [
+          "feature",
+          "fix",
+          "hotfix",
+          "refactor",
+          "docs",
+          "test",
+          "chore"
+        ]
+      },
       "Task": {
         "type": "object",
         "additionalProperties": false,
@@ -3191,6 +3203,17 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991
+          },
+          "task_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskType"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for tasks created before task type was introduced."
           },
           "title": {
             "type": "string",
@@ -3282,6 +3305,7 @@
           "repository_state",
           "display_id",
           "task_number",
+          "task_type",
           "title",
           "description",
           "status",
@@ -3304,6 +3328,9 @@
             "type": "string",
             "format": "uuid",
             "description": "Internal UUID v7."
+          },
+          "task_type": {
+            "$ref": "#/components/schemas/TaskType"
           },
           "title": {
             "type": "string",
@@ -3371,6 +3398,7 @@
         },
         "required": [
           "repository_id",
+          "task_type",
           "title"
         ]
       },
@@ -3382,6 +3410,9 @@
             "type": "string",
             "format": "uuid",
             "description": "Optional destination primary repository UUID v7 in the task's workspace."
+          },
+          "task_type": {
+            "$ref": "#/components/schemas/TaskType"
           },
           "title": {
             "type": "string",

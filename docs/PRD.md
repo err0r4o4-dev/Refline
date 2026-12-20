@@ -42,6 +42,7 @@ The role matrix and GitHub access requirements are defined in [Security](SECURIT
 | description | Optional, maximum 6,000 characters |
 | status | todo, in_progress, done |
 | priority | urgent, high, medium, low |
+| task_type | Required for new tasks, one of feature, fix, hotfix, refactor, docs, test or chore. Existing tasks can remain unclassified until edited. |
 | assignee_ids | Zero or more eligible workspace members |
 | label_ids | Zero or more workspace labels |
 | due_date | Optional calendar date |
@@ -53,7 +54,7 @@ Task numbers are allocated within a workspace and are stable. The default visibl
 
 1. Open the task detail surface.
 2. Select a connected repository in the same workspace and an existing base branch. A task may involve other connected repositories.
-3. Generate a name using 9Router or type one manually.
+3. Use the selected task type as the initial branch type, with the option to override it, then generate a name using 9Router or type one manually. Unclassified tasks default to Automatic.
 4. Review and edit repository, base branch and name.
 5. Select Create branch and confirm the action in the modal.
 6. Show created, pending, conflict or failed status.

@@ -13,9 +13,9 @@ import { BranchNameDialog,type Suggestion,type SuggestionInput } from '../branch
 import { BranchOperations,type BranchCreate,type BranchOperation } from '../branches/branch-operation';
 import { LabelsDialog } from './labels-dialog';
 import { MoveTaskDialog } from './move-task-dialog';
-import { LabelPills,PriorityBadge,StatusIcon } from './task-badges';
+import { LabelPills,PriorityBadge,StatusIcon,TaskTypeBadge } from './task-badges';
 import { TaskDialog } from './task-dialog';
-import { formatCardDate,formatDueDate,groupTasks,inactiveRepositoryNames,localDay,sortNames,sortTasks,taskChanges,priorities,priorityNames,statuses,statusNames,type Label,type Sort,type Status,type Task,type TaskCreate,type TaskGroup,type TaskUpdate } from './task-model';
+import { formatCardDate,formatDueDate,groupTasks,inactiveRepositoryNames,localDay,sortNames,sortTasks,taskChanges,priorities,priorityNames,statuses,statusNames,type Label,type Sort,type Status,type Task,type TaskFormInput,type TaskGroup,type TaskUpdate } from './task-model';
 
 type Editor={task?:Task;status?:Status};
 
@@ -60,13 +60,14 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   const key=['tasks',profile.user.id,workspaceId];
   const tasks=usePages<Task>([...key,query.toString()],`workspaces/${workspaceId}/tasks?${query}`);
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
+  const canCreate=writable&&repositories.items.some(item=>item.id===repo&&item.state==='active');
   const members=usePages<Member>(['members',profile.user.id,workspaceId],`workspaces/${workspaceId}/members`);
   const labels=usePages<Label>(['labels',profile.user.id,workspaceId],`workspaces/${workspaceId}/labels`);
   const active=tasks.items.find(task=>task.id===selected);
   // The overlay would open above these dialogs when the window crosses the breakpoint.
   const dialogOpen=!!(editor||archiving||relocating||manageLabels||naming);
   const refresh=()=>client.invalidateQueries({queryKey:key});
-  const save=useMutation({mutationFn:({task,input}:{task?:Task;input:TaskCreate})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(task?`tasks/${task.id}`:`workspaces/${workspaceId}/tasks`,{method:task?'PATCH':'POST',body:task?taskChanges(task,input):input,csrf})),onSuccess:async()=>{setEditor(null);setNotice('Task saved');await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setEditor(null);setNotice('Task changed. Review the refreshed task before editing again.');await refresh();}}});
+  const save=useMutation({mutationFn:({task,input}:{task?:Task;input:TaskFormInput})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(task?`tasks/${task.id}`:`workspaces/${workspaceId}/tasks`,{method:task?'PATCH':'POST',body:task?taskChanges(task,input):input,csrf})),onSuccess:async()=>{setEditor(null);setNotice('Task saved');await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setEditor(null);setNotice('Task changed. Review the refreshed task before editing again.');await refresh();}}});
   const move=useMutation({mutationFn:({task,input}:{task:Task;input:TaskUpdate})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(`tasks/${task.id}`,{method:'PATCH',body:input,csrf})),onSuccess:()=>{setRelocating(null);setNotice('Task moved');},onError:error=>{if(relocating&&error instanceof APIError&&error.status===409){setRelocating(null);move.reset();setNotice('The task or a repository changed. Review the refreshed task before moving it.');void repositories.refetch();}},onSettled:async()=>{await refresh();}});
   const suggestion=useMutation({mutationFn:({task,input}:{task:Task;input:SuggestionInput})=>api<Suggestion>(`tasks/${task.id}/branch-suggestions`,{method:'POST',body:input,csrf:profile.csrf_token}),retry:false});
   async function refreshBranches(repositoryId?:string){
@@ -80,7 +81,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   // The API rejects every change to a task in an inactive repository except a move to an active one.
   function editable(task:Task){return writable&&task.repository_state==='active';}
   function repositoryNotice(task:Task){return task.repository_state==='active'?null:inactiveRepositoryNames[task.repository_state];}
-  function startEdit(task?:Task,status?:Status){save.reset();setEditor({task,status});}
+  function startEdit(task?:Task,status?:Status){if(!task&&!canCreate)return;save.reset();setEditor({task,status});}
   function moveTask(task:Task,next:Status,before?:Task){
     if(move.isPending||!editable(task)||before?.id===task.id)return;
     move.reset();setNotice('');move.mutate({task,input:{version:task.version,status:next,before_task_id:before?.id??null}});
@@ -95,9 +96,10 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   function people(task:Task){return task.assignee_ids.map(id=>({id,name:members.items.find(item=>item.user.id===id)?.user.username??'Assignee'}));}
   function closeDetail(id:string){setSelected(null);setExpanded(false);document.getElementById(`task-${id}`)?.focus();}
   function statusSelect(task:Task,name:string){return <select aria-label={name} value={task.status} disabled={move.isPending} onChange={event=>moveTask(task,event.target.value as Status)}>{statuses.map(value=><option key={value} value={value}>{statusNames[value]}</option>)}</select>;}
-  function card(task:Task){return <article key={task.id} className="task-card" data-selected={task.id===selected||undefined} draggable={editable(task)&&!move.isPending} onDragStart={event=>{event.dataTransfer.setData('text/plain',task.id);event.dataTransfer.effectAllowed='move';setDragged(task.id);}} onDragEnd={()=>setDragged(null)} onDragOver={event=>{if(dragged){event.preventDefault();event.stopPropagation();}}} onDrop={event=>{event.preventDefault();event.stopPropagation();drop(task.status,task);}}>
+  function card(task:Task){return <article key={task.id} className="task-card" data-task-type={task.task_type??undefined} data-selected={task.id===selected||undefined} draggable={editable(task)&&!move.isPending} onDragStart={event=>{event.dataTransfer.setData('text/plain',task.id);event.dataTransfer.effectAllowed='move';setDragged(task.id);}} onDragEnd={()=>setDragged(null)} onDragOver={event=>{if(dragged){event.preventDefault();event.stopPropagation();}}} onDrop={event=>{event.preventDefault();event.stopPropagation();drop(task.status,task);}}>
     <div className="task-card-meta"><span>{task.display_id}</span><PriorityBadge priority={task.priority}/></div>
     <button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={`Open ${task.display_id} ${task.title}`} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>
+    {task.task_type&&<TaskTypeBadge type={task.task_type}/>}
     <LabelPills ids={task.label_ids} labels={labels.items}/>
     <p className="task-repository"><Icon name="database"/><span>{repositoryNotice(task)??taskRepo(task)}</span></p>
     <div className="task-card-footer">
@@ -108,7 +110,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   </article>;}
   function row(task:Task){return <li key={task.id} className="task-card task-row" data-selected={task.id===selected||undefined} data-done={task.status==='done'||undefined}>
     <span className="item-meta">{task.display_id}</span>
-    <div className="row-title"><button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={`Open ${task.display_id} ${task.title}`} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button><span className="item-meta">{repositoryNotice(task)??taskRepo(task)}</span></div>
+    <div className="row-title"><button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={`Open ${task.display_id} ${task.title}`} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>{task.task_type&&<TaskTypeBadge type={task.task_type}/>}<span className="item-meta">{repositoryNotice(task)??taskRepo(task)}</span></div>
     <LabelPills ids={task.label_ids} labels={labels.items}/>
     <span className="task-status-control chip"><StatusIcon status={task.status}/>{editable(task)?statusSelect(task,`Status of ${task.display_id}`):statusNames[task.status]}</span>
     <span>{task.assignee_ids.length?<AvatarGroup people={people(task)} max={3} label="Assignees"/>:<span className="item-meta">Unassigned</span>}</span>
@@ -124,6 +126,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   const properties=active&&<dl className="detail-properties">
       <div><dt><Icon name="circle"/>Status</dt><dd>{editable(active)?statusSelect(active,'Task status'):statusNames[active.status]}</dd></div>
       <div><dt><Icon name="priority"/>Priority</dt><dd><PriorityBadge priority={active.priority}/></dd></div>
+      <div><dt><Icon name="tag"/>Task type</dt><dd>{active.task_type?<TaskTypeBadge type={active.task_type}/>:'Unclassified'}</dd></div>
       <div><dt><Icon name="tag"/>Labels</dt><dd>{active.label_ids.length?<LabelPills ids={active.label_ids} labels={labels.items}/>:'None'}</dd></div>
       <div><dt><Icon name="user"/>Assignee</dt><dd>{active.assignee_ids.length?<><AvatarGroup people={people(active)} label="Assignees"/><span>{people(active).map(person=>person.name).join(', ')}</span></>:'Unassigned'}</dd></div>
       <div><dt><Icon name="calendar"/>Due date</dt><dd>{active.due_date?<time dateTime={active.due_date}>{formatDueDate(active.due_date)}</time>:'No due date'}</dd></div>
@@ -158,7 +161,8 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   </div>;
   return <section className={`tasks-panel${active&&!overlay&&!full?' has-detail':''}`} aria-labelledby="tasks-title">
     {full?fullPage:<div className="tasks-main">
-    <div className="workspace-heading"><h1 id="tasks-title">{mine?'My tasks':'Project board'}</h1><div className="heading-actions">{!mine&&members.items.length>0&&<AvatarGroup people={members.items.map(item=>({id:item.user.id,name:item.user.username}))} label="Workspace members"/>}{writable&&<button type="button" className="primary-button" onClick={()=>startEdit()}><Icon name="plus"/>New task</button>}</div></div>
+    <div className="workspace-heading"><h1 id="tasks-title">{mine?'My tasks':'Project board'}</h1><div className="heading-actions">{!mine&&members.items.length>0&&<AvatarGroup people={members.items.map(item=>({id:item.user.id,name:item.user.username}))} label="Workspace members"/>}{writable&&<button type="button" className="primary-button" disabled={!canCreate} onClick={()=>startEdit()}><Icon name="plus"/>New task</button>}</div></div>
+    {writable&&!canCreate&&<p className="item-meta" role="status">Select an active repository from the sidebar to create a task.</p>}
     <div className="task-toolbar">
       {!mine&&<div className="task-view-toggle" role="group" aria-label="Task view"><button type="button" aria-pressed={view==='board'} onClick={()=>setView('board')}><Icon name="board"/>Board</button><button type="button" aria-pressed={view==='list'} onClick={()=>setView('list')}><Icon name="list"/>List</button></div>}
       <div className="task-toolbar-actions">
@@ -176,9 +180,9 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
     {tasks.isSuccess&&!tasks.items.length&&!tasks.hasNextPage&&!tasks.incomplete&&<div className="workspace-state"><h3>No tasks found</h3><p>{mine?'Tasks assigned to you will appear here.':'Create a task or adjust your filters.'}</p></div>}
     {view==='board'&&!status&&<div className="status-tabs" role="group" aria-label="Board status">{statuses.map(value=><button key={value} type="button" aria-pressed={mobileStatus===value} onClick={()=>setMobileStatus(value)}>{statusNames[value]}<span className="count">{ordered.filter(task=>task.status===value).length}</span></button>)}</div>}
     {view==='board'?<div className="task-board">{statuses.filter(value=>!status||status===value).map(value=>{const items=ordered.filter(task=>task.status===value);return <section key={value} className="task-column" data-mobile-active={value===shownStatus||undefined} aria-label={statusNames[value]} onDragOver={event=>{if(dragged)event.preventDefault();}} onDrop={event=>{event.preventDefault();drop(value);}}>
-      <header><StatusIcon status={value}/><h2>{statusNames[value]}</h2><span className="count">{items.length}</span>{writable&&<button type="button" className="icon-button" aria-label={`Add ${statusNames[value]} task`} onClick={()=>startEdit(undefined,value)}><Icon name="plus"/></button>}</header>
+      <header><StatusIcon status={value}/><h2>{statusNames[value]}</h2><span className="count">{items.length}</span>{writable&&<button type="button" className="icon-button" aria-label={`Add ${statusNames[value]} task`} disabled={!canCreate} onClick={()=>startEdit(undefined,value)}><Icon name="plus"/></button>}</header>
       {items.map(card)}{!items.length&&<p className="task-empty">No tasks</p>}
-      {writable&&<button type="button" className="task-add" onClick={()=>startEdit(undefined,value)}><Icon name="plus"/>Add task<span className="sr-only"> to {statusNames[value]}</span></button>}
+      {writable&&<button type="button" className="task-add" disabled={!canCreate} onClick={()=>startEdit(undefined,value)}><Icon name="plus"/>Add task<span className="sr-only"> to {statusNames[value]}</span></button>}
     </section>;})}</div>:ordered.length>0&&<div className="task-list">{mine?groupTasks(ordered,today).map(group=><section key={group.id} className="panel-card" data-group={group.id} aria-label={group.label}><header className="card-header"><h2><Icon name={groupIcons[group.id]}/>{group.label}<span className="item-meta">({group.tasks.length})</span></h2></header>{table(group.tasks)}</section>):<div className="panel-card">{table(ordered)}</div>}</div>}
     <LoadMore query={tasks}/>
     </div>}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup,fireEvent,render,screen } from '@testing-library/react';
+import { act,cleanup,fireEvent,render,screen } from '@testing-library/react';
 import { afterEach,beforeAll,beforeEach,expect,it,vi } from 'vitest';
 import { BranchNameDialog } from './branch-name-dialog';
 import type { Repository } from '../auth/api';
@@ -31,6 +31,17 @@ it('generates for the selected type and repository without creating a branch',()
   fireEvent.change(screen.getByLabelText('Branch type'),{target:{value:'fix'}});
   fireEvent.click(screen.getByRole('button',{name:'Generate name'}));
   expect(onGenerate).toHaveBeenCalledExactlyOnceWith({repository_id:'repo',base_branch:'main',type:'fix'});
+});
+
+it('defaults branch type to the task type and allows an override',async()=>{
+  const onGenerate=vi.fn();
+  render(<BranchNameDialog task={{...task,task_type:'refactor'} as Task} template="{type}/{task_number}-{slug}" repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
+  expect(screen.getByLabelText<HTMLSelectElement>('Branch type').value).toBe('refactor');
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate name'}));});
+  expect(onGenerate).toHaveBeenLastCalledWith({repository_id:'repo',base_branch:'main',type:'refactor'});
+  fireEvent.change(screen.getByLabelText('Branch type'),{target:{value:'fix'}});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate name'}));});
+  expect(onGenerate).toHaveBeenLastCalledWith({repository_id:'repo',base_branch:'main',type:'fix'});
 });
 
 it('generates using the selected existing base branch',()=>{

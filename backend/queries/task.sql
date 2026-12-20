@@ -10,8 +10,8 @@ WHERE r.workspace_id = $1 AND r.id = $2
 FOR SHARE OF r, i;
 
 -- name: InsertTask :one
-INSERT INTO tasks (id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, created_by)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *;
+INSERT INTO tasks (id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, created_by, task_type)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *;
 
 -- name: FindMemberTask :one
 SELECT t.* FROM tasks t JOIN workspace_members m ON m.workspace_id = t.workspace_id
@@ -23,7 +23,7 @@ SELECT * FROM tasks WHERE workspace_id = $1 AND id = $2;
 
 -- name: UpdateTask :one
 UPDATE tasks SET repository_id = sqlc.arg(repository_id), title = sqlc.arg(title), description = sqlc.arg(description),
-status = sqlc.arg(status), priority = sqlc.arg(priority), due_date = sqlc.narg(due_date), position = sqlc.arg(position), version = version + 1, updated_at = now()
+status = sqlc.arg(status), priority = sqlc.arg(priority), task_type = sqlc.narg(task_type), due_date = sqlc.narg(due_date), position = sqlc.arg(position), version = version + 1, updated_at = now()
 WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) AND version = sqlc.arg(expected_version) AND archived_at IS NULL RETURNING *;
 
 -- name: ArchiveTask :one

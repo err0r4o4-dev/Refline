@@ -59,6 +59,7 @@ type Task struct {
 	Description     string      `json:"description"`
 	Status          string      `json:"status"`
 	Priority        string      `json:"priority"`
+	TaskType        *string     `json:"task_type"`
 	AssigneeIDs     []uuid.UUID `json:"assignee_ids"`
 	LabelIDs        []uuid.UUID `json:"label_ids"`
 	DueDate         *string     `json:"due_date"`
@@ -111,6 +112,9 @@ func taskViews(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, rows [
 	}
 	for _, row := range rows {
 		item := Task{ID: row.ID, WorkspaceID: row.WorkspaceID, RepositoryID: row.RepositoryID, RepositoryState: states[row.RepositoryID], DisplayID: fmt.Sprintf("%s-%03d", prefix, row.TaskNumber), TaskNumber: row.TaskNumber, Title: row.Title, Description: row.Description, Status: row.Status, Priority: row.Priority, AssigneeIDs: append([]uuid.UUID{}, assignees[row.ID]...), LabelIDs: append([]uuid.UUID{}, labels[row.ID]...), Position: strconv.FormatInt(row.Position, 10), Version: row.Version, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
+		if row.TaskType.Valid {
+			item.TaskType = &row.TaskType.String
+		}
 		if row.DueDate.Valid {
 			value := row.DueDate.Time.Format(time.DateOnly)
 			item.DueDate = &value
@@ -331,7 +335,7 @@ func (s *Service) Create(ctx context.Context, actor, workspace uuid.UUID, input 
 	if err != nil {
 		return Task{}, err
 	}
-	row, err := q.InsertTask(ctx, sqlc.InsertTaskParams{ID: id, WorkspaceID: workspace, RepositoryID: input.RepositoryID, TaskNumber: number, Title: input.Title, Description: input.Description, Status: input.Status, Priority: input.Priority, DueDate: dateValue(input.DueDate), Position: pos, CreatedBy: actor})
+	row, err := q.InsertTask(ctx, sqlc.InsertTaskParams{ID: id, WorkspaceID: workspace, RepositoryID: input.RepositoryID, TaskNumber: number, Title: input.Title, Description: input.Description, Status: input.Status, Priority: input.Priority, TaskType: pgtype.Text{String: input.TaskType, Valid: true}, DueDate: dateValue(input.DueDate), Position: pos, CreatedBy: actor})
 	if err != nil {
 		return Task{}, err
 	}
@@ -447,7 +451,7 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 			return Task{}, err
 		}
 	}
-	row, err = q.UpdateTask(ctx, sqlc.UpdateTaskParams{RepositoryID: fields.RepositoryID, Title: fields.Title, Description: fields.Description, Status: fields.Status, Priority: fields.Priority, DueDate: dateValue(fields.DueDate), Position: pos, WorkspaceID: current.WorkspaceID, ID: id, ExpectedVersion: input.Version})
+	row, err = q.UpdateTask(ctx, sqlc.UpdateTaskParams{RepositoryID: fields.RepositoryID, Title: fields.Title, Description: fields.Description, Status: fields.Status, Priority: fields.Priority, TaskType: pgtype.Text{String: fields.TaskType, Valid: fields.TaskType != ""}, DueDate: dateValue(fields.DueDate), Position: pos, WorkspaceID: current.WorkspaceID, ID: id, ExpectedVersion: input.Version})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Task{}, stale
 	}

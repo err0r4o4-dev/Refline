@@ -172,6 +172,7 @@ type Task struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	ArchivedAt   pgtype.Timestamptz
+	TaskType     pgtype.Text
 }
 
 type TaskAssignee struct {
