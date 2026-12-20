@@ -9,14 +9,12 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"golang.org/x/sync/errgroup"
 	"refline/backend/internal/activity"
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/database/sqlc"
@@ -33,6 +31,7 @@ var (
 type RepositoryAccess interface {
 	UsableInstallation(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (repository.Proof, error)
 	ReadableInstallation(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (repository.Proof, error)
+	Proofs(ctx context.Context, actor, workspace uuid.UUID, ids []uuid.UUID, allowInactive bool) (proofs map[uuid.UUID]repository.Proof, failed, err error)
 }
 
 type Service struct {
@@ -77,23 +76,49 @@ func dateValue(value *string) pgtype.Date {
 }
 
 func taskView(ctx context.Context, q *sqlc.Queries, row sqlc.Task, prefix, repositoryState string) (Task, error) {
-	assignees, err := q.ListTaskAssignees(ctx, sqlc.ListTaskAssigneesParams{WorkspaceID: row.WorkspaceID, TaskID: row.ID})
+	items, err := taskViews(ctx, q, row.WorkspaceID, []sqlc.Task{row}, prefix, map[uuid.UUID]string{row.RepositoryID: repositoryState})
 	if err != nil {
 		return Task{}, err
 	}
-	labels, err := q.ListTaskLabels(ctx, sqlc.ListTaskLabelsParams{WorkspaceID: row.WorkspaceID, TaskID: row.ID})
+	return items[0], nil
+}
+
+func taskViews(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, rows []sqlc.Task, prefix string, states map[uuid.UUID]string) ([]Task, error) {
+	items := make([]Task, 0, len(rows))
+	if len(rows) == 0 {
+		return items, nil
+	}
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	assigned, err := q.ListAssigneesOfTasks(ctx, sqlc.ListAssigneesOfTasksParams{WorkspaceID: workspace, TaskIds: ids})
 	if err != nil {
-		return Task{}, err
+		return nil, err
 	}
-	result := Task{ID: row.ID, WorkspaceID: row.WorkspaceID, RepositoryID: row.RepositoryID, RepositoryState: repositoryState, DisplayID: fmt.Sprintf("%s-%03d", prefix, row.TaskNumber), TaskNumber: row.TaskNumber, Title: row.Title, Description: row.Description, Status: row.Status, Priority: row.Priority, AssigneeIDs: append([]uuid.UUID{}, assignees...), LabelIDs: append([]uuid.UUID{}, labels...), Position: strconv.FormatInt(row.Position, 10), Version: row.Version, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
-	if row.DueDate.Valid {
-		value := row.DueDate.Time.Format(time.DateOnly)
-		result.DueDate = &value
+	labeled, err := q.ListLabelsOfTasks(ctx, sqlc.ListLabelsOfTasksParams{WorkspaceID: workspace, TaskIds: ids})
+	if err != nil {
+		return nil, err
 	}
-	if row.ArchivedAt.Valid {
-		result.ArchivedAt = &row.ArchivedAt.Time
+	assignees, labels := map[uuid.UUID][]uuid.UUID{}, map[uuid.UUID][]uuid.UUID{}
+	for _, link := range assigned {
+		assignees[link.TaskID] = append(assignees[link.TaskID], link.UserID)
 	}
-	return result, nil
+	for _, link := range labeled {
+		labels[link.TaskID] = append(labels[link.TaskID], link.LabelID)
+	}
+	for _, row := range rows {
+		item := Task{ID: row.ID, WorkspaceID: row.WorkspaceID, RepositoryID: row.RepositoryID, RepositoryState: states[row.RepositoryID], DisplayID: fmt.Sprintf("%s-%03d", prefix, row.TaskNumber), TaskNumber: row.TaskNumber, Title: row.Title, Description: row.Description, Status: row.Status, Priority: row.Priority, AssigneeIDs: append([]uuid.UUID{}, assignees[row.ID]...), LabelIDs: append([]uuid.UUID{}, labels[row.ID]...), Position: strconv.FormatInt(row.Position, 10), Version: row.Version, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+		if row.DueDate.Valid {
+			value := row.DueDate.Time.Format(time.DateOnly)
+			item.DueDate = &value
+		}
+		if row.ArchivedAt.Valid {
+			item.ArchivedAt = &row.ArchivedAt.Time
+		}
+		items = append(items, item)
+	}
+	return items, nil
 }
 
 func notFound(err error) error {
@@ -116,15 +141,53 @@ func (s *Service) checkWorkspace(ctx context.Context, actor, workspace uuid.UUID
 	return nil
 }
 
-func lockWorkspace(ctx context.Context, q *sqlc.Queries, actor, workspace uuid.UUID, write bool) (sqlc.LockAccessibleWorkspaceRow, error) {
+// lockWorkspace serializes writers in one workspace. Reads use snapshot instead.
+func lockWorkspace(ctx context.Context, q *sqlc.Queries, actor, workspace uuid.UUID) (sqlc.LockAccessibleWorkspaceRow, error) {
 	row, err := q.LockAccessibleWorkspace(ctx, sqlc.LockAccessibleWorkspaceParams{WorkspaceID: workspace, ActorID: actor})
 	if err != nil {
 		return row, notFound(err)
 	}
-	if write && !canWrite(row.Role) {
+	if !canWrite(row.Role) {
 		return row, apperr.ErrForbidden
 	}
 	return row, nil
+}
+
+// snapshot starts a read-only view of the database for an active member. All
+// reads see one committed state without locks, so readers never wait for writers.
+func (s *Service) snapshot(ctx context.Context, actor, workspace uuid.UUID) (pgx.Tx, *sqlc.Queries, sqlc.GetAccessibleWorkspaceRow, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, nil, sqlc.GetAccessibleWorkspaceRow{}, err
+	}
+	q := s.q.WithTx(tx)
+	row, err := q.GetAccessibleWorkspace(ctx, sqlc.GetAccessibleWorkspaceParams{WorkspaceID: workspace, ActorID: actor})
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, nil, row, notFound(err)
+	}
+	return tx, q, row, nil
+}
+
+// checkProofs returns the repositories whose proof still matches the snapshot.
+// A changed installation drops the repository. A changed state is a conflict.
+func checkProofs(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, proofs map[uuid.UUID]repository.Proof) ([]uuid.UUID, error) {
+	rows, err := q.ListRepositoriesByID(ctx, sqlc.ListRepositoriesByIDParams{WorkspaceID: workspace, RepositoryIds: slices.AppendSeq([]uuid.UUID{}, maps.Keys(proofs))})
+	if err != nil {
+		return nil, err
+	}
+	valid := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		err := checkProof(proofs[row.ID], row.GithubInstallationID, row.State)
+		if errors.Is(err, apperr.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		valid = append(valid, row.ID)
+	}
+	return valid, nil
 }
 
 func lockRepo(ctx context.Context, q *sqlc.Queries, workspace, id uuid.UUID, proof repository.Proof) error {
@@ -132,10 +195,14 @@ func lockRepo(ctx context.Context, q *sqlc.Queries, workspace, id uuid.UUID, pro
 	if err != nil {
 		return notFound(err)
 	}
-	if current.GithubInstallationID != proof.Installation {
+	return checkProof(proof, current.GithubInstallationID, current.State)
+}
+
+func checkProof(proof repository.Proof, installation int64, state string) error {
+	if installation != proof.Installation {
 		return apperr.ErrNotFound
 	}
-	if current.State != proof.State {
+	if state != proof.State {
 		return repository.ErrStateChanged
 	}
 	return nil
@@ -242,7 +309,7 @@ func (s *Service) Create(ctx context.Context, actor, workspace uuid.UUID, input 
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
-	locked, err := lockWorkspace(ctx, q, actor, workspace, true)
+	locked, err := lockWorkspace(ctx, q, actor, workspace)
 	if err != nil {
 		return Task{}, err
 	}
@@ -292,16 +359,11 @@ func (s *Service) getWithProof(ctx context.Context, actor, id uuid.UUID) (Task, 
 	if err != nil {
 		return Task{}, repository.Proof{}, err
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, q, space, err := s.snapshot(ctx, actor, row.WorkspaceID)
 	if err != nil {
 		return Task{}, repository.Proof{}, err
 	}
 	defer tx.Rollback(ctx)
-	q := s.q.WithTx(tx)
-	locked, err := lockWorkspace(ctx, q, actor, row.WorkspaceID, false)
-	if err != nil {
-		return Task{}, repository.Proof{}, err
-	}
 	current, err := q.GetWorkspaceTask(ctx, sqlc.GetWorkspaceTaskParams{WorkspaceID: row.WorkspaceID, ID: id})
 	if err != nil {
 		return Task{}, repository.Proof{}, notFound(err)
@@ -309,10 +371,14 @@ func (s *Service) getWithProof(ctx context.Context, actor, id uuid.UUID) (Task, 
 	if current.RepositoryID != row.RepositoryID {
 		return Task{}, repository.Proof{}, stale
 	}
-	if err := lockRepo(ctx, q, row.WorkspaceID, row.RepositoryID, proof); err != nil {
+	valid, err := checkProofs(ctx, q, row.WorkspaceID, map[uuid.UUID]repository.Proof{row.RepositoryID: proof})
+	if err != nil {
 		return Task{}, repository.Proof{}, err
 	}
-	result, err := taskView(ctx, q, current, locked.TaskPrefix, proof.State)
+	if len(valid) == 0 {
+		return Task{}, repository.Proof{}, apperr.ErrNotFound
+	}
+	result, err := taskView(ctx, q, current, space.TaskPrefix, proof.State)
 	if err != nil {
 		return Task{}, repository.Proof{}, err
 	}
@@ -350,7 +416,7 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
-	locked, err := lockWorkspace(ctx, q, actor, current.WorkspaceID, true)
+	locked, err := lockWorkspace(ctx, q, actor, current.WorkspaceID)
 	if err != nil {
 		return Task{}, err
 	}
@@ -406,7 +472,7 @@ func (s *Service) Archive(ctx context.Context, actor, id uuid.UUID, version int6
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
-	if _, err := lockWorkspace(ctx, q, actor, current.WorkspaceID, true); err != nil {
+	if _, err := lockWorkspace(ctx, q, actor, current.WorkspaceID); err != nil {
 		return err
 	}
 	if err := lockRepo(ctx, q, current.WorkspaceID, current.RepositoryID, source); err != nil {
@@ -431,47 +497,50 @@ func (s *Service) Archive(ctx context.Context, actor, id uuid.UUID, version int6
 	return tx.Commit(ctx)
 }
 
-func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTasksParams) (repository.Page[Task], error) {
-	page := repository.Page[Task]{Items: []Task{}}
+// Page is incomplete when some repositories could not be checked on GitHub.
+// Their tasks are left out. Each page checks again, so a list is complete only
+// if none of its pages is incomplete.
+type Page struct {
+	repository.Page[Task]
+	Incomplete bool `json:"incomplete"`
+}
+
+// listProofTimeout leaves time to return the verified tasks when GitHub is slow.
+const listProofTimeout = 8 * time.Second
+
+func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTasksParams) (Page, error) {
+	page := Page{Page: repository.Page[Task]{Items: []Task{}}}
 	if err := s.checkWorkspace(ctx, actor, filter.WorkspaceID, false); err != nil {
 		return page, err
 	}
-	repos, err := s.q.ListTaskRepositories(ctx, sqlc.ListTaskRepositoriesParams{
-		WorkspaceID: filter.WorkspaceID, AfterID: filter.AfterID, RepositoryID: filter.RepositoryID,
-		Status: filter.Status, Priority: filter.Priority, Search: filter.Search,
-		AssigneeID: filter.AssigneeID, LabelID: filter.LabelID,
-	})
+	// Check every repository, whatever the task filters match. Otherwise GitHub
+	// errors and timing would reveal matches in repositories the actor cannot read.
+	repos, err := s.q.ListWorkspaceRepositoryIDs(ctx, sqlc.ListWorkspaceRepositoryIDsParams{WorkspaceID: filter.WorkspaceID, RepositoryID: filter.RepositoryID})
 	if err != nil {
 		return page, err
 	}
-	readable, err := s.repositoryProofs(ctx, actor, filter.WorkspaceID, repos, s.access.ReadableInstallation)
+	proofCtx, cancel := context.WithTimeout(ctx, listProofTimeout)
+	defer cancel()
+	proofs, failed, err := s.access.Proofs(proofCtx, actor, filter.WorkspaceID, repos, true)
 	if err != nil {
 		return page, err
 	}
-	tx, err := s.pool.Begin(ctx)
+	if failed != nil {
+		if len(proofs) == 0 {
+			return page, failed
+		}
+		s.logger.Warn("task list is incomplete", "error", failed)
+	}
+	tx, q, space, err := s.snapshot(ctx, actor, filter.WorkspaceID)
 	if err != nil {
 		return page, err
 	}
 	defer tx.Rollback(ctx)
-	q := s.q.WithTx(tx)
-	locked, err := lockWorkspace(ctx, q, actor, filter.WorkspaceID, false)
-	if err != nil {
-		return page, err
-	}
 	// Apply access restrictions before pagination. A cursor may reference only
 	// a task included in the returned page, never an inaccessible task.
-	filter.ReadableRepositoryIds = make([]uuid.UUID, 0, len(readable))
-	for _, repo := range repos {
-		proof, ok := readable[repo]
-		if !ok {
-			continue
-		}
-		if err := lockRepo(ctx, q, filter.WorkspaceID, repo, proof); errors.Is(err, apperr.ErrNotFound) {
-			continue
-		} else if err != nil {
-			return page, err
-		}
-		filter.ReadableRepositoryIds = append(filter.ReadableRepositoryIds, repo)
+	filter.ReadableRepositoryIds, err = checkProofs(ctx, q, filter.WorkspaceID, proofs)
+	if err != nil {
+		return page, err
 	}
 	limit := filter.PageLimit
 	filter.PageLimit++
@@ -484,36 +553,14 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTas
 		cursor := rows[len(rows)-1].ID.String()
 		page.NextCursor = &cursor
 	}
-	for _, row := range rows {
-		item, err := taskView(ctx, q, row, locked.TaskPrefix, readable[row.RepositoryID].State)
-		if err != nil {
-			return page, err
-		}
-		page.Items = append(page.Items, item)
+	states := make(map[uuid.UUID]string, len(proofs))
+	for id, proof := range proofs {
+		states[id] = proof.State
 	}
+	page.Items, err = taskViews(ctx, q, filter.WorkspaceID, rows, space.TaskPrefix, states)
+	if err != nil {
+		return page, err
+	}
+	page.Incomplete = failed != nil
 	return page, tx.Commit(ctx)
-}
-
-func (s *Service) repositoryProofs(ctx context.Context, actor, workspace uuid.UUID, repos []uuid.UUID,
-	prove func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (repository.Proof, error)) (map[uuid.UUID]repository.Proof, error) {
-	proofs := make(map[uuid.UUID]repository.Proof, len(repos))
-	var mutex sync.Mutex
-	group, groupCtx := errgroup.WithContext(ctx)
-	group.SetLimit(8)
-	for _, repo := range repos {
-		group.Go(func() error {
-			proof, err := prove(groupCtx, actor, workspace, repo)
-			if errors.Is(err, apperr.ErrNotFound) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			mutex.Lock()
-			proofs[repo] = proof
-			mutex.Unlock()
-			return nil
-		})
-	}
-	return proofs, group.Wait()
 }

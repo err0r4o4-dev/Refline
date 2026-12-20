@@ -56,15 +56,11 @@ func labelError(err error) error {
 
 func (s *Service) ListLabels(ctx context.Context, actor, workspace uuid.UUID, limit int, after pgtype.UUID) (repository.Page[Label], error) {
 	page := repository.Page[Label]{Items: []Label{}}
-	tx, err := s.pool.Begin(ctx)
+	tx, q, _, err := s.snapshot(ctx, actor, workspace)
 	if err != nil {
 		return page, err
 	}
 	defer tx.Rollback(ctx)
-	q := s.q.WithTx(tx)
-	if _, err := lockWorkspace(ctx, q, actor, workspace, false); err != nil {
-		return page, err
-	}
 	rows, err := q.ListLabels(ctx, sqlc.ListLabelsParams{WorkspaceID: workspace, AfterID: after, PageLimit: int32(limit + 1)})
 	if err != nil {
 		return page, err
@@ -91,7 +87,7 @@ func (s *Service) SaveLabel(ctx context.Context, actor, workspace, id uuid.UUID,
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
-	if _, err := lockWorkspace(ctx, q, actor, workspace, true); err != nil {
+	if _, err := lockWorkspace(ctx, q, actor, workspace); err != nil {
 		return Label{}, err
 	}
 	var row sqlc.Label
@@ -134,9 +130,12 @@ func (s *Service) DeleteLabel(ctx context.Context, actor, workspace, id uuid.UUI
 	if err != nil {
 		return err
 	}
-	proofs, err := s.repositoryProofs(ctx, actor, workspace, repos, s.access.UsableInstallation)
+	proofs, failed, err := s.access.Proofs(ctx, actor, workspace, repos, false)
 	if err != nil {
 		return err
+	}
+	if failed != nil {
+		return failed
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -144,7 +143,7 @@ func (s *Service) DeleteLabel(ctx context.Context, actor, workspace, id uuid.UUI
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
-	locked, err := lockWorkspace(ctx, q, actor, workspace, true)
+	locked, err := lockWorkspace(ctx, q, actor, workspace)
 	if err != nil {
 		return err
 	}

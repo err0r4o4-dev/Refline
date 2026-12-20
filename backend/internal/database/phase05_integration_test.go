@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/pressly/goose/v3"
+	"refline/backend/internal/apperr"
 	"refline/backend/internal/auth"
 	"refline/backend/internal/health"
 	"refline/backend/internal/repository"
@@ -220,7 +222,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 	activeTask := decode[task.Task](t, member.call("GET", "tasks/"+visible.Items[0].ID.String(), "", 200))
 	linked := decode[task.Task](t, member.call("PATCH", "tasks/"+activeTask.ID.String(), fmt.Sprintf(`{"version":%d,"label_ids":["%s"]}`, activeTask.Version, raceLabel.ID), 200))
 	github.set(func() {
-		github.onRepository = func() {
+		github.onScan = func() {
 			f.exec("INSERT INTO task_labels(workspace_id,task_id,label_id) VALUES($1,$2,$3)", space.ID, first.ID, raceLabel.ID)
 		}
 	})
@@ -243,6 +245,8 @@ func TestTaskManagementDisposable(t *testing.T) {
 	}
 	testRemovedAssignee(f, owner, member, space.ID, repo.ID, destination.ID)
 	testTaskLocks(f, owner, member, space.ID, repo.ID, destination.ID)
+	testListProofs(f, owner, space.ID, repo.ID)
+	testHiddenSearch(f, owner, member, space.ID, destination.ID)
 	testInactiveRepository(f, owner, member, space.ID, repo.ID, destination.ID)
 }
 
@@ -343,6 +347,16 @@ func testTaskLocks(f fixture04, owner, member client, space, low, high uuid.UUID
 	// for the lower ID it must not hold the higher one.
 	item := decode[task.Task](f.t, owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Lock order"}`, high), 201))
 	path := "tasks/" + item.ID.String()
+
+	// Reads use a snapshot, so they finish while a writer holds every lock.
+	tx = hold("SELECT w.id FROM workspaces w JOIN workspace_members m ON m.workspace_id=w.id JOIN repositories r ON r.workspace_id=w.id WHERE w.id=$1 FOR UPDATE", space)
+	for _, read := range []string{path, base + "/tasks", base + "/labels"} {
+		owner.call("GET", read, "", 200)
+	}
+	if err := tx.Rollback(f.ctx); err != nil {
+		f.t.Fatal(err)
+	}
+
 	tx = hold(holdRepository, low)
 	done := start(owner, "PATCH", path, fmt.Sprintf(`{"version":%d,"repository_id":"%s"}`, item.Version, low))
 	if _, err := f.pool.Exec(f.ctx, holdRepository+" NOWAIT", high); err != nil {
@@ -440,7 +454,7 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 	// A state change during a list is a conflict, not a silently shorter page.
 	owner.call("POST", base+"/repositories", `{"github_repo_id":"102","github_installation_id":"11"}`, 201)
 	f.github.set(func() {
-		f.github.onRepository = func() { f.exec("UPDATE repositories SET state='disconnected' WHERE id=$1", inactive) }
+		f.github.onScan = func() { f.exec("UPDATE repositories SET state='disconnected' WHERE id=$1", inactive) }
 	})
 	if got := code(f.t, owner.call("GET", base+"/tasks?label_id="+label.ID.String(), "", 409)); got != "repository_unavailable" {
 		f.t.Fatalf("changed repository state code %q", got)
@@ -469,4 +483,101 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 	}
 	f.github.set(func() { delete(f.github.repos[102].access, 1) })
 	owner.call("GET", stayingPath, "", 404)
+}
+
+// testListProofs checks that a list asks GitHub once per installation, and that
+// one failing installation does not hide the others.
+func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
+	f.t.Helper()
+	base := "workspaces/" + space.String()
+	second := decode[repository.Repository](f.t, owner.call("POST", base+"/repositories", `{"github_repo_id":"103","github_installation_id":"12"}`, 201))
+	label := decode[task.Label](f.t, owner.call("POST", base+"/labels", `{"name":"Proofs","color":"#123456"}`, 201))
+	for _, repo := range []uuid.UUID{first, second.ID} {
+		owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","title":"Proofs","label_ids":["%s"]}`, repo, label.ID), 201)
+	}
+	type page struct {
+		Items      []task.Task
+		Incomplete *bool
+	}
+	list := func(incomplete bool, want ...uuid.UUID) {
+		f.t.Helper()
+		got := decode[page](f.t, owner.call("GET", base+"/tasks?label_id="+label.ID.String(), "", 200))
+		if got.Incomplete == nil || *got.Incomplete != incomplete || len(got.Items) != len(want) {
+			f.t.Fatalf("unexpected list %+v", got)
+		}
+		for i, id := range want {
+			if got.Items[i].RepositoryID != id || len(got.Items[i].LabelIDs) != 1 {
+				f.t.Fatalf("unexpected task %+v", got.Items[i])
+			}
+		}
+	}
+	fault := func(err error, installations ...int64) {
+		f.github.set(func() {
+			f.github.scanFault = func(id int64) error {
+				if slices.Contains(installations, id) {
+					return err
+				}
+				return nil
+			}
+		})
+	}
+	defer f.github.set(func() { f.github.scanFault = nil })
+
+	// The whole board spans three repositories in two installations.
+	f.github.set(func() { f.github.listed, f.github.scanned, f.github.looked = 0, 0, 0 })
+	owner.call("GET", base+"/tasks", "", 200)
+	f.github.set(func() {
+		if f.github.listed != 1 || f.github.scanned != 2 || f.github.looked != 0 {
+			f.t.Errorf("list used %d installation, %d scan and %d repository calls", f.github.listed, f.github.scanned, f.github.looked)
+		}
+	})
+	list(false, first, second.ID)
+	for _, err := range []error{apperr.ProviderUnavailable, apperr.ProviderRateLimited} {
+		fault(err, 12)
+		list(true, first)
+	}
+	labelPath := base + "/labels/" + label.ID.String()
+	owner.call("DELETE", labelPath, "", 429)
+	fault(apperr.ProviderDenied, 12)
+	list(false, first)
+	owner.call("DELETE", labelPath, "", 403)
+	fault(auth.ErrGitHubAuthorization, 12)
+	owner.call("GET", base+"/tasks", "", 401)
+	fault(apperr.ProviderUnavailable, 11, 12)
+	owner.call("GET", base+"/tasks", "", 502)
+	fault(nil)
+	list(false, first, second.ID)
+}
+
+// A filter that matches only a task in an unreadable repository must look the
+// same as one that matches nothing, including in the calls made to GitHub.
+func testHiddenSearch(f fixture04, owner, member client, space, hidden uuid.UUID) {
+	f.t.Helper()
+	base := "workspaces/" + space.String() + "/tasks"
+	owner.call("POST", base, fmt.Sprintf(`{"repository_id":"%s","title":"Zebra","priority":"urgent"}`, hidden), 201)
+	if page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"?q=zebra", "", 200)); len(page.Items) != 1 {
+		f.t.Fatal("search did not find the task for its reader")
+	}
+	defer f.github.set(func() { f.github.scanFault = nil })
+	for status, fault := range map[int]error{200: nil, 429: apperr.ProviderRateLimited, 401: auth.ErrGitHubAuthorization} {
+		search := func(query string) string {
+			f.github.set(func() {
+				f.github.scanFault = func(int64) error { return fault }
+				f.github.listed, f.github.scanned, f.github.looked = 0, 0, 0
+			})
+			w := member.send("GET", base+query, "")
+			if w.Code != status {
+				f.t.Fatalf("search %s = %d, want %d", query, w.Code, status)
+			}
+			body := decode[map[string]any](f.t, w.Body.Bytes())
+			delete(body, "request_id")
+			return fmt.Sprint(w.Code, body, f.github.listed, f.github.scanned, f.github.looked)
+		}
+		if match, none := search("?q=zebra"), search("?q=unicorn"); match != none {
+			f.t.Fatalf("search reveals a hidden task: %s, want %s", match, none)
+		}
+		if match, none := search("?q=zebra&priority=urgent"), search("?q=zebra&priority=low"); match != none {
+			f.t.Fatalf("filter reveals a hidden task: %s, want %s", match, none)
+		}
+	}
 }

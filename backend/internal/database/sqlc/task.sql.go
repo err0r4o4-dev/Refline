@@ -293,6 +293,40 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 	return i, err
 }
 
+const listAssigneesOfTasks = `-- name: ListAssigneesOfTasks :many
+SELECT task_id, user_id FROM task_assignees WHERE workspace_id = $1 AND task_id = ANY($2::uuid[]) ORDER BY user_id
+`
+
+type ListAssigneesOfTasksParams struct {
+	WorkspaceID uuid.UUID
+	TaskIds     []uuid.UUID
+}
+
+type ListAssigneesOfTasksRow struct {
+	TaskID uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) ListAssigneesOfTasks(ctx context.Context, arg ListAssigneesOfTasksParams) ([]ListAssigneesOfTasksRow, error) {
+	rows, err := q.db.Query(ctx, listAssigneesOfTasks, arg.WorkspaceID, arg.TaskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAssigneesOfTasksRow
+	for rows.Next() {
+		var i ListAssigneesOfTasksRow
+		if err := rows.Scan(&i.TaskID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listColumnTasks = `-- name: ListColumnTasks :many
 SELECT id, position FROM tasks WHERE workspace_id = $1 AND repository_id = $2 AND status = $3 AND archived_at IS NULL
 ORDER BY position, id
@@ -397,6 +431,40 @@ func (q *Queries) ListLabels(ctx context.Context, arg ListLabelsParams) ([]Label
 	return items, nil
 }
 
+const listLabelsOfTasks = `-- name: ListLabelsOfTasks :many
+SELECT task_id, label_id FROM task_labels WHERE workspace_id = $1 AND task_id = ANY($2::uuid[]) ORDER BY label_id
+`
+
+type ListLabelsOfTasksParams struct {
+	WorkspaceID uuid.UUID
+	TaskIds     []uuid.UUID
+}
+
+type ListLabelsOfTasksRow struct {
+	TaskID  uuid.UUID
+	LabelID uuid.UUID
+}
+
+func (q *Queries) ListLabelsOfTasks(ctx context.Context, arg ListLabelsOfTasksParams) ([]ListLabelsOfTasksRow, error) {
+	rows, err := q.db.Query(ctx, listLabelsOfTasks, arg.WorkspaceID, arg.TaskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLabelsOfTasksRow
+	for rows.Next() {
+		var i ListLabelsOfTasksRow
+		if err := rows.Scan(&i.TaskID, &i.LabelID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTaskAssignees = `-- name: ListTaskAssignees :many
 SELECT user_id FROM task_assignees WHERE workspace_id = $1 AND task_id = $2 ORDER BY user_id
 `
@@ -419,87 +487,6 @@ func (q *Queries) ListTaskAssignees(ctx context.Context, arg ListTaskAssigneesPa
 			return nil, err
 		}
 		items = append(items, user_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTaskLabels = `-- name: ListTaskLabels :many
-SELECT label_id FROM task_labels WHERE workspace_id = $1 AND task_id = $2 ORDER BY label_id
-`
-
-type ListTaskLabelsParams struct {
-	WorkspaceID uuid.UUID
-	TaskID      uuid.UUID
-}
-
-func (q *Queries) ListTaskLabels(ctx context.Context, arg ListTaskLabelsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listTaskLabels, arg.WorkspaceID, arg.TaskID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var label_id uuid.UUID
-		if err := rows.Scan(&label_id); err != nil {
-			return nil, err
-		}
-		items = append(items, label_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTaskRepositories = `-- name: ListTaskRepositories :many
-SELECT DISTINCT t.repository_id FROM tasks t WHERE t.workspace_id = $1 AND t.archived_at IS NULL
-AND ($2::uuid IS NULL OR t.id > $2::uuid)
-AND ($3::uuid IS NULL OR t.repository_id = $3::uuid)
-AND ($4::text IS NULL OR t.status = $4::text)
-AND ($5::text IS NULL OR t.priority = $5::text)
-AND ($6::text IS NULL OR strpos(lower(t.title), lower($6::text)) > 0)
-AND ($7::uuid IS NULL OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.workspace_id = t.workspace_id AND a.task_id = t.id AND a.user_id = $7::uuid))
-AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM task_labels l WHERE l.workspace_id = t.workspace_id AND l.task_id = t.id AND l.label_id = $8::uuid))
-ORDER BY t.repository_id
-`
-
-type ListTaskRepositoriesParams struct {
-	WorkspaceID  uuid.UUID
-	AfterID      pgtype.UUID
-	RepositoryID pgtype.UUID
-	Status       pgtype.Text
-	Priority     pgtype.Text
-	Search       pgtype.Text
-	AssigneeID   pgtype.UUID
-	LabelID      pgtype.UUID
-}
-
-func (q *Queries) ListTaskRepositories(ctx context.Context, arg ListTaskRepositoriesParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listTaskRepositories,
-		arg.WorkspaceID,
-		arg.AfterID,
-		arg.RepositoryID,
-		arg.Status,
-		arg.Priority,
-		arg.Search,
-		arg.AssigneeID,
-		arg.LabelID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var repository_id uuid.UUID
-		if err := rows.Scan(&repository_id); err != nil {
-			return nil, err
-		}
-		items = append(items, repository_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -573,6 +560,37 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorkspaceRepositoryIDs = `-- name: ListWorkspaceRepositoryIDs :many
+SELECT id FROM repositories WHERE workspace_id = $1
+AND ($2::uuid IS NULL OR id = $2::uuid)
+ORDER BY id
+`
+
+type ListWorkspaceRepositoryIDsParams struct {
+	WorkspaceID  uuid.UUID
+	RepositoryID pgtype.UUID
+}
+
+func (q *Queries) ListWorkspaceRepositoryIDs(ctx context.Context, arg ListWorkspaceRepositoryIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceRepositoryIDs, arg.WorkspaceID, arg.RepositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

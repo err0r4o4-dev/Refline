@@ -959,6 +959,8 @@ export interface components {
         };
         TaskPage: {
             items: components["schemas"]["Task"][];
+            /** @description True when some repositories could not be checked on GitHub. Their tasks are left out. Each page checks again, but omitted tasks before the cursor do not appear on later pages, so the list is complete only if no page is incomplete. Reload from the first page to try again. */
+            incomplete: boolean;
             next_cursor: string | null;
         };
         BranchPage: {

@@ -20,7 +20,7 @@ const invitations=[];
 const activity=[];
 const tasks=[];
 const labels=[];
-let taskRequests=0,taskConflict=false;
+let taskRequests=0,taskConflict=false,tasksIncomplete=false;
 let availableRequests=0, invitationKey;
 const candidate={github_repo_id:'42',github_installation_id:'12',owner_name:'refline-fixture',repo_name:'long-repository-name-for-responsive-layout-verification',default_branch:'main',html_url:'https://github.com/refline-fixture/example'};
 const fixture=createServer(async (req,res)=>{
@@ -46,7 +46,7 @@ const fixture=createServer(async (req,res)=>{
     if(taskRequests++===0){await new Promise(resolve=>setTimeout(resolve,350));return reply(502,{message:'Tasks unavailable'});}
     const query=new URL(req.url,'http://localhost').searchParams;
     const shown=tasks.filter(task=>!task.archived_at&&(!query.get('q')||task.title.toLowerCase().includes(query.get('q').toLowerCase()))&&(!query.get('assigned_to_me')||task.assignee_ids.includes(profile.user.id)));
-    return reply(200,{items:shown,next_cursor:null});
+    return reply(200,{items:shown,next_cursor:null,incomplete:tasksIncomplete});
   }
   if (req.headers.origin!==origin || req.headers['x-csrf-token']!==csrf) return reply(403,{message:'Invalid CSRF'});
   let body='';for await(const chunk of req)body+=chunk;
@@ -233,6 +233,15 @@ try {
   await evaluate(`(()=>{const select=document.querySelector('select[aria-label="Status of REF-001"]');select.value='done';select.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
   await waitFor('document.body.innerText.includes("Task changed. Refresh and try again")');
   await waitFor(`document.querySelector('select[aria-label="Status of REF-001"]').value==='in_progress'`);
+  tasksIncomplete=true;
+  await send('Page.reload');
+  await waitFor('document.body.innerText.includes("Some repositories could not be checked on GitHub") && !!document.querySelector(".task-card")');
+  assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
+  await screenshot('task-incomplete-360');
+  tasksIncomplete=false;
+  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Try again").click();true');
+  await waitFor('!document.body.innerText.includes("Some repositories could not be checked on GitHub") && !!document.querySelector(".task-card")');
+  console.log('PASS incomplete task list notice and retry');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="List").click();true');
   await waitFor('!!document.querySelector(".task-list .task-card")');
   await evaluate('document.querySelector("input[type=search]").focus();true');await send('Input.insertText',{text:'unmatched'});

@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sync/errgroup"
 	"refline/backend/internal/activity"
 	"refline/backend/internal/apperr"
+	"refline/backend/internal/auth"
 	"refline/backend/internal/database/sqlc"
 	"refline/backend/internal/middleware"
 )
@@ -287,24 +288,38 @@ func LookupInstallation(ctx context.Context, provider Provider, token string, in
 	if !slices.Contains(installations, installation) {
 		return Remote{}, apperr.ErrNotFound
 	}
+	found, err := scanInstallation(ctx, provider, token, installation, []int64{githubID})
+	if remote, ok := found[githubID]; ok {
+		return remote, nil
+	}
+	if err != nil {
+		return Remote{}, err
+	}
+	return Remote{}, apperr.ErrNotFound
+}
+
+// scanInstallation finds the wanted repositories that the actor has explicit access to in one installation.
+// Repositories found before an error are still proven, so it returns both.
+func scanInstallation(ctx context.Context, provider Provider, token string, installation int64, wanted []int64) (map[int64]Remote, error) {
+	found := make(map[int64]Remote, len(wanted))
 	for page := 1; page <= maxScanPages; page++ {
 		remotes, more, err := provider.InstallationRepositories(ctx, token, installation, page)
 		if apperr.NoAccess(err) {
-			return Remote{}, apperr.ErrNotFound
+			return found, nil
 		}
 		if err != nil {
-			return Remote{}, err
+			return found, err
 		}
 		for _, remote := range remotes {
-			if remote.ID == githubID && remote.Permission >= Pull {
-				return remote, nil
+			if remote.Permission >= Pull && slices.Contains(wanted, remote.ID) {
+				found[remote.ID] = remote
 			}
 		}
-		if !more {
-			return Remote{}, apperr.ErrNotFound
+		if !more || len(found) == len(wanted) {
+			return found, nil
 		}
 	}
-	return Remote{}, &apperr.Conflict{Code: "installation_too_large", Message: "Limit the GitHub App installation to selected repositories and try again"}
+	return found, &apperr.Conflict{Code: "installation_too_large", Message: "Limit the GitHub App installation to selected repositories and try again"}
 }
 
 // LookupInstalled checks both the stable repository identity and current App installation access.
@@ -513,6 +528,72 @@ func (s *Service) prove(ctx context.Context, actor, workspace, id uuid.UUID, all
 		return Proof{}, apperr.ErrNotFound
 	}
 	return Proof{Installation: current.GithubInstallationID, State: current.State}, nil
+}
+
+// Proofs proves access to several repositories with one scan per installation. Repositories without access are
+// left out. When an installation could not be checked, failed holds the reason and the other proofs are still valid.
+// The caller must check workspace membership.
+func (s *Service) Proofs(ctx context.Context, actor, workspace uuid.UUID, ids []uuid.UUID, allowInactive bool) (proofs map[uuid.UUID]Proof, failed, err error) {
+	proofs = make(map[uuid.UUID]Proof, len(ids))
+	if len(ids) == 0 {
+		return proofs, nil, nil
+	}
+	rows, err := s.queries.ListRepositoriesByID(ctx, sqlc.ListRepositoriesByIDParams{WorkspaceID: workspace, RepositoryIds: ids})
+	if err != nil {
+		return nil, nil, err
+	}
+	wanted := map[int64][]int64{}
+	for _, row := range rows {
+		if row.State == "active" || allowInactive {
+			wanted[row.GithubInstallationID] = append(wanted[row.GithubInstallationID], row.GithubRepoID)
+		}
+	}
+	if len(wanted) == 0 {
+		return proofs, nil, nil
+	}
+	token, err := s.tokens.GitHubToken(ctx, actor)
+	if err != nil {
+		return nil, nil, err
+	}
+	installations, err := s.provider.Installations(ctx, token)
+	if err != nil {
+		return nil, nil, err
+	}
+	// GitHub repository IDs are global, but the proof is for the stored installation only.
+	type key struct{ installation, repository int64 }
+	readable := map[key]bool{}
+	var mutex sync.Mutex
+	group, scanCtx := errgroup.WithContext(ctx)
+	group.SetLimit(parallel)
+	for installation, repositories := range wanted {
+		if !slices.Contains(installations, installation) {
+			continue
+		}
+		group.Go(func() error {
+			found, err := scanInstallation(scanCtx, s.provider, token, installation, repositories)
+			if errors.Is(err, auth.ErrGitHubAuthorization) {
+				return err
+			}
+			mutex.Lock()
+			defer mutex.Unlock()
+			if err != nil && failed == nil {
+				failed = err
+			}
+			for id := range found {
+				readable[key{installation, id}] = true
+			}
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, nil, err
+	}
+	for _, row := range rows {
+		if readable[key{row.GithubInstallationID, row.GithubRepoID}] {
+			proofs[row.ID] = Proof{Installation: row.GithubInstallationID, State: row.State}
+		}
+	}
+	return proofs, failed, nil
 }
 
 func (s *Service) Disconnect(ctx context.Context, actor, id uuid.UUID) (Repository, error) {

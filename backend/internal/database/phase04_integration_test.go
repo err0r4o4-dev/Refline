@@ -57,6 +57,11 @@ type fakeGitHub struct {
 	inviteFault  func() (bool, error)
 	onInvite     func()
 	onRepository func()
+	onScan       func() // runs once, after an installation listing was read
+	scanFault    func(installation int64) error
+	listed       int // Installations calls
+	scanned      int // InstallationRepositories calls
+	looked       int // Repository calls
 	onPermission func()
 	refresh      func() (auth.Token, error)
 }
@@ -103,6 +108,7 @@ func (f *fakeGitHub) find(owner, name string) (int64, *fakeRepo) {
 func (f *fakeGitHub) Installations(_ context.Context, token string) ([]int64, error) {
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
+	f.listed++
 	user, err := f.caller(token)
 	if err != nil {
 		return nil, err
@@ -129,6 +135,12 @@ func (f *fakeGitHub) InstallationRepositories(_ context.Context, token string, i
 	if err != nil {
 		return nil, false, err
 	}
+	f.scanned++
+	if f.scanFault != nil {
+		if err := f.scanFault(installation); err != nil {
+			return nil, false, err
+		}
+	}
 	if f.suspended[installation] {
 		return nil, false, apperr.ProviderDenied
 	}
@@ -138,12 +150,19 @@ func (f *fakeGitHub) InstallationRepositories(_ context.Context, token string, i
 			result = append(result, f.remote(id, repo, user))
 		}
 	}
+	if callback := f.onScan; callback != nil {
+		f.onScan = nil
+		f.mutex.Unlock()
+		callback()
+		f.mutex.Lock()
+	}
 	return result, false, nil
 }
 
 func (f *fakeGitHub) Repository(_ context.Context, token, owner, name string) (repository.Remote, error) {
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
+	f.looked++
 	user, err := f.caller(token)
 	if err != nil {
 		return repository.Remote{}, err
