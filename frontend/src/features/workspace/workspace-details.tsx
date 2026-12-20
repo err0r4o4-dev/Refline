@@ -35,8 +35,6 @@ export function WorkspaceDetails({id,profile,onProfile,onClose,onArchived}:{id:s
       <p className="workspace-meta">{detail.data.role} · {detail.data.slug} · {detail.data.task_prefix}</p>
       <label htmlFor="detail-name">Name</label><input id="detail-name" readOnly={!editable} {...settings.register('name')} aria-invalid={!!settings.formState.errors.name}/>
       {settings.formState.errors.name && <p role="alert" className="form-error">{settings.formState.errors.name.message}</p>}
-      <label htmlFor="detail-template">Branch naming template</label><input id="detail-template" readOnly={!editable} {...settings.register('branch_template')} aria-invalid={!!settings.formState.errors.branch_template}/>
-      {settings.formState.errors.branch_template && <p role="alert" className="form-error">{settings.formState.errors.branch_template.message}</p>}
       {update.error && <p role="alert" className="form-error">{update.error.message}</p>}
       {editable && <button className="primary-button" disabled={update.isPending||!isDirty} type="submit">{update.isPending?'Saving…':'Save changes'}</button>}
     </form>}

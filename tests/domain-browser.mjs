@@ -38,7 +38,10 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     const message=JSON.parse(event.data);
     const entry=requests.get(message.id);
     if(entry){requests.delete(message.id);message.error?entry.reject(Error(message.error.message)):entry.resolve(message.result);}
-    if(message.method==='Fetch.requestPaused')intercept(message.params).catch(error=>{interceptError=error;});
+    if(message.method==='Fetch.requestPaused')intercept(message.params).catch(error=>{
+      // Chrome drops a paused request that was cancelled meanwhile (navigation, abort); answering it then is harmless.
+      if(!/Invalid InterceptionId/.test(error.message))interceptError=error;
+    });
     if(message.method==='Network.requestWillBeSent') {
       const {request}=message.params;
       if(request.method==='POST'&&request.url.startsWith(`${origin}/api/v1/tasks/`)&&new URL(request.url).pathname.endsWith('/branches'))branchPosts.push(request.url);

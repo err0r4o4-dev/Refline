@@ -7,6 +7,7 @@ import { useRef,useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Icon } from '@/components/icon';
+import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { SearchField } from '@/components/search-field';
@@ -59,7 +60,7 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
     <section className="workspace-content" aria-labelledby="workspace-title">
       <div className="workspace-heading"><h1 id="workspace-title">Workspaces</h1><button ref={opener} className="primary-button" onClick={openDialog}><Icon name="plus"/>New workspace</button></div>
       <MyInvitations profile={profile} onProfile={setProfile}/>
-      {list.isPending && <p role="status">Loading workspaces…</p>}
+      {list.isPending && <LoadingState label="Loading workspaces…"/>}
       {list.error && <div role="alert" className="workspace-state"><p>Unable to load workspaces.</p><button className="secondary-button" onClick={()=>list.refetch()}>Retry</button></div>}
       {list.isSuccess && !list.items.length && !list.hasNextPage && <div className="workspace-state"><h2>No workspaces yet</h2><p>Create a workspace to start organizing your team.</p></div>}
       {featured && <>

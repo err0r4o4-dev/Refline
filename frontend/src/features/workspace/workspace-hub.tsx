@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect,useRef,useState } from 'react';
 import { Dialog } from '@/components/dialog';
 import { Icon } from '@/components/icon';
+import { LoadingState } from '@/components/loading-state';
 import { RequestError } from '@/components/request-error';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { usePages } from '@/lib/use-pages';
@@ -61,9 +62,9 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initi
         <RequestError error={account.changeTheme.error}/><RequestError error={account.logout.error}/>
       </header>
       <main className="hub-main">
-        {workspace.isPending&&<p role="status" className="hub-page">Loading workspace…</p>}
+        {workspace.isPending&&<LoadingState label="Loading workspace…"/>}
         {workspace.error&&<div className="hub-page"><RequestError error={workspace.error} onRetry={()=>workspace.refetch()}/></div>}
-        {workspace.data&&((tasks||section==='branches')&&selecting?<p role="status" className="hub-page">Loading repositories…</p>:tasks
+        {workspace.data&&((tasks||section==='branches')&&selecting?<LoadingState label="Loading repositories…"/>:tasks
           ?<TasksPanel {...props} branchTemplate={workspace.data.branch_template} key={section} mine={section==='my-tasks'} search={search} onSearch={setSearch} repository={repository} selectedRepository={selectedRepository} onRepositoryChange={setRepository} initialTask={taskId}/>
           :<div className="hub-page">
             {section==='overview'&&<OverviewPanel {...props}/>}

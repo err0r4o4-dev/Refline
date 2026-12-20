@@ -1,7 +1,6 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useWatch } from 'react-hook-form';
 import { useState } from 'react';
 import { Avatar } from '@/components/avatar';
 import { Icon } from '@/components/icon';
@@ -32,15 +31,11 @@ function GeneralSettings({workspaceId,profile,onProfile}:Props) {
   const [notice,setNotice]=useState('');
   const {detail,form,update,submit,editable}=useWorkspaceSettings({id:workspaceId,profile,onProfile,onSaved:()=>setNotice('Settings saved')});
   const {errors,isDirty}=form.formState;
-  const template=useWatch({control:form.control,name:'branch_template'});
-  const example=template.replace('{type}','feature').replace('{task_number}','024').replace('{slug}','google-auth');
   if(!detail.data)return <RequestError error={detail.error} onRetry={()=>detail.refetch()}/>;
   return <form className="panel-card settings-card" onSubmit={event=>{setNotice('');void submit(event);}}>
     <div className="settings-intro"><h2>Workspace</h2><p>Basic workspace information and defaults.</p></div>
     <div className="settings-fields">
       <div className="settings-row"><div><label htmlFor="settings-name">Workspace name</label><p>The name of your workspace.</p></div><div><input id="settings-name" readOnly={!editable} {...form.register('name')} aria-invalid={!!errors.name}/>{errors.name&&<p role="alert" className="form-error">{errors.name.message}</p>}</div></div>
-      <div className="settings-row"><div><label htmlFor="settings-prefix">Task prefix</label><p>Used in task IDs. It is set when the workspace is created.</p></div><div><input id="settings-prefix" readOnly value={detail.data.task_prefix}/></div></div>
-      <div className="settings-row"><div><label htmlFor="settings-template">Branch naming template</label><p>Placeholders: {'{type}, {task_number}, {slug}'}.</p></div><div><input id="settings-template" readOnly={!editable} spellCheck={false} {...form.register('branch_template')} aria-invalid={!!errors.branch_template}/>{errors.branch_template&&<p role="alert" className="form-error">{errors.branch_template.message}</p>}<p className="live-example">Example: <code className="chip" data-tone="accent">{example}</code></p></div></div>
       <RequestError error={update.error}/>
       <div className="settings-actions"><p role="status" className="item-meta">{notice||(!editable?'Only owners and admins can change these settings.':'')}</p>{editable&&<button type="submit" className="primary-button" disabled={update.isPending||!isDirty}>{update.isPending?'Saving…':'Save changes'}</button>}</div>
     </div>
