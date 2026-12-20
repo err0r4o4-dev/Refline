@@ -23,7 +23,7 @@ let creates:unknown[];
 let taskQueries:string[];
 let branchPaths:string[];
 let settings:unknown[];
-function mount(section:Section='board',role='owner',taskId?:string,repoItems:unknown[]=[repository,{...repository,id:'repo-2',repo_name:'paused',state:'unavailable'}]){
+function mount(section:Section='board',role='owner',taskId?:string,repoItems:unknown[]=[repository,{...repository,id:'repo-2',repo_name:'paused',state:'unavailable'}],githubManaged=false,reconnectCandidates:unknown[]=[]){
   patches=[];creates=[];taskQueries=[];branchPaths=[];settings=[];
   const page=(items:unknown[])=>Response.json({items,next_cursor:null});
   vi.stubGlobal('fetch',vi.fn(async(path:RequestInfo|URL,options?:RequestInit)=>{
@@ -34,8 +34,9 @@ function mount(section:Section='board',role='owner',taskId?:string,repoItems:unk
     if(url==='tasks/task-2')return Response.json(second);
     if(url==='tasks/task-3')return Response.json(third);
     if(options?.method==='POST'&&url===`workspaces/${id}/tasks`){const body=JSON.parse(String(options.body));creates.push(body);return Response.json({...first,...body});}
-    if(options?.method!=='PATCH'&&url===`workspaces/${id}`)return Response.json({id,name:'CodeEnd Studio',slug:'codeend',task_prefix:'REF',branch_template:'{type}/{task_number}-{slug}',role,created_at:'2026-12-20T00:00:00Z'});
+    if(options?.method!=='PATCH'&&url===`workspaces/${id}`)return Response.json({id,name:'CodeEnd Studio',slug:'codeend',task_prefix:'REF',branch_template:'{type}/{task_number}-{slug}',role,github_managed:githubManaged,created_at:'2026-12-20T00:00:00Z'});
     if(url===`workspaces/${id}/repositories`)return page(repoItems);
+    if(url===`workspaces/${id}/repositories/available`)return page(reconnectCandidates);
     if(options?.method==='PATCH'&&url===`workspaces/${id}`){const body=JSON.parse(String(options.body));settings.push(body);return Response.json({id,name:'CodeEnd Studio',branch_template:'{type}/{task_number}-{slug}',role,...body});}
     if(url===`workspaces/${id}/activity`)return page([{id:'activity-1',workspace_id:id,actor_id:profile.user.id,action:'task.created',resource_type:'task',resource_id:'task-1',outcome:'success',metadata:{},created_at:'2026-12-20T00:00:00Z'}]);
     if(url.endsWith('/remote-branches')){branchPaths.push(String(path).replace('/api/v1/',''));return page([{name:'main',sha:'1234567890abcdef',protected:true},{name:'fix/a#b',sha:'abcdef1234567890',protected:false}]);}
@@ -279,9 +280,35 @@ it('manages repositories within settings integrations',async()=>{
   fireEvent.click(await screen.findByRole('tab',{name:'Integrations'}));
   expect(await screen.findByRole('heading',{level:2,name:'Repositories'})).toBeTruthy();
   expect(await screen.findByRole('link',{name:'api-service'})).toBeTruthy();
-  expect(screen.getByRole('button',{name:'Connect repository'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Connect repository'})).toBeNull();
   expect(screen.getByRole('button',{name:'Disconnect codeend/api-service'})).toBeTruthy();
   expect(screen.queryByRole('link',{name:'Repositories'})).toBeNull();
+});
+
+it('shows the single bound repository without add or disconnect controls',async()=>{
+  mount('settings','owner',undefined,[repository],true);
+  fireEvent.click(await screen.findByRole('tab',{name:'Integrations'}));
+  expect(await screen.findByRole('heading',{level:2,name:'Repository'})).toBeTruthy();
+  expect(await screen.findByRole('link',{name:'api-service'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Connect repository'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Reconnect repository'})).toBeNull();
+  expect(screen.queryByRole('searchbox',{name:'Search repositories'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Disconnect codeend/api-service'})).toBeNull();
+});
+
+it('offers reconnection for an unavailable bound repository',async()=>{
+  mount('settings','owner',undefined,[{...repository,state:'unavailable'}],true);
+  fireEvent.click(await screen.findByRole('tab',{name:'Integrations'}));
+  expect(await screen.findByRole('button',{name:'Reconnect repository'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Connect repository'})).toBeNull();
+});
+
+it('offers reconnection of a disconnected legacy association beside an active repository',async()=>{
+  mount('settings','owner',undefined,[repository],true,[{github_repo_id:'42',github_installation_id:'12',owner_name:'codeend',repo_name:'old-project',default_branch:'main',html_url:'https://github.com/codeend/old-project'}]);
+  fireEvent.click(await screen.findByRole('tab',{name:'Integrations'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Reconnect repository'}));
+  expect(await screen.findByRole('button',{name:'Connect codeend/old-project'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Connect repository'})).toBeNull();
 });
 
 it('redirects the former repositories route to settings integrations',async()=>{

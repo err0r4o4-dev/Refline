@@ -83,7 +83,7 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
           {candidates.items.map(item=><option key={item.github_repo_id} value={item.github_repo_id}>{item.owner_name}/{item.repo_name}</option>)}
         </select>
         {form.formState.errors.github_repo_id&&<p className="form-error" role="alert">{form.formState.errors.github_repo_id.message}</p>}
-        {creating&&candidates.isPending&&<p role="status">Loading repositories…</p>}
+        {creating&&candidates.isPending&&<LoadingState inline label="Loading repositories…"/>}
         <RequestError error={candidates.error} onRetry={()=>candidates.refetch()}/>
         {candidates.isSuccess&&!candidates.items.length&&<p className="item-meta">Install the GitHub App on a repository you administer, then return to Refline.</p>}
         <LoadMore query={candidates}/>

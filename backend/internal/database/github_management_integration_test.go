@@ -338,6 +338,7 @@ func TestReconcileCacheForgottenAfterWorkspaceChangesDisposable(t *testing.T) {
 	}
 
 	var web repository.Repository
+	f.seedLegacyRepository(space.ID, 102, 11, "acme", "web")
 	forgotten("connect", func() {
 		web = decode[repository.Repository](t, a.call("POST", base+"/repositories", `{"github_repo_id":"102","github_installation_id":"11"}`, 201))
 	})

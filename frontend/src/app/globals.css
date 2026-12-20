@@ -275,6 +275,7 @@ body {
 .secondary-button:hover:not(:disabled) { background: var(--surface-muted); }
 .count { border-radius: 6px; padding: 0 6px; font-size: .82rem; font-weight: 550; color: var(--text-muted); background: var(--surface-muted); }
 .avatar { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: 0 0 auto; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--text) 12%, transparent); background: var(--surface-muted); color: var(--text); font-size: .72rem; font-weight: 650; }
+.avatar img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .avatar[data-tone='0'] { background: #e7a887; color: #412114; }
 .avatar[data-tone='1'] { background: #c1a4da; color: #30203f; }
 .avatar[data-tone='2'] { background: #84b4c9; color: #183342; }
@@ -466,6 +467,7 @@ body {
 }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .loading-state { display: grid; place-items: center; min-height: 60vh; }
+.loading-state[data-inline] { min-height: 96px; }
 .loading-spinner { width: 36px; height: 36px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) {
@@ -654,6 +656,14 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .task-dialog fieldset fieldset { margin-top: 10px; }
 
 /* Sign in */
+.theme-sun { display: none; }
+.theme-moon { display: contents; }
+:root[data-theme='dark'] .theme-sun { display: contents; }
+:root[data-theme='dark'] .theme-moon { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .theme-sun { display: contents; }
+  :root:not([data-theme='light']) .theme-moon { display: none; }
+}
 .sign-in { display: grid; min-height: 100dvh; }
 .sign-in-story { display: none; }
 .sign-in-panel { position: relative; display: grid; place-items: center; min-width: 0; padding: 64px var(--edge); }

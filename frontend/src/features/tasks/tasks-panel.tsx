@@ -5,6 +5,7 @@ import { useDeferredValue,useState,useSyncExternalStore } from 'react';
 import { AvatarGroup } from '@/components/avatar';
 import { ConfirmDialog,Dialog } from '@/components/dialog';
 import { Icon,type IconName } from '@/components/icon';
+import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { usePages } from '@/lib/use-pages';
@@ -94,7 +95,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
     moveTask(task,next,sort==='position'&&before?.repository_id===task.repository_id?before:undefined);
   }
   function taskRepo(task:Task){const found=repositories.items.find(item=>item.id===task.repository_id);return found?`${found.owner_name}/${found.repo_name}`:'Repository';}
-  function people(task:Task){return task.assignee_ids.map(id=>({id,name:members.items.find(item=>item.user.id===id)?.user.username??'Assignee'}));}
+  function people(task:Task){return task.assignee_ids.map(id=>{const user=members.items.find(item=>item.user.id===id)?.user;return {id,name:user?.username??'Assignee',imageUrl:user?.avatar_url};});}
   function closeDetail(id:string){setSelected(null);setExpanded(false);document.getElementById(`task-${id}`)?.focus();}
   function statusSelect(task:Task,name:string){return <select aria-label={name} value={task.status} disabled={move.isPending} onChange={event=>moveTask(task,event.target.value as Status)}>{statuses.map(value=><option key={value} value={value}>{statusNames[value]}</option>)}</select>;}
   function card(task:Task){return <article key={task.id} className="task-card" data-task-type={task.task_type??undefined} data-selected={task.id===selected||undefined} draggable={editable(task)&&!move.isPending} onDragStart={event=>{event.dataTransfer.setData('text/plain',task.id);event.dataTransfer.effectAllowed='move';setDragged(task.id);}} onDragEnd={()=>setDragged(null)} onDragOver={event=>{if(dragged){event.preventDefault();event.stopPropagation();}}} onDrop={event=>{event.preventDefault();event.stopPropagation();drop(task.status,task);}}>
@@ -162,7 +163,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   </div>;
   return <section className={`tasks-panel${active&&!overlay&&!full?' has-detail':''}`} aria-labelledby="tasks-title">
     {full?fullPage:<div className="tasks-main">
-    <div className="workspace-heading"><h1 id="tasks-title">{mine?'My tasks':'Project board'}</h1><div className="heading-actions">{!mine&&members.items.length>0&&<AvatarGroup people={members.items.map(item=>({id:item.user.id,name:item.user.username}))} label="Workspace members"/>}{writable&&<button type="button" className="primary-button" disabled={!canCreate} onClick={()=>startEdit()}><Icon name="plus"/>New task</button>}</div></div>
+    <div className="workspace-heading"><h1 id="tasks-title">{mine?'My tasks':'Project board'}</h1><div className="heading-actions">{!mine&&members.items.length>0&&<AvatarGroup people={members.items.map(item=>({id:item.user.id,name:item.user.username,imageUrl:item.user.avatar_url}))} label="Workspace members"/>}{writable&&<button type="button" className="primary-button" disabled={!canCreate} onClick={()=>startEdit()}><Icon name="plus"/>New task</button>}</div></div>
     {writable&&!canCreate&&<p className="item-meta" role="status">Select an active repository from the sidebar to create a task.</p>}
     <div className="task-toolbar">
       {!mine&&<div className="task-view-toggle" role="group" aria-label="Task view"><button type="button" aria-pressed={view==='board'} onClick={()=>setView('board')}><Icon name="board"/>Board</button><button type="button" aria-pressed={view==='list'} onClick={()=>setView('list')}><Icon name="list"/>List</button></div>}
@@ -175,7 +176,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
     <div id="task-filters" className="task-filters" hidden={!filtersOpen}><label>Status<select value={status} onChange={event=>setStatus(event.target.value as Status|'')}><option value="">All statuses</option>{statuses.map(value=><option key={value} value={value}>{statusNames[value]}</option>)}</select></label><label>Priority<select value={priority} onChange={event=>setPriority(event.target.value)}><option value="">All priorities</option>{priorities.map(value=><option key={value} value={value}>{priorityNames[value]}</option>)}</select></label>{!mine&&<label>Assignee<select value={assignee} onChange={event=>setAssignee(event.target.value)}><option value="">All assignees</option>{members.items.map(item=><option key={item.user.id} value={item.user.id}>{item.user.username}</option>)}</select></label>}<label>Label<select value={label} onChange={event=>setLabel(event.target.value)}><option value="">All labels</option>{labels.items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button type="button" className="secondary-button" onClick={()=>{setPriority('');setStatus('');setAssignee('');setLabel('');onSearch('');}}>Clear filters</button></div>
     <RequestError error={repositories.error} onRetry={repositories.refetch}/><RequestError error={members.error} onRetry={members.refetch}/><RequestError error={labels.error} onRetry={labels.refetch}/>
     {repositories.hasNextPage&&<button className="secondary-button" onClick={()=>repositories.fetchNextPage()}>Load more repositories</button>}{members.hasNextPage&&<button className="secondary-button" onClick={()=>members.fetchNextPage()}>Load more members</button>}{labels.hasNextPage&&<button className="secondary-button" onClick={()=>labels.fetchNextPage()}>Load more labels</button>}
-    <p role="status" className="task-notice">{tasks.isPending?'Loading tasks…':move.isPending?'Moving task…':notice}</p>
+    {tasks.isPending?<LoadingState inline label="Loading tasks…"/>:<p role="status" className="task-notice">{move.isPending?'Moving task…':notice}</p>}
     <RequestError error={tasks.error} onRetry={tasks.refetch}/>{!relocating&&<RequestError error={move.error}/>}
     {tasks.incomplete&&<div role="status" className="task-notice"><p>Some repositories could not be checked on GitHub, so their tasks are not shown. If this keeps happening, limit the GitHub App installation to selected repositories.</p><button className="secondary-button" disabled={tasks.isFetching} onClick={()=>tasks.refetch()}>Try again</button></div>}
     {tasks.isSuccess&&!tasks.items.length&&!tasks.hasNextPage&&!tasks.incomplete&&<div className="workspace-state"><h3>No tasks found</h3><p>{mine?'Tasks assigned to you will appear here.':'Create a task or adjust your filters.'}</p></div>}

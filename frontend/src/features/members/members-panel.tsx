@@ -3,6 +3,7 @@
 import { useMutation,useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Avatar } from '@/components/avatar';
+import { LoadingState } from '@/components/loading-state';
 import { ConfirmDialog } from '@/components/dialog';
 import { Icon } from '@/components/icon';
 import { LoadMore } from '@/components/load-more';
@@ -39,12 +40,12 @@ export function MembersPanel(props:PanelProps) {
   const shown=members.items.filter(member=>(!roleFilter||member.role===roleFilter)&&member.user.username.toLowerCase().includes(search.trim().toLowerCase()));
   const list=<>
     <div className="panel-toolbar"><SearchField label="Search members" value={search} onChange={setSearch}/><select className="toolbar-select" aria-label="Role" value={roleFilter} onChange={event=>setRoleFilter(event.target.value)}><option value="">All roles</option>{Object.entries(roleLabels).map(([value,name])=><option key={value} value={value}>{name}</option>)}</select></div>
-    {members.isPending && <p role="status">Loading members…</p>}
+    {members.isPending && <LoadingState inline label="Loading members…"/>}
     <RequestError error={members.error} onRetry={()=>members.refetch()}/>
     <RequestError error={changeRole.error}/>
     {members.isSuccess&&!shown.length&&<p role="status" className="item-meta">No loaded member matches.</p>}
     <ul className="data-rows panel-card member-rows" hidden={!shown.length}>{shown.map(member=><li key={member.user.id}>
-      <div className="member-name"><Avatar id={member.user.id} name={member.user.username}/><strong>{member.user.username}</strong></div>
+      <div className="member-name"><Avatar id={member.user.id} name={member.user.username} imageUrl={member.user.avatar_url}/><strong>{member.user.username}</strong></div>
       <span className="chip">{roleLabels[member.role]}</span>
       <span className="item-meta">{githubManaged?(member.has_signed_in?'Signed in':'Not signed in yet'):`Joined ${formatDate(member.joined_at)}`}</span>
       {manageable(member) && <div className="item-actions">

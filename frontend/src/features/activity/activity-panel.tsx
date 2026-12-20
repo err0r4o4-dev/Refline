@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Icon,type IconName } from '@/components/icon';
+import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { usePages } from '@/lib/use-pages';
@@ -19,7 +20,7 @@ export function ActivityPanel(props:PanelProps) {
   return <section aria-labelledby="activity-title">
     <div className="workspace-heading"><h1 id="activity-title">Activity</h1><div className="heading-actions"><NewTaskButton {...props}/></div></div>
     <div className="filter-chips" role="group" aria-label="Activity type">{filters.map(filter=><button key={filter.id} type="button" aria-pressed={type===filter.id} onClick={()=>setType(filter.id)}>{filter.icon&&<Icon name={filter.icon}/>}{filter.label}</button>)}</div>
-    {list.isPending && <p role="status">Loading activity…</p>}
+    {list.isPending && <LoadingState inline label="Loading activity…"/>}
     <RequestError error={list.error} onRetry={()=>list.refetch()}/>
     <RequestError error={members.error} onRetry={()=>members.refetch()}/>
     {list.isSuccess && list.items.length===0 && !list.hasNextPage && <div className="workspace-state"><h2>No activity to show</h2><p>Changes to tasks, repositories, branches and members appear here.</p></div>}

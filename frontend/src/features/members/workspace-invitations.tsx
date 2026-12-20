@@ -3,6 +3,7 @@
 import { useMutation,useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ConfirmDialog } from '@/components/dialog';
+import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { usePages } from '@/lib/use-pages';
@@ -25,7 +26,7 @@ export function WorkspaceInvitations({workspaceId,role,profile,onProfile}:PanelP
   const allowed=(item:Invitation)=>(role==='owner'||item.role!=='admin') && (item.status==='pending'||unresolved(item));
   return <section aria-labelledby="invitations-title" className="sub-section">
     <h2 id="invitations-title">Invitations</h2>
-    {list.isPending && <p role="status">Loading invitations…</p>}
+    {list.isPending && <LoadingState inline label="Loading invitations…"/>}
     <RequestError error={list.error} onRetry={()=>list.refetch()}/>
     {list.isSuccess && list.items.length===0 && <p className="item-meta">No invitations yet.</p>}
     <ul className="item-list">{list.items.map(item=><li key={item.id}>

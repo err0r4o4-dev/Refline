@@ -224,6 +224,8 @@ try {
   await waitFor('document.body.innerText.includes("Connected") && document.body.innerText.includes("No repositories are available")');
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Done").click();true');
   assert.equal(repositories.length,1);
+  await waitFor('!document.querySelector("dialog[open]") && document.querySelector("#repositories-title")?.textContent==="Repository"');
+  assert(await evaluate('![...document.querySelectorAll("button")].some(button=>["Connect repository","Reconnect repository"].includes(button.textContent)) && !document.querySelector("input[aria-label=\\"Search repositories\\"]")'));
   await send('Page.navigate',{url:sectionPath+'/members'});
   await waitFor('!!document.querySelector("#members-tab-invites")');
   await evaluate('document.querySelector("#members-tab-invites").click();true');

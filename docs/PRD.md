@@ -21,12 +21,12 @@ The role matrix and GitHub access requirements are defined in [Security](SECURIT
 | --- | --- | --- |
 | R01 | GitHub login | User signs in and lands in their accessible workspaces. Logout invalidates the session. |
 | R02 | Workspace and onboarding | Owner can create a workspace via a modal and delete it from the workspace card details after confirmation. Deletion archives the workspace and retains tasks and activity history. A user can participate in multiple workspaces. |
-| R03 | Repository connection | Authorized Owner/Admin can connect available public or private repositories through GitHub App installation. Repository access is validated. |
+| R03 | Repository connection | Creating a workspace permanently associates one public or private GitHub repository. Authorized Owner/Admin may reconnect an existing association through the GitHub App. Additional repository connections are rejected. Existing multi-repository workspaces retain their associations and history until their owners decide how to reorganize them. |
 | R04 | Invitations and members | Owner/Admin selects GitHub username, read (pull) or write (push) access per repository and a separate workspace role. Refline tracks pending, accepted, expired and revoked invitations. Acceptance verifies the authenticated GitHub identity and necessary access. |
-| R05 | Task CRUD | Authorized members create and edit title, description, status, priority, labels, assignees, due date and repository. Archive is the MVP deletion behavior. |
+| R05 | Task CRUD | Authorized members create and edit title, description, status, priority, labels, assignees and due date within the workspace repository. Existing multi-repository workspaces retain task repository moves between their existing associations. Archive is the MVP deletion behavior. |
 | R06 | Task views | Kanban and list display consistent task state. Search, filters, drag/drop and a status control support navigation and updates. |
 | R07 | Branch suggestions | 9Router generates proposed branch names from task details, type and naming convention. User can regenerate or edit a proposal and enter a branch name manually. |
-| R08 | Branch creation | User chooses an authorized repository and base branch, reviews the name and explicitly creates it. Backend handles duplicates, access denied and uncertain outcomes. Multiple branches may link to one task. |
+| R08 | Branch creation | User chooses an authorized base branch in the workspace repository, reviews the name and explicitly creates it. Backend handles duplicates, access denied and uncertain outcomes. Multiple branches may link to one task. Legacy multi-repository workspaces retain their existing repository choices. |
 | R09 | Branch navigation | Branch history and GitHub links display relevant created branches. Created branches offer a copyable switch command for the selected repository. |
 | R10 | Activity | Workspace users see authorized task, membership, repository and branch events. Failed or pending external operations remain identifiable. |
 | R11 | Themes and responsive UX | Light, Dark and System themes apply to all surfaces. Input actions open modals; desktop task details use the reference right panel. |
@@ -53,7 +53,7 @@ Task numbers are allocated within a workspace and are stable. The workspace crea
 ## Branch workflow
 
 1. Open the task detail surface.
-2. Select a connected repository in the same workspace and an existing base branch. A task may involve other connected repositories.
+2. Use the workspace's connected repository and select an existing base branch. Legacy multi-repository workspaces may select an existing associated repository.
 3. Use the selected task type as the initial branch type, with the option to override it, then generate a name using 9Router or type one manually. Unclassified tasks default to Automatic.
 4. Review and edit repository, base branch and name.
 5. Select Create branch and confirm the action in the modal.
@@ -80,12 +80,12 @@ The MVP supports a workspace-level naming template with a validated limited plac
 | Sign in | GitHub sign-in and errors |
 | Onboarding | Create workspace and connect repository |
 | Overview | Task summaries and recent activity |
-| My tasks | Assigned tasks across authorized repositories |
+| My tasks | Assigned tasks in the workspace repository; legacy workspaces may select among existing associations |
 | Project board | Kanban and list, filter, search, task detail |
 | Branches | Created and pending branch operations |
 | Members | Membership, invitations, roles |
 | Activity | Workspace activity feed |
-| Settings | Workspace naming, repository connection state and availability under Integrations, and profile theme |
+| Settings | Workspace naming, status and reconnection of the bound repository under Integrations, and profile theme |
 
 ## Interaction requirements
 

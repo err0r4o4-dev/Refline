@@ -33,10 +33,11 @@ export function groupByDay(items:Activity[],now=new Date()):{day:string;label:st
 }
 
 export function ActivityItem({item,members,showDate=false}:{item:Activity;members:Member[];showDate?:boolean}) {
-  const actor=members.find(member=>member.user.id===item.actor_id)?.user.username??(item.actor_id?'A workspace member':'GitHub');
+  const user=members.find(member=>member.user.id===item.actor_id)?.user;
+  const actor=user?.username??(item.actor_id?'A workspace member':'GitHub');
   const created=new Date(item.created_at);
   return <li className="activity-item">
-    {item.actor_id?<Avatar id={item.actor_id} name={actor}/>:<span className="avatar" aria-hidden="true"><Icon name={icons[item.resource_type]??'activity'}/></span>}
+    {item.actor_id?<Avatar id={item.actor_id} name={actor} imageUrl={user?.avatar_url}/>:<span className="avatar" aria-hidden="true"><Icon name={icons[item.resource_type]??'activity'}/></span>}
     <div><p><strong>{actor}</strong> <span>{actions[item.action]??item.action}</span></p><p className="activity-details">{details(item).map(value=><span className="chip" key={value}>{value}</span>)}{item.outcome!=='success'&&<span className="chip" data-outcome={item.outcome}>{outcomes[item.outcome]}</span>}</p></div>
     <time dateTime={item.created_at}>{showDate&&`${dayFormat.format(created)}, `}{timeFormat.format(created)}</time>
   </li>;

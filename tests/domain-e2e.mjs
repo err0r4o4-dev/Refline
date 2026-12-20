@@ -88,9 +88,12 @@ function browser() {
   await outsider.request('GET',base,404);
   await owner.request('GET',`${base}/github/installation-url`,200);
   const remaining=(await owner.request('GET',`${base}/repositories/available`,200)).result;
-  assert.equal(remaining.items.length,1);
-  const second=(await owner.request('POST',`${base}/repositories`,201,{body:{github_repo_id:remaining.items[0].github_repo_id,github_installation_id:remaining.items[0].github_installation_id}})).result;
+  assert.equal(remaining.items.length,0);
+  const secondCandidate=available.items.find(item=>item.github_repo_id!=='101');
+  const extra=await owner.request('POST',`${base}/repositories`,409,{body:{github_repo_id:secondCandidate.github_repo_id,github_installation_id:secondCandidate.github_installation_id}});
+  assert.equal(extra.result.code,'workspace_repository_bound');
   const connected=(await owner.request('GET',`${base}/repositories`,200)).result;
+  assert.equal(connected.items.length,1);
   const repo=connected.items.find(item=>item.github_repo_id==='101');
   const repoPath=`/repositories/${repo.id}`;
   await owner.request('GET',repoPath,200);
@@ -108,7 +111,6 @@ function browser() {
   await outsider.request('POST',`/invitations/${missingInvitation}/accept`,404);
   await owner.request('DELETE',`${base}/invitations/${missingInvitation}`,404);
   await owner.request('PATCH',`${base}/members/${viewerProfile.user.id}`,403,{body:{role:'member'}});
-  await dev.request('POST',`${base}/tasks`,403,{body:{repository_id:second.id,title:'Read-only repository',task_type:'feature'}});
   const label=(await owner.request('POST',`${base}/labels`,201,{body:{name:'Test',color:'#ff6b35'}})).result;
   await owner.request('GET',`${base}/labels`,200);
   await owner.request('PATCH',`${base}/labels/${label.id}`,200,{body:{name:'Test updated'}});
@@ -156,10 +158,16 @@ function browser() {
   await owner.request('GET',`${base}/branches?status=created`,200);
   await owner.request('GET',`${base}/activity?resource_type=branch`,200);
   // A second workspace is returned to manual membership so the browser can opt it into GitHub management.
-  const secondCandidate=available.items.find(item=>item.github_repo_id!=='101');
   const optIn=(await owner.request('POST','/workspaces',201,{body:{name:'Opt-in fixture',slug:'opt-in-fixture',github_repo_id:secondCandidate.github_repo_id,github_installation_id:secondCandidate.github_installation_id}})).result;
   const legacy=await fetch(`${legacyOrigin}/legacy-workspace?workspace=${optIn.id}&member=${outsiderProfile.user.id}`,{method:'POST',signal:AbortSignal.timeout(5000)});
   assert.equal(legacy.status,204,'Fixture could not restore manual membership');
+  const second=(await owner.request('GET',`/workspaces/${optIn.id}/repositories`,200)).result.items[0];
+  await owner.request('POST',`${base}/tasks`,404,{body:{repository_id:second.id,title:'Cross-workspace repository',task_type:'feature'}});
+  await owner.request('DELETE',`/repositories/${second.id}`,200);
+  const reconnectable=(await owner.request('GET',`/workspaces/${optIn.id}/repositories/available`,200)).result;
+  assert.deepEqual(reconnectable.items.map(item=>item.github_repo_id),[secondCandidate.github_repo_id]);
+  const reconnected=(await owner.request('POST',`/workspaces/${optIn.id}/repositories`,201,{body:{github_repo_id:secondCandidate.github_repo_id,github_installation_id:secondCandidate.github_installation_id}})).result;
+  assert.equal(reconnected.id,second.id);
   // The read-only preview is validated against the documented 200 schema (the browser step does not validate bodies).
   const optInPreview=(await owner.request('POST',`/workspaces/${optIn.id}/github-management`,200,{body:{apply:false}})).result;
   assert.equal(optInPreview.applied,false);
@@ -169,7 +177,7 @@ function browser() {
   await owner.request('DELETE',`${base}/labels/${label.id}`,204);
   await owner.request('DELETE',`${base}/members/${viewerProfile.user.id}`,403);
   await dev.request('DELETE',base,403);
-  await owner.request('DELETE',repoPath,200);
+  await owner.request('DELETE',repoPath,409);
   await owner.request('DELETE',base,204);
   await owner.request('GET',base,404);
   await owner.request('GET',taskPath,404);

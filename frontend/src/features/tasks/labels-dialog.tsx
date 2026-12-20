@@ -3,6 +3,7 @@
 import { useMutation,useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ConfirmDialog,Dialog } from '@/components/dialog';
+import { LoadingState } from '@/components/loading-state';
 import { RequestError } from '@/components/request-error';
 import { LoadMore } from '@/components/load-more';
 import { usePages } from '@/lib/use-pages';
@@ -27,7 +28,7 @@ export function LabelsDialog({workspaceId,profile,onProfile,onDismiss}:PanelProp
       <div className="dialog-actions">{editing&&<button type="button" className="secondary-button" onClick={()=>{setEditing(null);setName('');save.reset();}}>Cancel edit</button>}<button className="primary-button" disabled={save.isPending||!name.trim()}>{save.isPending?'Saving…':editing?'Save label':'Create label'}</button></div>
     </form>
     <RequestError error={save.error}/><RequestError error={labels.error} onRetry={labels.refetch}/>
-    {labels.isPending&&<p role="status">Loading labels…</p>}
+    {labels.isPending&&<LoadingState inline label="Loading labels…"/>}
     <ul className="item-list">{labels.items.map(label=><li key={label.id}><span><span className="task-label-dot" style={{backgroundColor:label.color}}/>{label.name}</span><div className="item-actions"><button className="secondary-button" disabled={save.isPending} onClick={()=>{setEditing(label);setName(label.name);setColor(label.color);save.reset();}}>Edit</button><button className="secondary-button" disabled={save.isPending} onClick={()=>{setDeleting(label);remove.reset();}}>Remove</button></div></li>)}</ul>
     <LoadMore query={labels}/>
     <div className="dialog-actions"><button className="secondary-button" disabled={save.isPending||remove.isPending} onClick={onDismiss}>Done</button></div>

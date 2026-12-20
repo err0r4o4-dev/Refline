@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { AvatarGroup } from '@/components/avatar';
+import { LoadingState } from '@/components/loading-state';
 import { Icon,type IconName } from '@/components/icon';
 import { RequestError } from '@/components/request-error';
 import { usePages } from '@/lib/use-pages';
@@ -29,7 +30,7 @@ export function OverviewPanel(props:PanelProps) {
   const open=sortTasks(mine.items.filter(task=>task.status!=='done'),'due_date').slice(0,shown);
   const link=(section:string)=>`/workspaces/${workspaceId}/${section}`;
   return <section aria-labelledby="overview-title">
-    <div className="workspace-heading"><h1 id="overview-title">Overview</h1><div className="heading-actions">{members.items.length>0&&<AvatarGroup people={members.items.map(item=>({id:item.user.id,name:item.user.username}))} label="Workspace members"/>}<NewTaskButton {...props}/></div></div>
+    <div className="workspace-heading"><h1 id="overview-title">Overview</h1><div className="heading-actions">{members.items.length>0&&<AvatarGroup people={members.items.map(item=>({id:item.user.id,name:item.user.username,imageUrl:item.user.avatar_url}))} label="Workspace members"/>}<NewTaskButton {...props}/></div></div>
     <RequestError error={tasks.error} onRetry={()=>tasks.refetch()}/>
     <dl className="stats">
       <Stat label="Tasks completed" value={status('done')}><StatusIcon status="done"/></Stat>
@@ -40,12 +41,12 @@ export function OverviewPanel(props:PanelProps) {
     {(tasks.incomplete||mine.incomplete)&&<p role="status" className="task-notice">Some repositories could not be checked on GitHub, so their tasks are not counted.</p>}
     <div className="overview-grid">
       <Card title="Recent activity" icon="activity" href={link('activity')}>
-        {activity.isPending&&<p role="status">Loading activity…</p>}<RequestError error={activity.error} onRetry={()=>activity.refetch()}/>
+        {activity.isPending&&<LoadingState inline label="Loading activity…"/>}<RequestError error={activity.error} onRetry={()=>activity.refetch()}/>
         {activity.isSuccess&&!activity.items.length&&<p className="item-meta">No activity yet.</p>}
         <ol>{activity.items.slice(0,shown).map(item=><ActivityItem key={item.id} item={item} members={members.items} showDate/>)}</ol>
       </Card>
       <Card title="My tasks" icon="checkSquare" href={link('my-tasks')}>
-        {mine.isPending&&<p role="status">Loading tasks…</p>}<RequestError error={mine.error} onRetry={()=>mine.refetch()}/>
+        {mine.isPending&&<LoadingState inline label="Loading tasks…"/>}<RequestError error={mine.error} onRetry={()=>mine.refetch()}/>
         {mine.isSuccess&&!open.length&&<p className="item-meta">No open tasks are assigned to you.</p>}
         <ul className="overview-tasks">{open.map(task=><li key={task.id}><span className="item-meta">{task.display_id}</span><Link href={`${link('my-tasks')}?task=${task.id}`}>{task.title}</Link><LabelPills ids={task.label_ids} labels={labels.items}/><PriorityBadge priority={task.priority}/><span className="chip"><StatusIcon status={task.status}/>{statusNames[task.status]}</span></li>)}</ul>
       </Card>

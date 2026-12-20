@@ -222,3 +222,8 @@ type WorkspaceMember struct {
 	JoinedAt    time.Time
 	RemovedAt   pgtype.Timestamptz
 }
+
+type WorkspaceRepositoryBinding struct {
+	WorkspaceID  uuid.UUID
+	GithubRepoID int64
+}

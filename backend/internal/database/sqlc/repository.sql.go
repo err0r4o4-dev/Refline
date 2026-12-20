@@ -106,6 +106,30 @@ func (q *Queries) GetUsableRepositoryID(ctx context.Context, arg GetUsableReposi
 	return id, err
 }
 
+const listBoundGitHubRepositoryIDs = `-- name: ListBoundGitHubRepositoryIDs :many
+SELECT github_repo_id FROM repositories WHERE workspace_id = $1 ORDER BY github_repo_id
+`
+
+func (q *Queries) ListBoundGitHubRepositoryIDs(ctx context.Context, workspaceID uuid.UUID) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listBoundGitHubRepositoryIDs, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var github_repo_id int64
+		if err := rows.Scan(&github_repo_id); err != nil {
+			return nil, err
+		}
+		items = append(items, github_repo_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMemberRepositories = `-- name: ListMemberRepositories :many
 SELECT r.id, r.workspace_id, r.github_repo_id, r.owner_name, r.repo_name, r.default_branch,
     (CASE WHEN r.state = 'active' AND i.state <> 'active' THEN 'unavailable' ELSE r.state END)::text AS state

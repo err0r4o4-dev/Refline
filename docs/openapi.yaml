@@ -401,7 +401,7 @@
           "Workspaces"
         ],
         "operationId": "createWorkspace",
-        "summary": "Create a GitHub-managed workspace with its first repository and synchronized members",
+        "summary": "Create a GitHub-managed workspace with one permanent repository and synchronized members",
         "parameters": [
           {
             "$ref": "#/components/parameters/CsrfToken"
@@ -1121,7 +1121,8 @@
           "Repositories"
         ],
         "operationId": "listAvailableRepositories",
-        "summary": "Discover connectable GitHub repositories",
+        "summary": "Discover repositories available for initial binding or reconnection",
+        "description": "A bound workspace can discover only its existing associated repositories that are not currently usable. Legacy multiple associations are preserved.",
         "parameters": [
           {
             "$ref": "#/components/parameters/WorkspaceId"
@@ -1231,7 +1232,8 @@
           "Repositories"
         ],
         "operationId": "connectRepository",
-        "summary": "Connect authorized repository",
+        "summary": "Connect or reconnect an authorized workspace repository",
+        "description": "After a workspace has a repository association, another GitHub repository identity is rejected with 409 workspace_repository_bound. A disconnected or unavailable association can be reconnected using its original identity. Legacy additional associations remain accessible and reconnectable.",
         "parameters": [
           {
             "$ref": "#/components/parameters/WorkspaceId"
@@ -1935,7 +1937,7 @@
         ],
         "operationId": "updateTask",
         "summary": "Update task, primary repository, status or board position",
-        "description": "Version must match current task version. A repository change requires an active destination repository in the same workspace and the actor's necessary access to both repositories. While the current repository is not active, only a request that moves the task to an active repository is accepted; others return 409 repository_unavailable. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. If that task is no longer in the column, the request returns 409 board_changed. A repository change without before_task_id appends the task to the destination column.",
+        "description": "Version must match current task version. Repository changes are available only in legacy multi-repository workspaces and require an active existing destination repository and the actor's necessary access to both repositories. While the current repository is not active, only a valid move in a legacy workspace is accepted; other requests return 409 repository_unavailable. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. If that task is no longer in the column, the request returns 409 board_changed. A repository change without before_task_id appends the task to the destination column.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TaskId"
@@ -3809,7 +3811,7 @@
           "repository_id": {
             "type": "string",
             "format": "uuid",
-            "description": "Optional destination primary repository UUID v7 in the task's workspace."
+            "description": "Optional destination primary repository UUID v7 among existing associations in a legacy multi-repository workspace."
           },
           "task_type": {
             "$ref": "#/components/schemas/TaskType"

@@ -2,6 +2,7 @@
 
 import { useRef,useState } from 'react';
 import { Dialog } from '@/components/dialog';
+import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
@@ -91,14 +92,14 @@ export function BranchNameDialog({task,template,repositories,userId,busy,error,o
         {!selected&&<option value={repository}>Select an active repository</option>}
         {choices.map(repo=><option key={repo.id} value={repo.id}>{repo.owner_name}/{repo.repo_name}</option>)}
       </select>
-      {repositories.isPending&&<p role="status">Loading repositories…</p>}
+      {repositories.isPending&&<LoadingState inline label="Loading repositories…"/>}
       <RequestError error={repositories.error} onRetry={repositories.refetch}/><LoadMore query={repositories}/>
       <label htmlFor="branch-base">Base branch</label>
       <select id="branch-base" value={baseAvailable?base:''} disabled={!selected||branches.isPending||!!branches.error} onChange={event=>{setBaseChoice(event.target.value);setNotice('');}}>
         <option value="">Select a base branch</option>
         {selected&&branches.items.map(branch=><option key={branch.name} value={branch.name}>{branch.name}</option>)}
       </select>
-      {selected&&branches.isPending&&<p role="status">Loading base branches…</p>}
+      {selected&&branches.isPending&&<LoadingState inline label="Loading base branches…"/>}
       {selected&&!branches.isPending&&!branches.error&&!branches.items.length&&!branches.hasNextPage&&<p role="status">No base branches found.</p>}
       {selected&&<><RequestError error={branches.error} onRetry={branches.refetch}/><LoadMore query={branches}/></>}
       <label htmlFor="branch-type">Branch type</label>

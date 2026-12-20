@@ -104,6 +104,8 @@ func TestTaskManagementDisposable(t *testing.T) {
 	f.exec("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'viewer'),($1,$3,'member')", space.ID, viewer.id, member.id)
 	f.exec("INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'member')", other.ID, owner.id)
 	repo := decode[repository.Repository](t, owner.call("POST", base+"/repositories", `{"github_repo_id":"101","github_installation_id":"11"}`, 201))
+	f.seedLegacyRepository(space.ID, 102, 11, "acme", "web")
+	f.seedLegacyRepository(space.ID, 103, 12, "outside", "other")
 	destination := decode[repository.Repository](t, owner.call("POST", base+"/repositories", `{"github_repo_id":"102","github_installation_id":"11"}`, 201))
 	external := decode[repository.Repository](t, outside.call("POST", otherBase+"/repositories", `{"github_repo_id":"103","github_installation_id":"12"}`, 201))
 	label := decode[task.Label](t, owner.call("POST", base+"/labels", `{"name":"Backend","color":"#ff6b35"}`, 201))

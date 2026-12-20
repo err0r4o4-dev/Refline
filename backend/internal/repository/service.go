@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/errgroup"
@@ -35,6 +36,7 @@ const (
 var ErrStateChanged = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository state changed. Refresh and try again"}
 
 var errNotConnected = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not connected"}
+var errRepositoryBound = &apperr.Conflict{Code: "workspace_repository_bound", Message: "This workspace is already bound to a repository. Create a separate workspace for another repository."}
 
 type Repository struct {
 	ID            uuid.UUID `json:"id"`
@@ -250,7 +252,7 @@ func (s *Service) Available(ctx context.Context, actor, workspace uuid.UUID, lim
 		return Page[Candidate]{}, err
 	}
 	managed := workspace == uuid.Nil
-	var connected []int64
+	var connected, bound []int64
 	if workspace != uuid.Nil {
 		if err := requireManager(ctx, s.queries, actor, workspace); err != nil {
 			return Page[Candidate]{}, err
@@ -260,9 +262,16 @@ func (s *Service) Available(ctx context.Context, actor, workspace uuid.UUID, lim
 			return Page[Candidate]{}, err
 		}
 		connected, err = s.queries.ListUsableGitHubRepositoryIDs(ctx, workspace)
+		if err != nil {
+			return Page[Candidate]{}, err
+		}
+		bound, err = s.queries.ListBoundGitHubRepositoryIDs(ctx, workspace)
 	}
 	if err != nil {
 		return Page[Candidate]{}, err
+	}
+	if len(bound) > 0 && len(bound) == len(connected) {
+		return Page[Candidate]{Items: []Candidate{}}, nil
 	}
 	token, err := s.tokens.GitHubToken(ctx, actor)
 	if err != nil {
@@ -281,6 +290,16 @@ func (s *Service) Available(ctx context.Context, actor, workspace uuid.UUID, lim
 		if workspace != uuid.Nil {
 			if err := requireManager(ctx, s.queries, actor, workspace); err != nil {
 				return Page[Candidate]{}, err
+			}
+			current, err := s.queries.ListBoundGitHubRepositoryIDs(ctx, workspace)
+			if err != nil {
+				return Page[Candidate]{}, err
+			}
+			if len(current) > 0 {
+				page.Items = slices.DeleteFunc(page.Items, func(candidate Candidate) bool {
+					id, _ := strconv.ParseInt(candidate.GitHubRepoID, 10, 64)
+					return !slices.Contains(current, id)
+				})
 			}
 		}
 		return page, nil
@@ -302,7 +321,7 @@ func (s *Service) Available(ctx context.Context, actor, workspace uuid.UUID, lim
 		}
 		for ; at.offset < len(remotes); at.offset++ {
 			remote := remotes[at.offset]
-			if remote.Permission < Pull || (managed && remote.Permission < Admin) || slices.Contains(connected, remote.ID) {
+			if remote.Permission < Pull || (managed && remote.Permission < Admin) || slices.Contains(connected, remote.ID) || (len(bound) > 0 && !slices.Contains(bound, remote.ID)) {
 				continue
 			}
 			if len(page.Items) == limit {
@@ -387,6 +406,9 @@ func (s *Service) Connect(ctx context.Context, actor, workspace uuid.UUID, insta
 	if err := requireManager(ctx, s.queries, actor, workspace); err != nil {
 		return Repository{}, err
 	}
+	if err := checkRepositoryBinding(ctx, s.queries, workspace, githubID); err != nil {
+		return Repository{}, err
+	}
 	token, err := s.tokens.GitHubToken(ctx, actor)
 	if err != nil {
 		return Repository{}, err
@@ -418,6 +440,9 @@ func (s *Service) Connect(ctx context.Context, actor, workspace uuid.UUID, insta
 	if err := requireManager(ctx, q, actor, workspace); err != nil {
 		return Repository{}, err
 	}
+	if err := checkRepositoryBinding(ctx, q, workspace, githubID); err != nil {
+		return Repository{}, err
+	}
 	managed, err := q.IsGitHubManaged(ctx, workspace)
 	if err != nil {
 		return Repository{}, err
@@ -437,6 +462,10 @@ func (s *Service) Connect(ctx context.Context, actor, workspace uuid.UUID, insta
 	row, err := q.UpsertRepository(ctx, sqlc.UpsertRepositoryParams{ID: repositoryID, WorkspaceID: workspace, InstallationID: installationID, GithubRepoID: githubID,
 		OwnerName: remote.Owner, RepoName: remote.Name, DefaultBranch: pgtype.Text{String: remote.DefaultBranch, Valid: remote.DefaultBranch != ""}})
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23514" && pgErr.ConstraintName == "workspace_repository_binding" {
+			return Repository{}, errRepositoryBound
+		}
 		return Repository{}, err
 	}
 	if managed {
@@ -452,6 +481,17 @@ func (s *Service) Connect(ctx context.Context, actor, workspace uuid.UUID, insta
 	}
 	s.fresh.forgetWorkspace(workspace)
 	return merge(row.ID, workspace, row.State, remote), nil
+}
+
+func checkRepositoryBinding(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, githubID int64) error {
+	bound, err := q.ListBoundGitHubRepositoryIDs(ctx, workspace)
+	if err != nil {
+		return err
+	}
+	if len(bound) > 0 && !slices.Contains(bound, githubID) {
+		return errRepositoryBound
+	}
+	return nil
 }
 
 func record(ctx context.Context, q *sqlc.Queries, actor, workspace, id uuid.UUID, action string, remote Remote) error {

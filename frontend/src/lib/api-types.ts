@@ -117,7 +117,7 @@ export interface paths {
         /** List accessible workspaces */
         get: operations["listWorkspaces"];
         put?: never;
-        /** Create a GitHub-managed workspace with its first repository and synchronized members */
+        /** Create a GitHub-managed workspace with one permanent repository and synchronized members */
         post: operations["createWorkspace"];
         delete?: never;
         options?: never;
@@ -284,7 +284,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Discover connectable GitHub repositories */
+        /**
+         * Discover repositories available for initial binding or reconnection
+         * @description A bound workspace can discover only its existing associated repositories that are not currently usable. Legacy multiple associations are preserved.
+         */
         get: operations["listAvailableRepositories"];
         put?: never;
         post?: never;
@@ -304,7 +307,10 @@ export interface paths {
         /** List authorized connected repositories */
         get: operations["listRepositories"];
         put?: never;
-        /** Connect authorized repository */
+        /**
+         * Connect or reconnect an authorized workspace repository
+         * @description After a workspace has a repository association, another GitHub repository identity is rejected with 409 workspace_repository_bound. A disconnected or unavailable association can be reconnected using its original identity. Legacy additional associations remain accessible and reconnectable.
+         */
         post: operations["connectRepository"];
         delete?: never;
         options?: never;
@@ -427,7 +433,7 @@ export interface paths {
         head?: never;
         /**
          * Update task, primary repository, status or board position
-         * @description Version must match current task version. A repository change requires an active destination repository in the same workspace and the actor's necessary access to both repositories. While the current repository is not active, only a request that moves the task to an active repository is accepted; others return 409 repository_unavailable. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. If that task is no longer in the column, the request returns 409 board_changed. A repository change without before_task_id appends the task to the destination column.
+         * @description Version must match current task version. Repository changes are available only in legacy multi-repository workspaces and require an active existing destination repository and the actor's necessary access to both repositories. While the current repository is not active, only a valid move in a legacy workspace is accepted; other requests return 409 repository_unavailable. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. If that task is no longer in the column, the request returns 409 board_changed. A repository change without before_task_id appends the task to the destination column.
          */
         patch: operations["updateTask"];
         trace?: never;
@@ -894,7 +900,7 @@ export interface components {
         TaskUpdate: {
             /**
              * Format: uuid
-             * @description Optional destination primary repository UUID v7 in the task's workspace.
+             * @description Optional destination primary repository UUID v7 among existing associations in a legacy multi-repository workspace.
              */
             repository_id?: string;
             task_type?: components["schemas"]["TaskType"];

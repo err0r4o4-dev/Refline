@@ -1,6 +1,6 @@
 # Refline
 
-Refline is a developer workspace that connects GitHub repositories, team tasks and AI-assisted Git branch naming. Teams can organize work on a Kanban board, assign tasks, review a proposed branch name and create that branch on GitHub from Refline.
+Refline is a developer workspace that connects GitHub repositories, team tasks and AI-assisted Git branch naming. Each new workspace belongs to one GitHub repository and preserves that association when reconnecting. Teams can organize work on a Kanban board, assign tasks, review a proposed branch name and create that branch on GitHub from Refline.
 
 ## Project status
 

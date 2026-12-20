@@ -2,6 +2,7 @@
 
 import { useRef,useState } from 'react';
 import { Icon } from '@/components/icon';
+import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
@@ -65,7 +66,7 @@ export function BranchOperationCard({branch,repository,onRefresh}:{branch:Branch
 export function BranchOperations({path,queryKey,repositories,emptyMessage='No branches linked'}:{path:string;queryKey:readonly unknown[];repositories:Repository[];emptyMessage?:string}) {
   const list=usePages<BranchOperation>(queryKey,path);
   return <div className="branch-operations">
-    {list.isPending&&<p role="status" className="item-meta">Loading branch operations…</p>}
+    {list.isPending&&<LoadingState inline label="Loading branch operations…"/>}
     <RequestError error={list.error} onRetry={list.refetch}/>
     {list.isSuccess&&!list.items.length&&!list.hasNextPage&&<p className="item-meta">{emptyMessage}</p>}
     {list.items.map(branch=>{const repo=repositories.find(item=>item.id===branch.repository_id);return <BranchOperationCard key={branch.id} branch={branch} repository={repo?`${repo.owner_name}/${repo.repo_name}`:undefined} onRefresh={async()=>{await api<BranchOperation>(`branches/${branch.id}`);await list.refetch();}}/>;})}

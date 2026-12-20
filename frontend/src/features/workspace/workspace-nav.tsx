@@ -15,6 +15,6 @@ export function WorkspaceNav({id,workspace,section,profile,account,repository,re
       <p className="sidebar-label" aria-hidden="true">{group.label}</p>
       {group.items.map(item=><Link key={item.id} href={`/workspaces/${id}/${item.id}${repository?`?repository=${encodeURIComponent(repository)}`:''}`} aria-current={item.id===section?'page':undefined} onClick={onNavigate}><Icon name={item.icon}/>{item.label}</Link>)}
     </div>)}</nav>}
-    <div className="sidebar-profile"><Avatar id={profile.user.id} name={profile.user.username}/><strong>{profile.user.username}</strong><button type="button" className="icon-button" title="Sign out" disabled={account.logout.isPending} onClick={()=>account.logout.mutate()}><Icon name="signOut"/><span className="sr-only">Sign out</span></button></div>
+    <div className="sidebar-profile"><Avatar id={profile.user.id} name={profile.user.username} imageUrl={profile.user.avatar_url}/><strong>{profile.user.username}</strong><button type="button" className="icon-button" title="Sign out" disabled={account.logout.isPending} onClick={()=>account.logout.mutate()}><Icon name="signOut"/><span className="sr-only">Sign out</span></button></div>
   </>;
 }

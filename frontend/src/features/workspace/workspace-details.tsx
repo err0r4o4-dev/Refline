@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect,useRef,useState } from 'react';
 import { useMutation,useQueryClient,type InfiniteData } from '@tanstack/react-query';
 import { ConfirmDialog } from '@/components/dialog';
+import { LoadingState } from '@/components/loading-state';
 import { api,APIError,withCurrentSession,type Profile,type WorkspacePage } from '../auth/api';
 import { useWorkspaceSettings } from './use-workspace-settings';
 
@@ -28,7 +29,7 @@ export function WorkspaceDetails({id,profile,onProfile,onClose,onArchived}:{id:s
   const expired=[detail.error,update.error].some(err=>err instanceof APIError && err.status===401);
   return <><dialog ref={dialog} className="workspace-dialog" aria-labelledby="details-title" onClose={onClose} onCancel={event=>{if(update.isPending||archive.isPending)event.preventDefault();}}>
     <h2 id="details-title">Workspace details</h2>
-    {detail.isPending && <p role="status">Loading workspace…</p>}
+    {detail.isPending && <LoadingState inline label="Loading workspace…"/>}
     {expired && <div role="alert"><p className="form-error">Session expired. Sign in again to continue.</p><Link className="primary-button" href="/login">Sign in</Link></div>}
     {detail.error && !expired && <div role="alert"><p className="form-error">{detail.error.message}</p><button className="secondary-button" onClick={()=>detail.refetch()}>Retry</button></div>}
     {detail.data && !expired && <form onSubmit={submit}>

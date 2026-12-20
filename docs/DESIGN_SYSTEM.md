@@ -80,7 +80,7 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 - Branch suggestions use an explicit pending or suggested label until creation is verified.
 - The Git Branch section presents base selection, proposed name, optional simple branch diagram, regenerate and create actions.
 - Board/List switch, filters and New task remain discoverable.
-- Select the first connected repository by default and display its name in the sidebar. Preserve the selected repository during workspace navigation and use it to filter task and branch pages. Keep other loaded repositories available for selection, including disconnected repositories for task history.
+- Show the workspace repository name in the sidebar and use it to filter task and branch pages. Legacy multi-repository workspaces may select among their existing associations. In Settings > Integrations, display the bound repository and its connection status. Offer reconnection when needed; omit the add-repository action. Show search and repository-state filters only for legacy workspaces with multiple visible repositories.
 - Offer a curated label color palette in the UI, accept six-digit hexadecimal colors and calculate a contrast-safe label text color for the selected background.
 
 ## Popup input rules

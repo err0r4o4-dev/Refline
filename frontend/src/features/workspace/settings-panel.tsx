@@ -72,7 +72,7 @@ function Integrations({workspaceId,role,profile}:Props) {
 function ProfileSettings({profile,account}:Props) {
   return <>
     <div className="panel-card settings-card"><div className="settings-intro"><h2>Personal profile</h2><p>Your profile comes from your GitHub account.</p></div>
-      <div className="profile-summary"><Avatar id={profile.user.id} name={profile.user.username}/><div><strong>{profile.user.username}</strong><a href={`https://github.com/${encodeURIComponent(profile.user.username)}`} target="_blank" rel="noreferrer">View GitHub profile<Icon name="external"/></a></div></div></div>
+      <div className="profile-summary"><Avatar id={profile.user.id} name={profile.user.username} imageUrl={profile.user.avatar_url}/><div><strong>{profile.user.username}</strong><a href={`https://github.com/${encodeURIComponent(profile.user.username)}`} target="_blank" rel="noreferrer">View GitHub profile<Icon name="external"/></a></div></div></div>
     <div className="panel-card settings-card"><div className="settings-intro"><h2>Account</h2><p>You sign in to Refline with GitHub.</p></div>
       <div className="settings-actions"><p>Sign out of Refline on this device.</p><button type="button" className="secondary-button" disabled={account.logout.isPending} onClick={()=>account.logout.mutate()}>Sign out</button></div></div>
   </>;

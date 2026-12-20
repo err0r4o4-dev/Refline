@@ -378,6 +378,30 @@ func (f fixture04) count(query string, args ...any) int {
 	return value
 }
 
+// seedLegacyRepository recreates a historical disconnected association in the disposable fixture
+// using the schema that preceded permanent repository binding, then reapplies the migration.
+func (f fixture04) seedLegacyRepository(workspaceID uuid.UUID, githubID, installationID int64, owner, name string) {
+	f.t.Helper()
+	db, err := sql.Open("pgx", f.pool.Config().ConnString())
+	if err != nil {
+		f.t.Fatal("open disposable legacy fixture")
+	}
+	defer db.Close()
+	migrator, err := goose.NewProvider(goose.DialectPostgres, db, migrations.Files)
+	if err != nil {
+		f.t.Fatal("initialize legacy fixture migration")
+	}
+	if _, err := migrator.DownTo(f.ctx, 7); err != nil {
+		f.t.Fatal("restore pre-binding fixture schema", err)
+	}
+	f.exec(`INSERT INTO github_installations(id,workspace_id,github_installation_id) VALUES(uuidv7(),$1,$2) ON CONFLICT(workspace_id,github_installation_id) DO NOTHING`, workspaceID, installationID)
+	f.exec(`INSERT INTO repositories(id,workspace_id,installation_id,github_repo_id,owner_name,repo_name,default_branch,state)
+		SELECT uuidv7(),$1,id,$3,$4,$5,'main','disconnected' FROM github_installations WHERE workspace_id=$1 AND github_installation_id=$2`, workspaceID, installationID, githubID, owner, name)
+	if _, err := migrator.Up(f.ctx); err != nil {
+		f.t.Fatal("reapply repository binding migration", err)
+	}
+}
+
 func (f fixture04) deliver(event, delivery, body string, secret []byte, want int) {
 	f.t.Helper()
 	mac := hmac.New(sha256.New, secret)
@@ -519,6 +543,52 @@ func TestRepositoryMemberWebhookDisposable(t *testing.T) {
 	if code(t, connect(a, 101, 11, 409)) != "already_connected" {
 		t.Fatal("duplicate connection must conflict")
 	}
+	if code(t, connect(a, 102, 11, 409)) != "workspace_repository_bound" {
+		t.Fatal("workspace accepted an additional repository")
+	}
+	if available := decode[repository.Page[repository.Candidate]](t, a.call("GET", base+"/repositories/available", "", 200)); len(available.Items) != 0 || available.NextCursor != nil {
+		t.Fatal("a bound workspace offered an unrelated repository")
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO repositories(id,workspace_id,installation_id,github_repo_id,owner_name,repo_name) SELECT uuidv7(),$1,id,102,'acme','web' FROM github_installations WHERE workspace_id=$1 LIMIT 1", space.ID); !violates(err, "23514", "workspace_repository_binding") {
+		t.Fatal("database accepted an additional repository")
+	}
+	// Concurrent first connections must leave exactly one association.
+	raceSpace := decode[workspace.Workspace](t, a.call("POST", "workspaces", `{"name":"Binding race","slug":"binding-race"}`, 201))
+	racePath := "workspaces/" + raceSpace.ID.String() + "/repositories"
+	raceResults := make(chan *httptest.ResponseRecorder, 2)
+	for _, repoID := range []int64{101, 102} {
+		go func() {
+			raceResults <- a.send("POST", racePath, fmt.Sprintf(`{"github_repo_id":"%d","github_installation_id":"11"}`, repoID))
+		}()
+	}
+	firstResult, secondResult := <-raceResults, <-raceResults
+	if firstResult.Code == 201 {
+		firstResult, secondResult = secondResult, firstResult
+	}
+	if firstResult.Code != 409 || code(t, firstResult.Body.Bytes()) != "workspace_repository_bound" || secondResult.Code != 201 || f.count("SELECT count(*) FROM repositories WHERE workspace_id=$1", raceSpace.ID) != 1 {
+		t.Fatalf("concurrent binding responses %d, %d", firstResult.Code, secondResult.Code)
+	}
+	// Database writers outside the Go service are serialized by the binding constraint too.
+	dbRace := decode[workspace.Workspace](t, a.call("POST", "workspaces", `{"name":"Database binding race","slug":"db-binding-race"}`, 201))
+	f.exec("INSERT INTO github_installations(id,workspace_id,github_installation_id) VALUES(uuidv7(),$1,11)", dbRace.ID)
+	dbResults := make(chan error, 2)
+	for _, repoID := range []int64{101, 102} {
+		go func() {
+			_, err := pool.Exec(ctx, "INSERT INTO repositories(id,workspace_id,installation_id,github_repo_id,owner_name,repo_name) SELECT uuidv7(),$1,id,$2,'acme','fixture' FROM github_installations WHERE workspace_id=$1", dbRace.ID, repoID)
+			dbResults <- err
+		}()
+	}
+	firstErr, secondErr := <-dbResults, <-dbResults
+	if firstErr == nil {
+		firstErr, secondErr = secondErr, firstErr
+	}
+	if !violates(firstErr, "23514", "workspace_repository_binding") || secondErr != nil || f.count("SELECT count(*) FROM repositories WHERE workspace_id=$1", dbRace.ID) != 1 {
+		t.Fatal("database did not serialize concurrent bindings")
+	}
+	resetLimits()
+	// Existing associations are retained and can reconnect after the binding migration.
+	f.seedLegacyRepository(space.ID, 102, 11, "acme", "web")
+	f.seedLegacyRepository(space.ID, 103, 12, "owner", "personal")
 	web := decode[repository.Repository](t, connect(a, 102, 11, 201))
 	personal := decode[repository.Repository](t, connect(a, 103, 12, 201))
 
