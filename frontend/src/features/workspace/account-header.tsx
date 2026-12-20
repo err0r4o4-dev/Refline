@@ -6,6 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect,useId,useRef,useState } from 'react';
+import { Avatar } from '@/components/avatar';
 import { Icon } from '@/components/icon';
 import { RequestError } from '@/components/request-error';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -48,7 +49,7 @@ export function AccountHeader(props:AccountProps) {
     <ThemeToggle disabled={changeTheme.isPending} onChange={theme=>changeTheme.mutate(theme)}/>
     <div ref={container} className="workspace-account" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false);}} onKeyDown={event=>{if(open&&event.key==='Escape'){event.stopPropagation();setOpen(false);trigger.current?.focus();}}}>
       <button ref={trigger} type="button" className="workspace-account-trigger" aria-expanded={open} aria-controls={panelId} onClick={()=>setOpen(value=>!value)}>
-        <Icon name="user"/><span>{props.profile.user.username}</span><Icon name="chevron"/>
+        <Avatar decorative id={props.profile.user.id} name={props.profile.user.username} imageUrl={props.profile.user.avatar_url}/><span>{props.profile.user.username}</span><Icon name="chevron"/>
       </button>
       <div id={panelId} className="workspace-account-panel" hidden={!open}>
         <button type="button" className="workspace-account-signout" disabled={logout.isPending} onClick={()=>logout.mutate()}><Icon name="signOut"/>{logout.isPending?'Signing out…':'Sign out'}</button>

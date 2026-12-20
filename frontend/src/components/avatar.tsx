@@ -16,10 +16,11 @@ export function tone(id:string) {
 
 export type Person={id:string;name:string;imageUrl?:string|null};
 
-export function Avatar({id,name,imageUrl}:Person) {
+// decorative hides the avatar when the surrounding control already carries the name.
+export function Avatar({id,name,imageUrl,decorative=false}:Person&{decorative?:boolean}) {
   const [failedUrl,setFailedUrl]=useState<string|null>(null);
   const picture=imageUrl&&imageUrl!==failedUrl?imageUrl:null;
-  return <span className="avatar" data-tone={tone(id)} role="img" aria-label={name} title={name}>
+  return <span className="avatar" data-tone={tone(id)} {...(decorative?{'aria-hidden':true}:{role:'img','aria-label':name,title:name})}>
     {picture?<Image src={picture} alt="" width={28} height={28} unoptimized referrerPolicy="no-referrer" onError={()=>setFailedUrl(picture)}/>:initials(name)}
   </span>;
 }

@@ -87,51 +87,38 @@ it('focuses the task search with the shortcut except while a dialog is open',asy
   fireEvent.keyDown(document,{key:'k',ctrlKey:true});
   expect(document.activeElement).toBe(search);
   search.blur();
-  await screen.findByRole('option',{name:'codeend/api-service'});
-  fireEvent.change(screen.getByRole('combobox',{name:'Repository'}),{target:{value:repository.id}});
-  fireEvent.click(screen.getByRole('button',{name:'New task'}));
+  const newTask=screen.getByRole<HTMLButtonElement>('button',{name:'New task'});
+  await waitFor(()=>expect(newTask.disabled).toBe(false));
+  fireEvent.click(newTask);
   fireEvent.keyDown(document,{key:'k',ctrlKey:true});
   expect(document.activeElement).not.toBe(search);
 });
 
 it.each(['board','my-tasks'] as const)('selects the connected repository automatically on %s',async section=>{
   mount(section);
-  await screen.findByRole('option',{name:'codeend/api-service'});
   const newTask=await screen.findByRole<HTMLButtonElement>('button',{name:'New task'});
-  const addButtons=screen.queryAllByRole<HTMLButtonElement>('button',{name:/^Add .*task/});
-  const selector=screen.getByRole('combobox',{name:'Repository'});
-  expect((selector as HTMLSelectElement).value).toBe(repository.id);
-  expect(screen.queryByRole('option',{name:'All repositories'})).toBeNull();
   await waitFor(()=>expect(newTask.disabled).toBe(false));
-  expect(addButtons.every(button=>!button.disabled)).toBe(true);
-  fireEvent.change(selector,{target:{value:'repo-2'}});
-  expect(newTask.disabled).toBe(true);
-  fireEvent.change(selector,{target:{value:repository.id}});
-  expect(newTask.disabled).toBe(false);
-  expect(addButtons.every(button=>!button.disabled)).toBe(true);
+  expect(screen.queryAllByRole<HTMLButtonElement>('button',{name:/^Add .*task/}).every(button=>!button.disabled)).toBe(true);
   fireEvent.click(newTask);
   const dialog=screen.getByRole('dialog',{name:'New task'});
   expect(within(dialog).getByRole<HTMLSelectElement>('combobox',{name:'Repository'}).value).toBe(repository.id);
-  fireEvent.click(within(dialog).getByRole('button',{name:'Cancel'}));
-  fireEvent.change(selector,{target:{value:'repo-2'}});
-  expect(newTask.disabled).toBe(true);
-  expect(addButtons.every(button=>button.disabled)).toBe(true);
 });
 
-it('shows task search only with tasks and the repository selector in the sidebar',async()=>{
+it('shows task search only with tasks and the workspace switcher without a repository selector in the sidebar',async()=>{
   mount('activity');
   await screen.findByRole('navigation',{name:'Workspace'});
   expect(screen.queryByRole('searchbox')).toBeNull();
-  expect(within(screen.getByRole('complementary',{name:'Sidebar'})).getByRole('combobox',{name:'Repository'})).toBeTruthy();
+  const sidebar=within(screen.getByRole('complementary',{name:'Sidebar'}));
+  expect(await sidebar.findByRole('option',{name:'CodeEnd Studio'})).toBeTruthy();
+  expect(sidebar.getByRole<HTMLSelectElement>('combobox',{name:'Workspace'}).value).toBe(id);
+  expect(sidebar.queryByRole('combobox',{name:'Repository'})).toBeNull();
 });
 
-it('filters by the repository chosen in the sidebar and sorts the cards',async()=>{
+it('filters by the connected repository and sorts the cards',async()=>{
   mount();
   await screen.findByText('First task');
-  await screen.findByRole('option',{name:'codeend/api-service'});
   await waitFor(()=>expect(taskQueries.at(-1)).toContain(`repository_id=${repository.id}`));
   expect(taskQueries.every(query=>new URLSearchParams(query).has('repository_id'))).toBe(true);
-  fireEvent.change(screen.getByRole('combobox',{name:'Repository'}),{target:{value:repository.id}});
   await waitFor(()=>expect(taskQueries.at(-1)).toContain(`repository_id=${repository.id}`));
   const titles=()=>screen.getAllByRole('button',{name:/^Open REF-/}).map(button=>button.textContent);
   await waitFor(()=>expect(titles()).toEqual(['First task','Second task']));
@@ -149,9 +136,9 @@ it('changes the status from the detail panel',async()=>{
 
 it('requires task type on creation and sends the selected type',async()=>{
   mount();
-  await screen.findByRole('option',{name:'codeend/api-service'});
-  fireEvent.change(screen.getByRole('combobox',{name:'Repository'}),{target:{value:repository.id}});
-  fireEvent.click(screen.getByRole('button',{name:'New task'}));
+  const newTask=await screen.findByRole<HTMLButtonElement>('button',{name:'New task'});
+  await waitFor(()=>expect(newTask.disabled).toBe(false));
+  fireEvent.click(newTask);
   const dialog=within(screen.getByRole('dialog',{name:'New task'}));
   fireEvent.change(dialog.getByLabelText('Title'),{target:{value:'New feature'}});
   fireEvent.click(dialog.getByRole('button',{name:'Create task'}));
@@ -223,24 +210,19 @@ it('opens the task named in the link and groups my tasks by due date',async()=>{
 
 it('keeps the selected repository in workspace navigation',async()=>{
   mount();
-  await screen.findByRole('option',{name:'codeend/api-service'});
-  const nav=screen.getByRole('navigation',{name:'Workspace'});
-  expect(within(nav).getByRole('link',{name:'Branches'}).getAttribute('href')).toBe(`/workspaces/${id}/branches?repository=${repository.id}`);
-  fireEvent.change(screen.getByRole('combobox',{name:'Repository'}),{target:{value:'repo-2'}});
-  expect(within(nav).getByRole('link',{name:'Branches'}).getAttribute('href')).toBe(`/workspaces/${id}/branches?repository=repo-2`);
+  const nav=await screen.findByRole('navigation',{name:'Workspace'});
+  await waitFor(()=>expect(within(nav).getByRole('link',{name:'Branches'}).getAttribute('href')).toBe(`/workspaces/${id}/branches?repository=${repository.id}`));
 });
 
 it('selects the repository of a task opened from a link',async()=>{
   mount('my-tasks','owner','task-3');
   expect(await screen.findByRole('complementary',{name:'Details of REF-003'})).toBeTruthy();
-  expect((screen.getByRole('combobox',{name:'Repository'}) as HTMLSelectElement).value).toBe('repo-2');
+  expect(within(screen.getByRole('navigation',{name:'Workspace'})).getByRole('link',{name:'Branches'}).getAttribute('href')).toBe(`/workspaces/${id}/branches?repository=repo-2`);
   expect(taskQueries.every(query=>new URLSearchParams(query).get('repository_id')==='repo-2')).toBe(true);
 });
 
-it('disables the repository selector when the workspace has no repositories',async()=>{
+it('disables task creation when the workspace has no repositories',async()=>{
   mount('board','owner',undefined,[]);
-  expect(await screen.findByRole('option',{name:'No repository'})).toBeTruthy();
-  expect((screen.getByRole('combobox',{name:'Repository'}) as HTMLSelectElement).disabled).toBe(true);
   expect((await screen.findByRole('button',{name:'New task'}) as HTMLButtonElement).disabled).toBe(true);
 });
 

@@ -141,7 +141,11 @@
 .workspace-header-actions { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; }
 .workspace-account { position: relative; min-width: 0; max-width: 100%; }
 .workspace-account-trigger, .workspace-account-signout { display: flex; align-items: center; gap: 8px; min-height: var(--control); padding: 6px 10px; border-radius: 7px; color: var(--text); font-weight: 550; cursor: pointer; text-align: start; }
-.workspace-account-trigger { max-width: 100%; border: 1px solid var(--border); }
+.workspace-account-trigger { max-width: 100%; gap: 10px; padding: 4px 8px 4px 4px; border: 0; border-radius: 999px; background: transparent; }
+.workspace-account-trigger .avatar { width: 32px; height: 32px; }
+.workspace-account-trigger > .icon { width: 16px; height: 16px; color: var(--text-muted); transition: transform .15s; }
+.workspace-account-trigger[aria-expanded='true'] > .icon { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .workspace-account-trigger > .icon { transition: none; } }
 .workspace-account-trigger span { min-width: 0; overflow-wrap: anywhere; }
 .workspace-account-trigger:hover, .workspace-account-trigger[aria-expanded='true'], .workspace-account-signout:hover { background: var(--surface-muted); }
 .workspace-account-panel { position: absolute; inset-inline-end: 0; top: calc(100% + 8px); z-index: 20; width: min(240px, 100cqw); padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / .12); }
