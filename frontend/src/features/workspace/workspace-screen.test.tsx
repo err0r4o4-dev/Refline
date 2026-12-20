@@ -77,7 +77,7 @@ it('offers sign in when the session expires while saving a workspace',async()=>{
   expect(await screen.findByRole('link',{name:'Sign in'})).toBeTruthy();
 });
 
-function route(handlers:Record<string,(options?:RequestInit)=>Response>) {
+function route(handlers:Record<string,(options?:RequestInit)=>Response|Promise<Response>>) {
   const fetcher=vi.fn(async (path:RequestInfo|URL,options?:RequestInit)=>{
     const key=`${options?.method??'GET'} ${String(path).replace('/api/v1/','')}`;
     const handler=handlers[key];
@@ -163,6 +163,24 @@ it('reports theme and sign out failures without leaving the page',async()=>{
   fireEvent.click(screen.getByRole('button',{name:'Sign out'}));
   expect(await screen.findByText('Sign out unavailable')).toBeTruthy();
   expect(screen.getByRole('button',{name:'Sign out'})).toBeTruthy();
+});
+
+// A natively disabled button loses focus in Chrome, and that blur used to close the account menu mid-save.
+it('keeps the account menu open and the theme button focusable while the theme saves',async()=>{
+  let finish:(response:Response)=>void=()=>{};
+  route({'GET workspaces':listed,'PATCH me':()=>new Promise<Response>(resolve=>{finish=resolve;})});
+  mount();
+  const account=screen.getByRole('button',{name:profile.user.username});
+  fireEvent.click(account);
+  const theme=screen.getByRole('button',{name:'Switch between light and dark'});
+  theme.focus();
+  fireEvent.click(theme);
+  await waitFor(()=>expect(theme.getAttribute('aria-disabled')).toBe('true'));
+  expect(theme.hasAttribute('disabled')).toBe(false);
+  expect(account.getAttribute('aria-expanded')).toBe('true');
+  finish(Response.json({...profile,theme:'dark'}));
+  await waitFor(()=>expect(theme.getAttribute('aria-disabled')).toBe('false'));
+  expect(account.getAttribute('aria-expanded')).toBe('true');
 });
 
 it('opens account actions from the username and dismisses them with Escape or an outside click',async()=>{
