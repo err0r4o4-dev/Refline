@@ -31,7 +31,7 @@ export function WorkspaceHub({initialProfile,id,section,taskId}:{initialProfile:
   const loaded=workspace.isSuccess;
   const userId=profile.user.id;
   useEffect(()=>{if(loaded)recordOpened(userId,id);},[loaded,userId,id]);
-  const props={workspaceId:id,role:workspace.data?.role??'viewer',profile,onProfile:setProfile};
+  const props={workspaceId:id,githubManaged:workspace.data?.github_managed,role:workspace.data?.role??'viewer',profile,onProfile:setProfile};
   const tasks=section==='board'||section==='my-tasks';
   const nav={id,workspace:workspace.data,section,profile,account,repositories:<RepositorySelect all={section!=='branches'} workspaceId={id} profile={profile} value={repository} onChange={setRepository}/>};
   return <div className="hub">

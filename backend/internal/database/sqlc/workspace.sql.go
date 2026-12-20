@@ -14,7 +14,7 @@ import (
 )
 
 const getAccessibleWorkspace = `-- name: GetAccessibleWorkspace :one
-SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at
+SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at, EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = w.id) AS github_managed
 FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
 WHERE w.id = $1 AND m.user_id = $2
   AND m.removed_at IS NULL AND w.archived_at IS NULL
@@ -33,6 +33,7 @@ type GetAccessibleWorkspaceRow struct {
 	BranchTemplate string
 	Role           string
 	CreatedAt      time.Time
+	GithubManaged  bool
 }
 
 func (q *Queries) GetAccessibleWorkspace(ctx context.Context, arg GetAccessibleWorkspaceParams) (GetAccessibleWorkspaceRow, error) {
@@ -46,6 +47,7 @@ func (q *Queries) GetAccessibleWorkspace(ctx context.Context, arg GetAccessibleW
 		&i.BranchTemplate,
 		&i.Role,
 		&i.CreatedAt,
+		&i.GithubManaged,
 	)
 	return i, err
 }
@@ -101,7 +103,7 @@ func (q *Queries) InsertWorkspace(ctx context.Context, arg InsertWorkspaceParams
 }
 
 const listAccessibleWorkspaces = `-- name: ListAccessibleWorkspaces :many
-SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at
+SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at, EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = w.id) AS github_managed
 FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
 WHERE m.user_id = $1 AND m.removed_at IS NULL AND w.archived_at IS NULL
   AND ($2::uuid IS NULL OR w.id > $2::uuid)
@@ -122,6 +124,7 @@ type ListAccessibleWorkspacesRow struct {
 	BranchTemplate string
 	Role           string
 	CreatedAt      time.Time
+	GithubManaged  bool
 }
 
 func (q *Queries) ListAccessibleWorkspaces(ctx context.Context, arg ListAccessibleWorkspacesParams) ([]ListAccessibleWorkspacesRow, error) {
@@ -141,6 +144,7 @@ func (q *Queries) ListAccessibleWorkspaces(ctx context.Context, arg ListAccessib
 			&i.BranchTemplate,
 			&i.Role,
 			&i.CreatedAt,
+			&i.GithubManaged,
 		); err != nil {
 			return nil, err
 		}
@@ -153,7 +157,7 @@ func (q *Queries) ListAccessibleWorkspaces(ctx context.Context, arg ListAccessib
 }
 
 const lockAccessibleWorkspace = `-- name: LockAccessibleWorkspace :one
-SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at
+SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at, EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = w.id) AS github_managed
 FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
 WHERE w.id = $1 AND m.user_id = $2
   AND m.removed_at IS NULL AND w.archived_at IS NULL
@@ -173,6 +177,7 @@ type LockAccessibleWorkspaceRow struct {
 	BranchTemplate string
 	Role           string
 	CreatedAt      time.Time
+	GithubManaged  bool
 }
 
 func (q *Queries) LockAccessibleWorkspace(ctx context.Context, arg LockAccessibleWorkspaceParams) (LockAccessibleWorkspaceRow, error) {
@@ -186,6 +191,7 @@ func (q *Queries) LockAccessibleWorkspace(ctx context.Context, arg LockAccessibl
 		&i.BranchTemplate,
 		&i.Role,
 		&i.CreatedAt,
+		&i.GithubManaged,
 	)
 	return i, err
 }
@@ -196,7 +202,7 @@ UPDATE workspaces w SET name = COALESCE($1, w.name),
 FROM workspace_members m
 WHERE w.id = $3 AND m.workspace_id = w.id AND m.user_id = $4
   AND m.removed_at IS NULL AND m.role IN ('owner', 'admin') AND w.archived_at IS NULL
-RETURNING w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at
+RETURNING w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at, EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = w.id) AS github_managed
 `
 
 type UpdateAccessibleWorkspaceParams struct {
@@ -214,6 +220,7 @@ type UpdateAccessibleWorkspaceRow struct {
 	BranchTemplate string
 	Role           string
 	CreatedAt      time.Time
+	GithubManaged  bool
 }
 
 func (q *Queries) UpdateAccessibleWorkspace(ctx context.Context, arg UpdateAccessibleWorkspaceParams) (UpdateAccessibleWorkspaceRow, error) {
@@ -232,6 +239,7 @@ func (q *Queries) UpdateAccessibleWorkspace(ctx context.Context, arg UpdateAcces
 		&i.BranchTemplate,
 		&i.Role,
 		&i.CreatedAt,
+		&i.GithubManaged,
 	)
 	return i, err
 }

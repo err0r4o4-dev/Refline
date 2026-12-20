@@ -76,6 +76,10 @@ type GithubInstallation struct {
 	UpdatedAt            time.Time
 }
 
+type GithubManagedWorkspace struct {
+	WorkspaceID uuid.UUID
+}
+
 type GithubUserToken struct {
 	UserID           uuid.UUID
 	AccessToken      []byte
@@ -189,13 +193,14 @@ type TaskLabel struct {
 }
 
 type User struct {
-	ID        uuid.UUID
-	GithubID  int64
-	Username  string
-	AvatarUrl pgtype.Text
-	Theme     string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID          uuid.UUID
+	GithubID    int64
+	Username    string
+	AvatarUrl   pgtype.Text
+	Theme       string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	HasSignedIn bool
 }
 
 type Workspace struct {

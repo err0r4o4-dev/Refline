@@ -20,3 +20,15 @@ test('task update still uses optimistic concurrency and the shared update schema
   assert.equal(update.requestBody.content['application/json'].schema.$ref, '#/components/schemas/TaskUpdate');
   assert.ok(update.responses['409']);
 });
+
+test('task type is required on creation, optional on updates and nullable on legacy responses', () => {
+  const { Task, TaskType } = api.components.schemas;
+  const ref = { $ref: '#/components/schemas/TaskType' };
+  assert.deepEqual(TaskType.enum, ['feature', 'fix', 'hotfix', 'refactor', 'docs', 'test', 'chore']);
+  assert.ok(TaskCreate.required.includes('task_type'));
+  assert.deepEqual(TaskCreate.properties.task_type, ref);
+  assert.ok(!TaskUpdate.required.includes('task_type'));
+  assert.deepEqual(TaskUpdate.properties.task_type, ref);
+  assert.ok(Task.required.includes('task_type'));
+  assert.deepEqual(Task.properties.task_type.anyOf, [ref, { type: 'null' }]);
+});

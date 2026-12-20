@@ -22,6 +22,11 @@ var githubIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
 func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
 	r.Group(func(protected chi.Router) {
 		protected.Use(middleware.Timeout(requestTimeout), authenticate)
+		protected.Get("/api/v1/workspaces/github/repositories", s.onboardingHTTP)
+		protected.Get("/api/v1/workspaces/github/installation-url", s.onboardingHTTP)
+
+		protected.Post("/api/v1/workspaces/{workspace_id}/members/sync", s.handle("workspace_id", s.syncMembersHTTP))
+		protected.Post("/api/v1/workspaces/{workspace_id}/github-management", s.handle("workspace_id", s.enableManagementHTTP))
 		protected.Get("/api/v1/workspaces/{workspace_id}/github/installation-url", s.handle("workspace_id", s.installationURLHTTP))
 		protected.Get("/api/v1/workspaces/{workspace_id}/repositories/available", s.handle("workspace_id", s.availableHTTP))
 		protected.Get("/api/v1/workspaces/{workspace_id}/repositories", s.handle("workspace_id", s.listHTTP))
@@ -114,4 +119,60 @@ func (s *Service) branchesHTTP(_ http.ResponseWriter, r *http.Request, actor, id
 	}
 	page, err := s.Branches(r.Context(), actor, id, limit, query.Get("cursor"), search)
 	return 200, page, err
+}
+
+func (s *Service) onboardingHTTP(w http.ResponseWriter, r *http.Request) {
+	actor := auth.ProfileFromContext(r.Context()).User.ID
+	if !s.limit.Allow(actor) {
+		middleware.Error(w, 429, "rate_limited", "Try again later")
+		return
+	}
+	var result any
+	var err error
+	status := 200
+	switch r.URL.Path {
+	case "/api/v1/workspaces/github/repositories":
+		var limit int
+		limit, err = middleware.PageLimit(r)
+		if err == nil {
+			result, err = s.Available(r.Context(), actor, uuid.Nil, limit, r.URL.Query().Get("cursor"))
+		}
+	case "/api/v1/workspaces/github/installation-url":
+		result = map[string]string{"url": "https://github.com/apps/" + s.slug + "/installations/new"}
+	default:
+		var input ManagedCreateInput
+		if middleware.DecodeJSON(w, r, &input) != nil || !githubIDPattern.MatchString(input.GitHubRepoID) || !githubIDPattern.MatchString(input.GitHubInstallationID) {
+			err = apperr.ErrInvalid
+			break
+		}
+		repositoryID, e1 := strconv.ParseInt(input.GitHubRepoID, 10, 64)
+		installationID, e2 := strconv.ParseInt(input.GitHubInstallationID, 10, 64)
+		if e1 != nil || e2 != nil {
+			err = apperr.ErrInvalid
+			break
+		}
+		result, err = s.CreateManaged(r.Context(), actor, input.CreateInput, installationID, repositoryID)
+		status = 201
+	}
+	if err != nil {
+		apperr.Write(s.logger, w, "github_workspace", err)
+		return
+	}
+	middleware.JSON(w, status, result)
+}
+
+func (s *Service) syncMembersHTTP(_ http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
+	err := s.SyncMembers(r.Context(), actor, id)
+	return 200, map[string]bool{"synced": err == nil}, err
+}
+
+func (s *Service) enableManagementHTTP(w http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
+	var body struct {
+		Apply bool `json:"apply"`
+	}
+	if err := middleware.DecodeJSON(w, r, &body); err != nil {
+		return 0, nil, err
+	}
+	result, err := s.EnableGitHubManagement(r.Context(), actor, id, body.Apply)
+	return 200, result, err
 }

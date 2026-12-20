@@ -397,6 +397,9 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 	if err != nil {
 		return Task{}, err
 	}
+	if !source.CanWrite {
+		return Task{}, apperr.ErrForbidden
+	}
 	if err := s.checkWorkspace(ctx, actor, current.WorkspaceID, true); err != nil {
 		return Task{}, err
 	}
@@ -475,6 +478,9 @@ func (s *Service) Archive(ctx context.Context, actor, id uuid.UUID, version int6
 	current, source, err := s.getWithProof(ctx, actor, id)
 	if err != nil {
 		return err
+	}
+	if !source.CanWrite {
+		return apperr.ErrForbidden
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

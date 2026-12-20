@@ -9,11 +9,12 @@ import type { Profile,Workspace } from '../auth/api';
 vi.mock('next/navigation',()=>({useRouter:()=>({replace:vi.fn(),refresh:vi.fn()})}));
 vi.mock('next-themes',()=>({useTheme:()=>({setTheme:vi.fn()})}));
 const profile:Profile={user:{id:'019abc00-0000-7000-8000-000000000001',github_id:'123',username:'title',avatar_url:null},csrf_token:'fixture-csrf',theme:'system'};
+const candidate={github_repo_id:'1234',github_installation_id:'5678',owner_name:'codeend',repo_name:'api-service',html_url:'https://github.com/codeend/api-service',default_branch:'main'};
 const workspace:Workspace={id:'019abc00-0000-7000-8000-000000000002',name:'CodeEnd Studio',slug:'codeend-studio',task_prefix:'REF',branch_template:'{type}/{task_number}-{slug}',role:'owner',created_at:'2026-12-20T00:00:00Z'};
 function mount(){const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});return render(<QueryClientProvider client={client}><WorkspaceScreen initialProfile={profile}/></QueryClientProvider>);}
 // The screen also loads the user's own invitations and each workspace's members and repositories.
 // These tests cover workspaces, so those requests are answered here.
-function stubFetch(fetcher:(path:RequestInfo|URL,options?:RequestInit)=>Promise<Response>){vi.stubGlobal('fetch',(path:RequestInfo|URL,options?:RequestInit)=>/\/(invitations|members|repositories)$/.test(String(path))?Promise.resolve(Response.json({items:[],next_cursor:null})):fetcher(path,options));}
+function stubFetch(fetcher:(path:RequestInfo|URL,options?:RequestInit)=>Promise<Response>){vi.stubGlobal('fetch',(path:RequestInfo|URL,options?:RequestInit)=>String(path).endsWith('/workspaces/github/repositories')?Promise.resolve(Response.json({items:[candidate],next_cursor:null})):String(path).endsWith('/workspaces/github/installation-url')?Promise.resolve(Response.json({url:'https://github.com/apps/refline/installations/new'})):/\/(invitations|members|repositories)$/.test(String(path))?Promise.resolve(Response.json({items:[],next_cursor:null})):fetcher(path,options));}
 // jsdom does not implement native modal methods. Real focus and modal behavior
 // are covered by the Chrome integration test.
 beforeEach(()=>{
@@ -25,7 +26,7 @@ afterEach(()=>{cleanup();localStorage.clear();vi.unstubAllGlobals();Reflect.dele
 it('creates a workspace through the modal and refreshes the list',async()=>{
   let items:Workspace[]=[];
   const fetcher=vi.fn(async (_path:RequestInfo|URL,options?:RequestInit)=>{
-    if(options?.method==='POST') {expect(new Headers(options.headers).get('x-csrf-token')).toBe(profile.csrf_token);items=[workspace];return Response.json(workspace,{status:201});}
+    if(options?.method==='POST') {expect(new Headers(options.headers).get('x-csrf-token')).toBe(profile.csrf_token);expect(JSON.parse(String(options.body))).toMatchObject({github_repo_id:candidate.github_repo_id,github_installation_id:candidate.github_installation_id});items=[workspace];return Response.json(workspace,{status:201});}
     return Response.json({items,next_cursor:null});
   });
   stubFetch(fetcher);mount();
@@ -36,6 +37,9 @@ it('creates a workspace through the modal and refreshes the list',async()=>{
   expect(await screen.findByText('Enter a workspace name')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Name'),{target:{value:workspace.name}});
   fireEvent.change(screen.getByLabelText('Slug'),{target:{value:workspace.slug}});
+  fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
+  expect(await screen.findByText('Select a GitHub repository')).toBeTruthy();
+  fireEvent.change(await screen.findByLabelText('GitHub repository'),{target:{value:candidate.github_repo_id}});
   fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
   expect(await screen.findByRole('link',{name:`Open ${workspace.name}`})).toBeTruthy();
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());

@@ -202,6 +202,9 @@ func (s *Service) Create(ctx context.Context, actor, workspaceID, key uuid.UUID,
 	if !canInvite(actorRole, input.Role) {
 		return Invitation{}, apperr.ErrForbidden
 	}
+	if err := requireManualMembership(ctx, s.queries, workspaceID); err != nil {
+		return Invitation{}, err
+	}
 	if id, found, err := s.replay(ctx, s.queries, actor, workspaceID, key, input); err != nil || found {
 		if err != nil {
 			return Invitation{}, err
@@ -233,6 +236,9 @@ func (s *Service) Create(ctx context.Context, actor, workspaceID, key uuid.UUID,
 		}
 		if !canInvite(actorRole, input.Role) {
 			return apperr.ErrForbidden
+		}
+		if err := requireManualMembership(ctx, q, workspaceID); err != nil {
+			return err
 		}
 		if existing, found, err := s.replay(ctx, q, actor, workspaceID, key, input); err != nil || found {
 			id = existing
@@ -707,6 +713,9 @@ func (s *Service) Accept(ctx context.Context, actor uuid.UUID, githubID int64, i
 	if err != nil {
 		return Member{}, err
 	}
+	if err := requireManualMembership(ctx, s.queries, invitation.WorkspaceID); err != nil {
+		return Member{}, err
+	}
 	if invitation.Status == "accepted" {
 		// A repeated request after a lost response returns the membership while it still exists.
 		member, err := getMember(ctx, s.queries, invitation.WorkspaceID, actor)
@@ -745,6 +754,9 @@ func (s *Service) Accept(ctx context.Context, actor uuid.UUID, githubID int64, i
 	}
 	var result Member
 	err = s.locked(ctx, invitation.WorkspaceID, func(q *sqlc.Queries) error {
+		if err := requireManualMembership(ctx, q, invitation.WorkspaceID); err != nil {
+			return err
+		}
 		current, err := q.LockInvitation(ctx, id)
 		if err != nil {
 			return err

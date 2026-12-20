@@ -33,6 +33,7 @@ type Provider interface {
 }
 
 type Member struct {
+	HasSignedIn bool      `json:"has_signed_in"`
 	WorkspaceID uuid.UUID `json:"workspace_id"`
 	User        auth.User `json:"user"`
 	Role        string    `json:"role"`
@@ -82,7 +83,7 @@ func (s *Service) locked(ctx context.Context, workspace uuid.UUID, change func(*
 }
 
 func memberFrom(row sqlc.GetMemberRow) Member {
-	return Member{WorkspaceID: row.WorkspaceID, User: auth.NewUser(row.ID, row.GithubID, row.Username, row.AvatarUrl), Role: row.Role, JoinedAt: row.JoinedAt.UTC()}
+	return Member{WorkspaceID: row.WorkspaceID, User: auth.NewUser(row.ID, row.GithubID, row.Username, row.AvatarUrl), Role: row.Role, JoinedAt: row.JoinedAt.UTC(), HasSignedIn: row.HasSignedIn}
 }
 
 func getMember(ctx context.Context, q *sqlc.Queries, workspace, user uuid.UUID) (Member, error) {
@@ -116,6 +117,17 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 	return page, nil
 }
 
+func requireManualMembership(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID) error {
+	managed, err := q.IsGitHubManaged(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if managed {
+		return apperr.ErrForbidden
+	}
+	return nil
+}
+
 func (s *Service) UpdateRole(ctx context.Context, actor, workspaceID, user uuid.UUID, replacement string) (Member, error) {
 	if replacement != "admin" && replacement != "member" && replacement != "viewer" {
 		return Member{}, apperr.ErrInvalid
@@ -124,6 +136,9 @@ func (s *Service) UpdateRole(ctx context.Context, actor, workspaceID, user uuid.
 	err := s.locked(ctx, workspaceID, func(q *sqlc.Queries) error {
 		actorRole, err := role(ctx, q, workspaceID, actor)
 		if err != nil {
+			return err
+		}
+		if err := requireManualMembership(ctx, q, workspaceID); err != nil {
 			return err
 		}
 		if !workspace.CanUpdateSettings(actorRole) {
@@ -154,6 +169,9 @@ func (s *Service) Remove(ctx context.Context, actor, workspaceID, user uuid.UUID
 	return s.locked(ctx, workspaceID, func(q *sqlc.Queries) error {
 		actorRole, err := role(ctx, q, workspaceID, actor)
 		if err != nil {
+			return err
+		}
+		if err := requireManualMembership(ctx, q, workspaceID); err != nil {
 			return err
 		}
 		if !workspace.CanUpdateSettings(actorRole) {

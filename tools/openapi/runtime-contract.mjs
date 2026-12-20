@@ -37,9 +37,13 @@ function dereference(value) {
 function match(method,path) {
   const url = new URL(path,'http://fixture.invalid');
   const pieces = url.pathname.split('/');
-  for (const [template,item] of Object.entries(document.paths)) {
+  // A literal path such as /workspaces/github/repositories wins over /workspaces/{workspace_id}/repositories.
+  const candidates=Object.entries(document.paths).filter(([template])=>{
     const segments=template.split('/');
-    if (segments.length !== pieces.length || !segments.every((part,index)=>part.startsWith('{') || part===pieces[index])) continue;
+    return segments.length === pieces.length && segments.every((part,index)=>part.startsWith('{') || part===pieces[index]);
+  }).sort(([a],[b])=>a.split('/').filter(part=>part.startsWith('{')).length-b.split('/').filter(part=>part.startsWith('{')).length);
+  for (const [template,item] of candidates) {
+    const segments=template.split('/');
     const operation=item[method.toLowerCase()];
     if (!operation) continue;
     const params=Object.fromEntries(segments.flatMap((part,index)=>part.startsWith('{')?[[part.slice(1,-1),decodeURIComponent(pieces[index])]]:[]));

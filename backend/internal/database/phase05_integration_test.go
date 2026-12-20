@@ -128,6 +128,9 @@ func TestTaskManagementDisposable(t *testing.T) {
 	if first.DisplayID != "REF-001" || first.Version != 1 || first.TaskType == nil || *first.TaskType != "fix" || len(first.AssigneeIDs) != 1 || len(first.LabelIDs) != 1 {
 		t.Fatalf("invalid task result %+v", first)
 	}
+	if _, err := pool.Exec(ctx, "UPDATE tasks SET task_type='unknown' WHERE id=$1", first.ID); !violates(err, "23514", "tasks_task_type_check") {
+		t.Fatal("database accepted an unsupported task type")
+	}
 	path := "tasks/" + first.ID.String()
 	testBranchSuggestions(f, naming, owner, viewer, member, outside, first, repo.ID, external.ID)
 	testBranchCreation(f, creation, refs, owner, viewer, member, outside, first, repo.ID, destination.ID, external.ID)
@@ -292,6 +295,8 @@ func testRemovedAssignee(f fixture04, owner, member client, space, source, desti
 	body := fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Removed assignee","assignee_ids":["%s"]}`, source, member.id)
 	item := decode[task.Task](f.t, owner.call("POST", "workspaces/"+space.String()+"/tasks", body, 201))
 	path := "tasks/" + item.ID.String()
+	// Existing tasks have a null type after the additive migration.
+	f.exec("UPDATE tasks SET task_type=NULL WHERE id=$1", item.ID)
 	f.exec("UPDATE task_assignees SET assigned_at='2026-01-01' WHERE task_id=$1", item.ID)
 	f.exec("UPDATE workspace_members SET removed_at=now() WHERE workspace_id=$1 AND user_id=$2", space, member.id)
 	patch := func(fields string, want int) {
@@ -302,8 +307,12 @@ func testRemovedAssignee(f fixture04, owner, member client, space, source, desti
 		}
 	}
 	patch(fmt.Sprintf(`"repository_id":"%s"`, destination), 200)
-	if item.RepositoryID != destination || len(item.AssigneeIDs) != 1 || item.AssigneeIDs[0] != member.id {
+	if item.RepositoryID != destination || len(item.AssigneeIDs) != 1 || item.AssigneeIDs[0] != member.id || item.TaskType != nil {
 		f.t.Fatal("repository move lost the removed assignee")
+	}
+	patch(`"task_type":"docs"`, 200)
+	if item.TaskType == nil || *item.TaskType != "docs" {
+		f.t.Fatal("could not classify legacy task")
 	}
 	patch(fmt.Sprintf(`"assignee_ids":["%s","%s"]`, member.id, owner.id), 200)
 	if len(item.AssigneeIDs) != 2 || f.count("SELECT count(*) FROM task_assignees WHERE task_id=$1 AND user_id=$2 AND assigned_at='2026-01-01'", item.ID, member.id) != 1 {

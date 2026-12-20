@@ -119,3 +119,13 @@ it('forwards branch creation and status reads with a stable idempotency key and 
   }
   expect(fetcher).toHaveBeenCalledTimes(4);
 });
+
+it('forwards GitHub management POST only',async()=>{
+  const id='019abc00-0000-7000-8000-000000000002';
+  const segments=['workspaces',id,'github-management'];
+  const url='http://localhost:3100/api/v1/'+segments.join('/');
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response('{}',{status:200,headers:{'content-type':'application/json'}}));
+  expect((await forwardBrowserAPI(new Request(url,{method:'POST',body:'{"apply":false}'}),segments,origin,fetcher)).status).toBe(200);
+  expect((await forwardBrowserAPI(new Request(url,{method:'GET'}),segments,origin,fetcher)).status).toBeGreaterThanOrEqual(400);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

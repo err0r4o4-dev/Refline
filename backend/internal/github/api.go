@@ -89,8 +89,11 @@ func (a *API) Installations(ctx context.Context, token string) ([]int64, error) 
 				ids = append(ids, installation.GetID())
 			}
 		}
-		if response.NextPage == 0 || options.Page >= 5 {
+		if response.NextPage == 0 {
 			return ids, nil
+		}
+		if options.Page >= 5 {
+			return nil, apperr.ProviderUnavailable
 		}
 		options.Page = response.NextPage
 	}
@@ -286,4 +289,35 @@ func (a *API) PendingInvitation(ctx context.Context, token, owner, name string, 
 		}
 		options.Page = response.NextPage
 	}
+}
+
+// Collaborators includes direct collaborators and effective organization/team grants.
+func (a *API) Collaborators(ctx context.Context, token, owner, name string, page int) ([]repository.Collaborator, bool, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return nil, false, err
+	}
+	users, response, err := client.Repositories.ListCollaborators(ctx, owner, name, &gh.ListCollaboratorsOptions{Affiliation: "all", ListOptions: gh.ListOptions{PerPage: repository.PageSize, Page: page}})
+	if err != nil {
+		return nil, false, failure(err)
+	}
+	result := make([]repository.Collaborator, 0, len(users))
+	for _, user := range users {
+		if user.GetType() == "Bot" {
+			continue
+		}
+		permission := repository.None
+		if granted := user.Permissions; granted != nil {
+			switch {
+			case granted.GetAdmin():
+				permission = repository.Admin
+			case granted.GetPush() || granted.GetMaintain():
+				permission = repository.Push
+			case granted.GetPull() || granted.GetTriage():
+				permission = repository.Pull
+			}
+		}
+		result = append(result, repository.Collaborator{ID: user.GetID(), Username: user.GetLogin(), AvatarURL: user.GetAvatarURL(), Permission: permission})
+	}
+	return result, response.NextPage != 0, nil
 }

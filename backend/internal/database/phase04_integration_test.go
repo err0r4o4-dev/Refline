@@ -962,3 +962,27 @@ func TestRepositoryMemberWebhookDisposable(t *testing.T) {
 		t.Fatal("last sign-out kept the token")
 	}
 }
+
+// Collaborators includes the fixture's effective direct and team-derived access.
+func (f *fakeGitHub) Collaborators(_ context.Context, token, owner, name string, page int) ([]repository.Collaborator, bool, error) {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	caller, err := f.caller(token)
+	if err != nil {
+		return nil, false, err
+	}
+	_, repo := f.find(owner, name)
+	if repo == nil || repo.access[caller] < repository.Admin {
+		return nil, false, apperr.ProviderDenied
+	}
+	if page != 1 {
+		return nil, false, nil
+	}
+	result := make([]repository.Collaborator, 0, len(repo.access))
+	for username, id := range f.users {
+		if permission := repo.access[id]; permission > repository.None {
+			result = append(result, repository.Collaborator{ID: id, Username: username, Permission: permission})
+		}
+	}
+	return result, false, nil
+}

@@ -1,12 +1,12 @@
 -- name: ListMembers :many
-SELECT m.workspace_id, m.role, m.joined_at, u.id, u.github_id, u.username, u.avatar_url
+SELECT m.workspace_id, m.role, m.joined_at, u.id, u.github_id, u.username, u.avatar_url, u.has_signed_in
 FROM workspace_members m JOIN users u ON u.id = m.user_id
 WHERE m.workspace_id = sqlc.arg(workspace_id) AND m.removed_at IS NULL
   AND (sqlc.narg(after_id)::uuid IS NULL OR m.user_id > sqlc.narg(after_id)::uuid)
 ORDER BY m.user_id LIMIT sqlc.arg(page_limit);
 
 -- name: GetMember :one
-SELECT m.workspace_id, m.role, m.joined_at, u.id, u.github_id, u.username, u.avatar_url
+SELECT m.workspace_id, m.role, m.joined_at, u.id, u.github_id, u.username, u.avatar_url, u.has_signed_in
 FROM workspace_members m JOIN users u ON u.id = m.user_id
 WHERE m.workspace_id = $1 AND m.user_id = $2 AND m.removed_at IS NULL;
 
@@ -62,7 +62,7 @@ ORDER BY id DESC LIMIT sqlc.arg(page_limit);
 -- name: ListTargetInvitations :many
 SELECT i.id, i.workspace_id, i.github_user_id, i.github_username, i.role, i.invited_by, i.expires_at, i.created_at, i.status
 FROM invitations i JOIN workspaces w ON w.id = i.workspace_id
-WHERE i.github_user_id = sqlc.arg(github_user_id) AND i.status = 'pending' AND i.expires_at > statement_timestamp() AND w.archived_at IS NULL
+WHERE i.github_user_id = sqlc.arg(github_user_id) AND i.status = 'pending' AND i.expires_at > statement_timestamp() AND w.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = i.workspace_id)
   AND (sqlc.narg(before_id)::uuid IS NULL OR i.id < sqlc.narg(before_id)::uuid)
 ORDER BY i.id DESC LIMIT sqlc.arg(page_limit);
 

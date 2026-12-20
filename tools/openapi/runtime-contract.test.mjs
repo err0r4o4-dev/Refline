@@ -36,3 +36,8 @@ test('runtime validation resolves nested schema references and validates dates a
   const op=contract.request('GET',path,headers);
   assert.throws(() => contract.response(op,200,headers,{items:[{id:task}],next_cursor:null}), /required property/);
 });
+
+test('a literal path wins over a templated path with the same shape', () => {
+  assert.equal(contract.request('GET','/workspaces/github/repositories',new Headers()).operationId,'listOnboardingRepositories');
+  assert.equal(contract.request('GET',`/workspaces/${task}/repositories`,new Headers()).operationId,'listRepositories');
+});

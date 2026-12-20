@@ -160,6 +160,13 @@ func (s *Service) readable(ctx context.Context, actor uuid.UUID, references []re
 
 // Readable implements activity.Access.
 func (s *Service) Readable(ctx context.Context, actor, workspace uuid.UUID, repositories []uuid.UUID) (map[uuid.UUID]bool, error) {
+	managed, err := s.queries.IsGitHubManaged(ctx, workspace)
+	if err != nil {
+		return nil, err
+	}
+	if managed {
+		return s.ReadableBranchRepositories(ctx, actor, workspace, repositories)
+	}
 	rows, err := s.queries.ListRepositoriesByID(ctx, sqlc.ListRepositoriesByIDParams{WorkspaceID: workspace, RepositoryIds: repositories})
 	if err != nil {
 		return nil, err
@@ -236,10 +243,18 @@ func (s *Service) Available(ctx context.Context, actor, workspace uuid.UUID, lim
 	if err != nil {
 		return Page[Candidate]{}, err
 	}
-	if err := requireManager(ctx, s.queries, actor, workspace); err != nil {
-		return Page[Candidate]{}, err
+	managed := workspace == uuid.Nil
+	var connected []int64
+	if workspace != uuid.Nil {
+		if err := requireManager(ctx, s.queries, actor, workspace); err != nil {
+			return Page[Candidate]{}, err
+		}
+		managed, err = s.queries.IsGitHubManaged(ctx, workspace)
+		if err != nil {
+			return Page[Candidate]{}, err
+		}
+		connected, err = s.queries.ListUsableGitHubRepositoryIDs(ctx, workspace)
 	}
-	connected, err := s.queries.ListUsableGitHubRepositoryIDs(ctx, workspace)
 	if err != nil {
 		return Page[Candidate]{}, err
 	}
@@ -257,8 +272,10 @@ func (s *Service) Available(ctx context.Context, actor, workspace uuid.UUID, lim
 	slices.Sort(installations)
 	page := Page[Candidate]{Items: []Candidate{}}
 	finish := func() (Page[Candidate], error) {
-		if err := requireManager(ctx, s.queries, actor, workspace); err != nil {
-			return Page[Candidate]{}, err
+		if workspace != uuid.Nil {
+			if err := requireManager(ctx, s.queries, actor, workspace); err != nil {
+				return Page[Candidate]{}, err
+			}
 		}
 		return page, nil
 	}
@@ -279,7 +296,7 @@ func (s *Service) Available(ctx context.Context, actor, workspace uuid.UUID, lim
 		}
 		for ; at.offset < len(remotes); at.offset++ {
 			remote := remotes[at.offset]
-			if remote.Permission < Pull || slices.Contains(connected, remote.ID) {
+			if remote.Permission < Pull || (managed && remote.Permission < Admin) || slices.Contains(connected, remote.ID) {
 				continue
 			}
 			if len(page.Items) == limit {
@@ -395,6 +412,13 @@ func (s *Service) Connect(ctx context.Context, actor, workspace uuid.UUID, insta
 	if err := requireManager(ctx, q, actor, workspace); err != nil {
 		return Repository{}, err
 	}
+	managed, err := q.IsGitHubManaged(ctx, workspace)
+	if err != nil {
+		return Repository{}, err
+	}
+	if managed && remote.Permission < Admin {
+		return Repository{}, apperr.ErrForbidden
+	}
 	if _, err := q.GetUsableRepositoryID(ctx, sqlc.GetUsableRepositoryIDParams{WorkspaceID: workspace, GithubRepoID: githubID}); err == nil {
 		return Repository{}, &apperr.Conflict{Code: "already_connected", Message: "Repository is already connected"}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -408,6 +432,11 @@ func (s *Service) Connect(ctx context.Context, actor, workspace uuid.UUID, insta
 		OwnerName: remote.Owner, RepoName: remote.Name, DefaultBranch: pgtype.Text{String: remote.DefaultBranch, Valid: remote.DefaultBranch != ""}})
 	if err != nil {
 		return Repository{}, err
+	}
+	if managed {
+		if err := s.syncConnectedRoster(ctx, q, workspace, token); err != nil {
+			return Repository{}, err
+		}
 	}
 	if err := record(ctx, q, actor, workspace, row.ID, "repository.connected", remote); err != nil {
 		return Repository{}, err
@@ -445,6 +474,25 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 	remotes, err := s.readable(ctx, actor, references)
 	if err != nil {
 		return Page[Repository]{}, err
+	}
+	managed, err := s.queries.IsGitHubManaged(ctx, workspace)
+	if err != nil {
+		return Page[Repository]{}, err
+	}
+	if managed {
+		ids := make([]uuid.UUID, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.ID)
+		}
+		allowed, err := s.ReadableBranchRepositories(ctx, actor, workspace, ids)
+		if err != nil {
+			return Page[Repository]{}, err
+		}
+		for id := range remotes {
+			if !allowed[id] {
+				delete(remotes, id)
+			}
+		}
 	}
 	if _, err := memberRole(ctx, s.queries, actor, workspace); err != nil {
 		return Page[Repository]{}, err
@@ -487,7 +535,16 @@ func (s *Service) authorize(ctx context.Context, actor, id uuid.UUID, manage boo
 	if err != nil {
 		return access{}, err
 	}
-	remote, err := Lookup(ctx, s.provider, token, row.GithubRepoID, row.OwnerName, row.RepoName)
+	managed, err := s.queries.IsGitHubManaged(ctx, row.WorkspaceID)
+	if err != nil {
+		return access{}, err
+	}
+	var remote Remote
+	if managed {
+		remote, err = LookupInstalled(ctx, s.provider, token, row.GithubInstallationID, row.GithubRepoID, row.OwnerName, row.RepoName)
+	} else {
+		remote, err = Lookup(ctx, s.provider, token, row.GithubRepoID, row.OwnerName, row.RepoName)
+	}
 	if err != nil {
 		return access{}, err
 	}
@@ -509,6 +566,7 @@ func (s *Service) Get(ctx context.Context, actor, id uuid.UUID) (Repository, err
 // Proof is the local repository state under which GitHub access was confirmed.
 // The caller rechecks it under its local transaction lock.
 type Proof struct {
+	CanWrite     bool
 	Installation int64
 	State        string
 }
@@ -575,7 +633,8 @@ func (s *Service) prove(ctx context.Context, actor, workspace, id uuid.UUID, all
 	if err != nil {
 		return Proof{}, err
 	}
-	if _, err := LookupInstalled(ctx, s.provider, token, row.GithubInstallationID, row.GithubRepoID, row.OwnerName, row.RepoName); err != nil {
+	remote, err := LookupInstalled(ctx, s.provider, token, row.GithubInstallationID, row.GithubRepoID, row.OwnerName, row.RepoName)
+	if err != nil {
 		return Proof{}, err
 	}
 	current, err := s.memberRepository(ctx, actor, id, false)
@@ -588,7 +647,15 @@ func (s *Service) prove(ctx context.Context, actor, workspace, id uuid.UUID, all
 	if current.WorkspaceID != workspace || current.GithubInstallationID != row.GithubInstallationID || current.GithubRepoID != row.GithubRepoID {
 		return Proof{}, apperr.ErrNotFound
 	}
-	return Proof{Installation: current.GithubInstallationID, State: current.State}, nil
+	managed, err := s.queries.IsGitHubManaged(ctx, workspace)
+	if err != nil {
+		return Proof{}, err
+	}
+	canWrite := !managed || remote.Permission >= Push
+	if !allowInactive && !canWrite {
+		return Proof{}, apperr.ErrForbidden
+	}
+	return Proof{Installation: current.GithubInstallationID, State: current.State, CanWrite: canWrite}, nil
 }
 
 // Proofs proves access to several repositories with one scan per installation. Repositories without access are
@@ -676,10 +743,22 @@ func (s *Service) Disconnect(ctx context.Context, actor, id uuid.UUID) (Reposito
 		return Repository{}, err
 	}
 	result := merge(id, workspace, "disconnected", current.remote)
+	managed, err := q.IsGitHubManaged(ctx, workspace)
+	if err != nil {
+		return Repository{}, err
+	}
+	if managed && current.remote.Permission < Admin {
+		return Repository{}, apperr.ErrForbidden
+	}
 	if _, err := q.DisconnectRepository(ctx, sqlc.DisconnectRepositoryParams{ID: id, WorkspaceID: workspace}); errors.Is(err, pgx.ErrNoRows) {
 		return result, nil
 	} else if err != nil {
 		return Repository{}, err
+	}
+	if managed {
+		if err := s.syncConnectedRoster(ctx, q, workspace, current.token); err != nil {
+			return Repository{}, err
+		}
 	}
 	if err := record(ctx, q, actor, workspace, id, "repository.disconnected", current.remote); err != nil {
 		return Repository{}, err

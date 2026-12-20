@@ -401,7 +401,7 @@
           "Workspaces"
         ],
         "operationId": "createWorkspace",
-        "summary": "Create workspace and owner membership",
+        "summary": "Create a GitHub-managed workspace with its first repository and synchronized members",
         "parameters": [
           {
             "$ref": "#/components/parameters/CsrfToken"
@@ -2474,6 +2474,340 @@
           }
         }
       }
+    },
+    "/workspaces/github/repositories": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "listOnboardingRepositories",
+        "summary": "Discover repositories the user can administer for onboarding",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageCursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryCandidatePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/workspaces/github/installation-url": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "getOnboardingInstallationURL",
+        "summary": "Get GitHub App installation navigation URL before workspace creation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallationURL"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/workspaces/{workspace_id}/members/sync": {
+      "post": {
+        "tags": [
+          "Members"
+        ],
+        "operationId": "syncGitHubMembers",
+        "summary": "Synchronize members with all connected GitHub repositories",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "synced": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "synced"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/workspaces/{workspace_id}/github-management": {
+      "post": {
+        "tags": [
+          "Members"
+        ],
+        "operationId": "enableGitHubManagement",
+        "summary": "Let an owner opt an existing workspace into GitHub-managed membership. With apply false it only previews the effect.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "apply": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "apply"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "added": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "username": {
+                            "type": "string"
+                          },
+                          "new_role": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "username",
+                          "new_role"
+                        ]
+                      }
+                    },
+                    "sent_invitations": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "pending_invitations": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "applied": {
+                      "type": "boolean"
+                    },
+                    "removed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "user_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "new_role": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "user_id",
+                          "username",
+                          "role",
+                          "new_role"
+                        ]
+                      }
+                    },
+                    "changed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "user_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "new_role": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "user_id",
+                          "username",
+                          "role",
+                          "new_role"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "applied",
+                    "removed",
+                    "changed",
+                    "added",
+                    "pending_invitations",
+                    "sent_invitations"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2656,6 +2990,10 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "github_managed": {
+            "type": "boolean",
+            "description": "Membership is derived from connected GitHub repositories."
           }
         },
         "required": [
@@ -2686,11 +3024,21 @@
             "type": "string",
             "pattern": "^[A-Z][A-Z0-9]{1,9}$",
             "default": "REF"
+          },
+          "github_repo_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
+          },
+          "github_installation_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
           }
         },
         "required": [
           "name",
-          "slug"
+          "slug",
+          "github_repo_id",
+          "github_installation_id"
         ]
       },
       "WorkspaceUpdate": {
@@ -2735,6 +3083,10 @@
           "joined_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "has_signed_in": {
+            "type": "boolean",
+            "description": "The GitHub identity has signed in to Refline at least once."
           }
         },
         "required": [

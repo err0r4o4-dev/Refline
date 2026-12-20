@@ -26,6 +26,7 @@ function mount(section:Section='board',role='owner',taskId?:string){
   vi.stubGlobal('fetch',vi.fn(async(path:RequestInfo|URL,options?:RequestInit)=>{
     const [url,query]=String(path).replace('/api/v1/','').split('?');
     if(options?.method==='PATCH'&&url==='tasks/task-1'){const body=JSON.parse(String(options.body));patches.push(body);return Response.json({...first,...body,version:2});}
+    if(options?.method==='PATCH'&&url==='tasks/task-2'){const body=JSON.parse(String(options.body));patches.push(body);return Response.json({...second,...body,version:2});}
     if(options?.method==='POST'&&url===`workspaces/${id}/tasks`){const body=JSON.parse(String(options.body));creates.push(body);return Response.json({...first,...body});}
     if(options?.method!=='PATCH'&&url===`workspaces/${id}`)return Response.json({id,name:'CodeEnd Studio',slug:'codeend',task_prefix:'REF',branch_template:'{type}/{task_number}-{slug}',role,created_at:'2026-12-20T00:00:00Z'});
     if(url===`workspaces/${id}/repositories`)return page([repository,{...repository,id:'repo-2',repo_name:'paused',state:'unavailable'}]);
@@ -169,6 +170,17 @@ it('edits the task type using the current version',async()=>{
   fireEvent.change(dialog.getByLabelText('Task type'),{target:{value:'docs'}});
   fireEvent.click(dialog.getByRole('button',{name:'Save changes'}));
   await waitFor(()=>expect(patches).toEqual([{version:1,task_type:'docs'}]));
+});
+
+it('allows a legacy task to be edited without guessing its type',async()=>{
+  mount();
+  fireEvent.click(await screen.findByRole('button',{name:'Open REF-002 Second task'}));
+  fireEvent.click(screen.getByRole('button',{name:'Edit task'}));
+  const dialog=within(screen.getByRole('dialog',{name:'Edit REF-002'}));
+  expect(dialog.getByLabelText<HTMLSelectElement>('Task type').value).toBe('');
+  fireEvent.change(dialog.getByLabelText('Title'),{target:{value:'Updated legacy task'}});
+  fireEvent.click(dialog.getByRole('button',{name:'Save changes'}));
+  await waitFor(()=>expect(patches).toEqual([{version:1,title:'Updated legacy task'}]));
 });
 
 it('keeps the detail panel read-only for viewers',async()=>{

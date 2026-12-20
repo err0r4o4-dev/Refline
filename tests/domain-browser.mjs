@@ -91,17 +91,16 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId}
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
     await login('owner');
     await navigate(`${workspace}/members`);
-    await click('Invite member');
-    await fill('#invite-username','browserdev');
-    await select('select[id^=access-]','push');
-    await evaluate('document.querySelector("dialog button[type=submit]").click();true');
-    await waitFor('document.querySelector("dialog")?.textContent.includes("Invitation created")');
+    await click('Sync members');
+    await waitFor('document.body.innerText.includes("Members synchronized.")');
+    await waitFor('document.body.innerText.includes("browserdev")');
     await login('browserdev');
-    await click('Join workspace');
-    await waitFor('!document.querySelector("#my-invitations-title") && !!document.querySelector(".workspace-card")');
+    await waitFor('!!document.querySelector(".workspace-card")');
     await navigate(`${workspace}/board`);
+    await select('.sidebar-repository',repositoryId);
     await click('New task');
     await fill('#task-title','Browser domain task');
+    await select('#task-type','feature');
     await select('#task-repo',repositoryId);
     await click('Create task');
     await openTask('Browser domain task');
@@ -128,6 +127,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId}
     await click('Close');
     await click('Create branch');
     await waitFor('document.querySelector("#branch-base")?.value==="main"');
+    await select('#branch-type','fix');
     await fill('#branch-name','fix/002-browser');
     await click('Review branch');
     await click('Confirm creation');
@@ -145,7 +145,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId}
     await waitFor('document.querySelector(\'dialog[aria-label="Archive task"]\')?.open');
     await evaluate('document.querySelector(\'dialog[aria-label="Archive task"] .danger-button\').click();true');
     await waitFor(`!(${titleButton('Browser domain updated')})`);
-    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, invite/accept, task create/edit/archive, AI suggestion, reviewed branch, duplicate click, uncertain result and viewer denial');
+    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive, AI suggestion, reviewed branch, duplicate click, uncertain result and viewer denial');
   } finally {
     try {await send('Browser.close');} finally {socket.close();}
   }

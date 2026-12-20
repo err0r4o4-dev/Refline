@@ -112,7 +112,7 @@ func (q *Queries) GetInvitationByKey(ctx context.Context, arg GetInvitationByKey
 }
 
 const getMember = `-- name: GetMember :one
-SELECT m.workspace_id, m.role, m.joined_at, u.id, u.github_id, u.username, u.avatar_url
+SELECT m.workspace_id, m.role, m.joined_at, u.id, u.github_id, u.username, u.avatar_url, u.has_signed_in
 FROM workspace_members m JOIN users u ON u.id = m.user_id
 WHERE m.workspace_id = $1 AND m.user_id = $2 AND m.removed_at IS NULL
 `
@@ -130,6 +130,7 @@ type GetMemberRow struct {
 	GithubID    int64
 	Username    string
 	AvatarUrl   pgtype.Text
+	HasSignedIn bool
 }
 
 func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMemberRow, error) {
@@ -143,6 +144,7 @@ func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMember
 		&i.GithubID,
 		&i.Username,
 		&i.AvatarUrl,
+		&i.HasSignedIn,
 	)
 	return i, err
 }
@@ -358,7 +360,7 @@ func (q *Queries) ListInvitationRepositories(ctx context.Context, invitationIds 
 }
 
 const listMembers = `-- name: ListMembers :many
-SELECT m.workspace_id, m.role, m.joined_at, u.id, u.github_id, u.username, u.avatar_url
+SELECT m.workspace_id, m.role, m.joined_at, u.id, u.github_id, u.username, u.avatar_url, u.has_signed_in
 FROM workspace_members m JOIN users u ON u.id = m.user_id
 WHERE m.workspace_id = $1 AND m.removed_at IS NULL
   AND ($2::uuid IS NULL OR m.user_id > $2::uuid)
@@ -379,6 +381,7 @@ type ListMembersRow struct {
 	GithubID    int64
 	Username    string
 	AvatarUrl   pgtype.Text
+	HasSignedIn bool
 }
 
 func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]ListMembersRow, error) {
@@ -398,6 +401,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 			&i.GithubID,
 			&i.Username,
 			&i.AvatarUrl,
+			&i.HasSignedIn,
 		); err != nil {
 			return nil, err
 		}
@@ -412,7 +416,7 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 const listTargetInvitations = `-- name: ListTargetInvitations :many
 SELECT i.id, i.workspace_id, i.github_user_id, i.github_username, i.role, i.invited_by, i.expires_at, i.created_at, i.status
 FROM invitations i JOIN workspaces w ON w.id = i.workspace_id
-WHERE i.github_user_id = $1 AND i.status = 'pending' AND i.expires_at > statement_timestamp() AND w.archived_at IS NULL
+WHERE i.github_user_id = $1 AND i.status = 'pending' AND i.expires_at > statement_timestamp() AND w.archived_at IS NULL AND NOT EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = i.workspace_id)
   AND ($2::uuid IS NULL OR i.id < $2::uuid)
 ORDER BY i.id DESC LIMIT $3
 `

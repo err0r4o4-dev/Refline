@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	requestTimeout   = 5 * time.Second
+	requestTimeout   = 11 * time.Second
 	createsPerMinute = 10
 )
 
@@ -40,10 +40,20 @@ func (l *createLimit) allow(user uuid.UUID) bool {
 }
 
 func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
+	s.register(r, authenticate, true)
+}
+
+func (s *Service) RegisterReadAndUpdate(r chi.Router, authenticate func(http.Handler) http.Handler) {
+	s.register(r, authenticate, false)
+}
+
+func (s *Service) register(r chi.Router, authenticate func(http.Handler) http.Handler, legacyCreate bool) {
 	r.Group(func(protected chi.Router) {
 		protected.Use(middleware.Timeout(requestTimeout), authenticate)
 		protected.Get("/api/v1/workspaces", s.listHTTP)
-		protected.Post("/api/v1/workspaces", s.createHTTP)
+		if legacyCreate {
+			protected.Post("/api/v1/workspaces", s.createHTTP)
+		}
 		protected.Get("/api/v1/workspaces/{workspace_id}", s.getHTTP)
 		protected.Patch("/api/v1/workspaces/{workspace_id}", s.updateHTTP)
 	})
