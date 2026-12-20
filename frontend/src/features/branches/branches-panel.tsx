@@ -20,7 +20,7 @@ export function BranchesPanel({workspaceId,profile,repository}:PanelProps&{repos
   const options=repository&&!repositories.items.some(item=>item.id===repository.id)?[...repositories.items,repository]:repositories.items;
   return <section aria-labelledby="branches-title">
     <div className="workspace-heading"><h1 id="branches-title">Branches</h1></div>
-    <section className="panel-card branch-history" aria-label="Task-linked branches"><header className="card-header"><h2><Icon name="branch"/>Task-linked branches</h2></header><BranchOperations path={`workspaces/${workspaceId}/branches${repository?`?repository_id=${encodeURIComponent(repository.id)}`:''}`} queryKey={['branch-operations',profile.user.id,workspaceId,'workspace',repository?.id??'']} repositories={options}/></section>
+    <section className="panel-card branch-history" aria-label="Task-linked branches"><header className="card-header"><h2><Icon name="branch"/>Task-linked branches</h2></header><BranchOperations path={`workspaces/${workspaceId}/branches${repository?`?repository_id=${encodeURIComponent(repository.id)}`:''}`} queryKey={['branch-operations',profile.user.id,workspaceId,'workspace',repository?.id??'']} workspaceId={workspaceId} userId={profile.user.id} repositories={options}/></section>
     {repositories.isPending&&<LoadingState inline label="Loading repositories…"/>}
     <RequestError error={repositories.error} onRetry={()=>repositories.refetch()}/>
     {repositories.isSuccess&&!selected&&!repositories.hasNextPage&&<div className="workspace-state"><h2>{repository?'Repository unavailable':'No connected repositories'}</h2><p>Connect a GitHub repository to see its branches.</p></div>}

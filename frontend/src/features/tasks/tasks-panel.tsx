@@ -135,7 +135,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
       <div><dt><Icon name="database"/>Repository</dt><dd><span>{repositoryNotice(active)??taskRepo(active)}</span></dd></div>
     </dl>;
   const readOnlyNote=active&&active.repository_state!=='active'&&<p role="note" className="detail-note">This task is read-only.{writable?' Move it to an active repository to continue working on it.':''}</p>;
-  const branch=active&&<><BranchOperations path={`tasks/${active.id}/branches`} queryKey={['branch-operations',profile.user.id,workspaceId,active.id]} repositories={repositories.items}/>
+  const branch=active&&<><BranchOperations path={`tasks/${active.id}/branches`} queryKey={['branch-operations',profile.user.id,workspaceId,active.id]} workspaceId={workspaceId} userId={profile.user.id} repositories={repositories.items}/>
         {editable(active)&&<button type="button" className="primary-button" onClick={()=>{suggestion.reset();setNaming(active);}}><Icon name="branch"/>Create branch</button>}</>;
   const actions=active&&<>
     {writable&&!editable(active)&&<div className="item-actions"><button type="button" className="primary-button" onClick={()=>{move.reset();setRelocating(active);}}>Move to another repository</button></div>}

@@ -328,7 +328,7 @@ body {
 .search-box input { flex: 1; min-width: 0; width: 100%; min-height: var(--control); background: transparent; outline: none; }
 .search-box:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
 .search-box kbd { padding: 3px 5px; border-radius: 4px; background: var(--surface-muted); color: var(--text-muted); font: .79rem Inter, sans-serif; white-space: nowrap; }
-.hub-page { padding: calc(var(--edge) * 1.4) calc(var(--edge) * 1.4) 24px; }
+.hub-page { padding: calc(var(--edge) * 1.4) calc(var(--edge) * 1.5) 24px; }
 .hub-page .sub-section { margin-bottom: 0; }
 .menu-toggle { display: none; }
 .workspace-dialog.nav-drawer { margin: 0; width: min(280px, calc(100% - 32px)); height: 100dvh; max-height: 100dvh; border-width: 0 1px 0 0; border-radius: 0; padding: 10px 10px 12px; background: var(--canvas); }

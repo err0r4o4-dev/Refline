@@ -7,7 +7,7 @@ import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
 import { usePages } from '@/lib/use-pages';
-import { api,type Repository } from '../auth/api';
+import { api,type Member,type Repository } from '../auth/api';
 
 export type BranchOperation=components['schemas']['Branch'];
 export type BranchCreate=components['schemas']['BranchCreate'];
@@ -26,7 +26,7 @@ function githubLink(branch:BranchOperation) {
   catch {return null;}
 }
 
-export function BranchOperationCard({branch,repository,onRefresh}:{branch:BranchOperation;repository?:string;onRefresh?:()=>Promise<void>}) {
+export function BranchOperationCard({branch,repository,creator,onRefresh}:{branch:BranchOperation;repository?:string;creator?:string;onRefresh?:()=>Promise<void>}) {
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState<Error|null>(null);
@@ -48,7 +48,7 @@ export function BranchOperationCard({branch,repository,onRefresh}:{branch:Branch
   }
   return <article className="branch-operation">
     <div className="branch-operation-heading"><span className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></span><span className="chip" data-tone={branch.status==='created'?'success':unresolved?'accent':undefined}>{statusLabels[branch.status]}</span></div>
-    <p className="item-meta">{context} · Base {branch.base_branch}</p>
+    <p className="item-meta">{context} · Base {branch.base_branch}{creator&&` · Created by ${creator}`}</p>
     {branch.status==='unknown'&&<p role="status" className="item-meta">{branch.error_code==='ref_present_unconfirmed'?'GitHub reports that the ref exists. This creation attempt is still unconfirmed.':branch.error_code==='ref_absent_unconfirmed'?'The ref is currently absent. The result of this creation attempt remains unknown.':'GitHub creation could not be confirmed. Check the recorded status before taking further action.'}</p>}
     {branch.status==='pending'&&<p role="status" className="item-meta">Creation is awaiting a confirmed result.</p>}
     {branch.status==='conflict'&&<p className="form-error">The target branch already exists. Choose another name.</p>}
@@ -63,13 +63,14 @@ export function BranchOperationCard({branch,repository,onRefresh}:{branch:Branch
   </article>;
 }
 
-export function BranchOperations({path,queryKey,repositories,emptyMessage='No branches linked'}:{path:string;queryKey:readonly unknown[];repositories:Repository[];emptyMessage?:string}) {
+export function BranchOperations({path,queryKey,workspaceId,userId,repositories,emptyMessage='No branches linked'}:{path:string;queryKey:readonly unknown[];workspaceId:string;userId:string;repositories:Repository[];emptyMessage?:string}) {
   const list=usePages<BranchOperation>(queryKey,path);
+  const members=usePages<Member>(['members',userId,workspaceId],`workspaces/${workspaceId}/members`);
   return <div className="branch-operations">
     {list.isPending&&<LoadingState inline label="Loading branch operations…"/>}
     <RequestError error={list.error} onRetry={list.refetch}/>
     {list.isSuccess&&!list.items.length&&!list.hasNextPage&&<p className="item-meta">{emptyMessage}</p>}
-    {list.items.map(branch=>{const repo=repositories.find(item=>item.id===branch.repository_id);return <BranchOperationCard key={branch.id} branch={branch} repository={repo?`${repo.owner_name}/${repo.repo_name}`:undefined} onRefresh={async()=>{await api<BranchOperation>(`branches/${branch.id}`);await list.refetch();}}/>;})}
+    {list.items.map(branch=>{const repo=repositories.find(item=>item.id===branch.repository_id);return <BranchOperationCard key={branch.id} branch={branch} repository={repo?`${repo.owner_name}/${repo.repo_name}`:undefined} creator={members.items.find(item=>item.user.id===branch.created_by)?.user.username??'Former member'} onRefresh={async()=>{await api<BranchOperation>(`branches/${branch.id}`);await list.refetch();}}/>;})}
     <LoadMore query={list}/>
   </div>;
 }

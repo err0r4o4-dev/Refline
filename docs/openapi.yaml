@@ -4111,6 +4111,11 @@
               }
             ]
           },
+          "created_by": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Internal UUID v7 of the workspace member who requested the branch."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -4132,6 +4137,7 @@
           "remote_sha",
           "html_url",
           "error_code",
+          "created_by",
           "created_at",
           "updated_at"
         ]

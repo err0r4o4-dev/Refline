@@ -990,6 +990,11 @@ export interface components {
             remote_sha: string | null;
             html_url: string | null;
             error_code: string | null;
+            /**
+             * Format: uuid
+             * @description Internal UUID v7 of the workspace member who requested the branch.
+             */
+            created_by: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */

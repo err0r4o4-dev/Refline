@@ -72,6 +72,7 @@ type Operation struct {
 	RemoteSHA    *string   `json:"remote_sha"`
 	HTMLURL      *string   `json:"html_url"`
 	ErrorCode    *string   `json:"error_code"`
+	CreatedBy    uuid.UUID `json:"created_by"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
@@ -84,7 +85,7 @@ func textPointer(value pgtype.Text) *string {
 	return &value.String
 }
 func branchView(row sqlc.Branch, owner, repo string) Operation {
-	item := Operation{ID: row.ID, WorkspaceID: row.WorkspaceID, TaskID: row.TaskID, RepositoryID: row.RepositoryID, BaseBranch: row.BaseBranch, BaseSHA: &row.BaseSha, BranchName: row.BranchName, Status: row.Status, RemoteSHA: textPointer(row.RemoteSha), ErrorCode: textPointer(row.ErrorCode), CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
+	item := Operation{ID: row.ID, WorkspaceID: row.WorkspaceID, TaskID: row.TaskID, RepositoryID: row.RepositoryID, BaseBranch: row.BaseBranch, BaseSHA: &row.BaseSha, BranchName: row.BranchName, Status: row.Status, RemoteSHA: textPointer(row.RemoteSha), ErrorCode: textPointer(row.ErrorCode), CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
 	if row.Status == "created" {
 		parts := strings.Split(row.BranchName, "/")
 		for i := range parts {
