@@ -8,7 +8,7 @@ import { sectionGroups,type Section } from './sections';
 
 export function WorkspaceNav({id,workspace,section,profile,account,onNavigate}:{id:string;workspace?:Workspace;section:Section;profile:Profile;account:Account;onNavigate?:()=>void}) {
   return <>
-    <Link href="/workspaces" className="sidebar-brand" onClick={onNavigate}><Image src="/refline-mark.svg" alt="" width={40} height={40}/><span>refline</span></Link>
+    <Link href="/workspaces" className="sidebar-brand" onClick={onNavigate}><Image src="/refline-mark.svg" alt="" width={24} height={24}/><span>refline</span></Link>
     <Link href="/workspaces" className="sidebar-workspace" onClick={onNavigate}><Icon name="box"/><strong>{workspace?.name??'Workspaces'}</strong><span className="sr-only">, switch workspace</span><Icon name="chevron"/></Link>
     {workspace&&<nav className="sidebar-nav" aria-label="Workspace">{sectionGroups.map(group=><div key={group.label} role="group" aria-label={group.label} data-group={group.label}>
       <p className="sidebar-label" aria-hidden="true">{group.label}</p>

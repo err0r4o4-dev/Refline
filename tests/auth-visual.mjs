@@ -145,9 +145,12 @@ try {
   await evaluate('document.querySelector("dialog button[type=submit]").click();true');await waitFor('document.body.innerText.includes("Enter a workspace name")');
   for(const [selector,value] of [['#workspace-name','CodeEnd Studio'],['#workspace-slug','codeend-studio']]){await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus();true`);await send('Input.insertText',{text:value});}
   await evaluate('document.querySelector("dialog button[type=submit]").click();true');await waitFor('document.body.innerText.includes("CodeEnd Studio") && !document.querySelector("dialog").open');
-  assert.equal(items.length,1);assert(await evaluate('document.activeElement.textContent==="New workspace"'));console.log('PASS modal validation, authenticated create via same-origin proxy, focus return');
+  assert.equal(items.length,1);assert(await evaluate('document.activeElement.textContent==="New workspace"'));
+  for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`workspaces-list-${width}`);}
+  console.log('PASS modal validation, authenticated create via same-origin proxy, focus return');
   await evaluate(`(()=>{const theme=document.querySelector('select[aria-label="Theme"]');theme.value='light';theme.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);await waitFor('getComputedStyle(document.documentElement).colorScheme==="light"');assert.equal(profile.theme,'light');console.log('PASS explicit theme preference persisted');
-  await evaluate(`(()=>{document.querySelector('.workspace-card h2').textContent='Workspace '+ 'รายละเอียดภาษาไทย'.repeat(5);document.documentElement.style.zoom='2';return true})()`);
+  await evaluate(`(()=>{document.querySelector('.workspace-card h3 a').textContent='Workspace '+ 'รายละเอียดภาษาไทย'.repeat(5);document.documentElement.style.zoom='2';return true})()`);
+  await screenshot('workspaces-zoom-360');
   const overflow=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>({tag:e.tagName,className:e.className,right:e.getBoundingClientRect().right}))})`);
   assert(overflow.scroll<=overflow.width+1,JSON.stringify(overflow));console.log('PASS 200% CSS zoom narrow width');
   await evaluate('document.documentElement.style.zoom="1";true');

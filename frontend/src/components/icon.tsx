@@ -11,6 +11,8 @@ const paths={
   search:'M4 10.5a6.5 6.5 0 1 0 13 0 6.5 6.5 0 1 0-13 0M16 16l5 5',
   sun:'M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5',
   plus:'M12 5v14M5 12h14',
+  grid:'M4 4h6v6H4ZM14 4h6v6h-6ZM4 14h6v6H4ZM14 14h6v6h-6Z',
+  more:'M5 12h.01M12 12h.01M19 12h.01',
   list:'M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1',
   filter:'M3 4h18l-7 8v7l-4 2v-9Z',
   sort:'M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4',

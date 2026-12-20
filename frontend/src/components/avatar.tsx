@@ -5,7 +5,7 @@ function initials(name:string) {
   return (words.length>1?`${words[0][0]}${words[1][0]}`:(words[0]??'?').slice(0,2)).toUpperCase();
 }
 
-function tone(id:string) {
+export function tone(id:string) {
   let sum=0;
   for(const character of id)sum=(sum*31+character.charCodeAt(0))%9973;
   return sum%tones;

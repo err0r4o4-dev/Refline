@@ -31,7 +31,7 @@ export function AccountHeader(props:AccountProps) {
   const account=useAccount(props);
   const {changeTheme,logout}=account;
   return <header className="workspace-header">
-    <Link href="/workspaces" className="foundation-brand"><Image src="/refline-mark.svg" alt="" width={36} height={36}/><span className="brand-text">refline</span></Link>
+    <Link href="/workspaces" className="foundation-brand"><Image src="/refline-mark.svg" alt="" width={26} height={26}/><span className="brand-text">refline</span></Link>
     <div className="workspace-account"><span>{props.profile.user.username}</span><label className="theme-label">Theme<ThemeSelect theme={props.profile.theme} account={account}/></label><button type="button" className="secondary-button" disabled={logout.isPending} onClick={()=>logout.mutate()}>Sign out</button></div>
     <RequestError error={changeTheme.error}/>
     <RequestError error={logout.error}/>

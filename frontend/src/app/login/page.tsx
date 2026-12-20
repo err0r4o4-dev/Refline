@@ -16,7 +16,7 @@ export default async function Login({searchParams}:{searchParams:Promise<{error?
   const {appOrigin}=readServerConfig(process.env);
   return <main className="sign-in">
     <section className="sign-in-story" aria-label="About Refline">
-      <div className="sidebar-brand"><Image src="/refline-mark.svg" alt="" width={44} height={44} priority/><span>refline</span></div>
+      <div className="sidebar-brand"><Image src="/refline-mark.svg" alt="" width={26} height={26} priority/><span>refline</span></div>
       <BranchArt/>
       <div className="sign-in-tagline"><p>From task to <em>branch.</em></p><p>Keep your code connected to your work.</p></div>
     </section>

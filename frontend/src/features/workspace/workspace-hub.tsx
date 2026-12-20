@@ -15,6 +15,7 @@ import { OverviewPanel } from '../overview/overview-panel';
 import { RepositoriesPanel } from '../repository/repositories-panel';
 import { TasksPanel } from '../tasks/tasks-panel';
 import { useAccount } from './account-header';
+import { recordOpened } from './last-opened';
 import type { Section } from './sections';
 import { SettingsPanel } from './settings-panel';
 import { WorkspaceNav } from './workspace-nav';
@@ -27,6 +28,9 @@ export function WorkspaceHub({initialProfile,id,section,taskId}:{initialProfile:
   const [repository,setRepository]=useState('');
   const account=useAccount({profile,onProfile:setProfile});
   const workspace=useQuery({queryKey:['workspace',profile.user.id,id],queryFn:()=>api<Workspace>(`workspaces/${id}`)});
+  const loaded=workspace.isSuccess;
+  const userId=profile.user.id;
+  useEffect(()=>{if(loaded)recordOpened(userId,id);},[loaded,userId,id]);
   const props={workspaceId:id,role:workspace.data?.role??'viewer',profile,onProfile:setProfile};
   const tasks=section==='board'||section==='my-tasks';
   const nav={id,workspace:workspace.data,section,profile,account};
