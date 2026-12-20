@@ -47,3 +47,17 @@ it('previews who loses access before enabling, then applies on confirmation', as
   expect(bodies).toEqual([{ apply: false }, { apply: true }]);
   expect(invalidated).toContainEqual(['workspace', props.profile.user.id, props.workspaceId]);
 });
+
+it('drops the shown preview when applying fails so the owner re-previews first', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (_path: RequestInfo | URL, options?: RequestInit) => {
+    const body = JSON.parse(String(options?.body)) as { apply: boolean };
+    if (body.apply) return Response.json({ code: 'provider_failure', message: 'GitHub is unavailable' }, { status: 502 });
+    return Response.json({ applied: false, removed: [{ user_id: 'u1', username: 'invited-only', role: 'member', new_role: null }], changed: [], added: [], pending_invitations: 0, sent_invitations: 0 });
+  }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  render(<QueryClientProvider client={client}><GitHubManagementDialog {...props} onClose={vi.fn()}/></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Enable GitHub membership' }));
+  expect(await screen.findByText('GitHub is unavailable')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Enable GitHub membership' })).toBeNull();
+  expect(screen.queryByText(/invited-only/)).toBeNull();
+});

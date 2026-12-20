@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/pressly/goose/v3"
 	"refline/backend/internal/activity"
 	"refline/backend/internal/auth"
@@ -162,12 +164,32 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).Register(router)
 	server := httptest.NewServer(router)
 	defer server.Close()
+	// Loopback-only fixture hook. A workspace can no longer be created without GitHub, so this restores the
+	// pre-opt-in state of a connected workspace: manual membership plus one member GitHub does not know.
+	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		workspaceID, err := uuid.Parse(r.URL.Query().Get("workspace"))
+		extra, extraErr := uuid.Parse(r.URL.Query().Get("member"))
+		if r.Method != http.MethodPost || r.URL.Path != "/legacy-workspace" || err != nil || extraErr != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if _, err := pool.Exec(r.Context(), "DELETE FROM github_managed_workspaces WHERE workspace_id=$1", workspaceID); err != nil {
+			http.Error(w, "fixture failed", http.StatusInternalServerError)
+			return
+		}
+		if _, err := pool.Exec(r.Context(), "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'member') ON CONFLICT DO NOTHING", workspaceID, extra); err != nil {
+			http.Error(w, "fixture failed", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer legacy.Close()
 	stopNext := startDomainProcess(t, ctx, node, "../../../frontend", append(os.Environ(), "APP_ORIGIN="+origin, "API_INTERNAL_URL="+server.URL, "NEXT_TELEMETRY_DISABLED=1"), "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", frontendPort)
 	defer stopNext()
 	profile := t.TempDir()
 	stopChrome := startDomainProcess(t, ctx, chrome, "", nil, "--headless", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--user-data-dir="+profile, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "about:blank")
 	defer stopChrome()
-	cmd := exec.CommandContext(ctx, node, "../../../tests/domain-e2e.mjs", server.URL, origin, profile)
+	cmd := exec.CommandContext(ctx, node, "../../../tests/domain-e2e.mjs", server.URL, origin, profile, legacy.URL)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("full-stack domain fixture failed: %v", err)

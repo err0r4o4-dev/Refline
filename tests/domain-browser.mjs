@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdir,readFile,writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 // Chrome is started and reaped by the Go fixture. Only the fake OAuth
 // authorization redirect is intercepted; all local API calls reach Next.js.
-export async function runDomainBrowser({origin,profile,workspaceId,repositoryId}) {
+export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,optInWorkspaceId,screenshotDir}) {
   let port;
   for(let i=0;i<100&&!port;i++) {
     try {port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);}
@@ -85,6 +85,50 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId}
   async function openTask(title) {
     const target=titleButton(title);await waitFor(`!!(${target})`);await evaluate(`(${target}).click();true`);
   }
+  // An owner moves a manual workspace to GitHub-managed membership: preview, dismiss twice, then apply.
+  async function optInGitHubManagement() {
+    const optIn=`/workspaces/${optInWorkspaceId}`;
+    const dialog="document.querySelector('dialog[open]')";
+    const shot=async name=>{
+      if(!screenshotDir)return;
+      await mkdir(screenshotDir,{recursive:true});
+      const {data}=await send('Page.captureScreenshot',{format:'png'});
+      await writeFile(join(screenshotDir,`${name}.png`),Buffer.from(data,'base64'));
+    };
+    const fits=`document.documentElement.scrollWidth<=window.innerWidth&&(()=>{const box=${dialog}?.getBoundingClientRect();return !box||(box.left>=0&&box.right<=window.innerWidth)})()`;
+    const open=async()=>{
+      await navigate(`${optIn}/members`);
+      await click('Use GitHub for membership');
+      await waitFor(`!!${dialog}&&${dialog}.innerText.includes('Lose access')`);
+    };
+    await login('owner');
+    for(const [name,width,height,mobile] of [['desktop-1280',1280,800,false],['mobile-390',390,844,true],['mobile-360',360,740,true]]) {
+      await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
+      await navigate(`${optIn}/members`);
+      assert.ok(await evaluate(`!!(${button('Use GitHub for membership')})&&!(${button('Sync members')})`),`${name}: a manual workspace offers opt-in, not sync`);
+      assert.ok(await evaluate(fits),`${name}: members page overflows horizontally`);
+      await shot(`${name}-members-manual`);
+      await open();
+      assert.ok(await evaluate(`${dialog}.innerText.includes('outsider')`),`${name}: preview must name the member who loses access`);
+      assert.ok(await evaluate(`${dialog}.contains(document.activeElement)`),`${name}: focus must stay inside the dialog`);
+      assert.ok(await evaluate(fits),`${name}: dialog overflows horizontally`);
+      await shot(`${name}-dialog`);
+      if(name==='desktop-1280') {
+        await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+        await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+        await waitFor(`!${dialog}`);
+      } else if(name==='mobile-390') {
+        await click('Cancel');
+        await waitFor(`!${dialog}`);
+      } else {
+        await click('Enable GitHub membership');
+        await waitFor(`!${dialog}&&!!(${button('Sync members')})&&!(${button('Use GitHub for membership')})`);
+        assert.ok(await evaluate(`!document.body.innerText.includes('Invite member')`),'Manual invitation controls must disappear after opt-in');
+        await shot(`${name}-members-managed`);
+      }
+    }
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+  }
   try {
     await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
     await send('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
@@ -145,6 +189,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId}
     await waitFor('document.querySelector(\'dialog[aria-label="Archive task"]\')?.open');
     await evaluate('document.querySelector(\'dialog[aria-label="Archive task"] .danger-button\').click();true');
     await waitFor(`!(${titleButton('Browser domain updated')})`);
+    if(optInWorkspaceId) await optInGitHubManagement();
     console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive, AI suggestion, reviewed branch, duplicate click, uncertain result and viewer denial');
   } finally {
     try {await send('Browser.close');} finally {socket.close();}

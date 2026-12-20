@@ -3,7 +3,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { contract } from '../tools/openapi/runtime-contract.mjs';
 import { runDomainBrowser } from './domain-browser.mjs';
 
-const [apiOrigin, origin, profile] = process.argv.slice(2);
+const [apiOrigin, origin, profile, legacyOrigin] = process.argv.slice(2);
 for (const value of [apiOrigin,origin]) {
   const url = new URL(value);
   assert.equal(url.hostname,'127.0.0.1','Fixture servers must be local');
@@ -66,7 +66,7 @@ function browser() {
   await owner.login('owner');
   const devProfile=await dev.login('dev');
   const viewerProfile=await viewer.login('viewer');
-  await outsider.login('outsider');
+  const outsiderProfile=await outsider.login('outsider');
   await owner.request('PATCH','/me',200,{body:{theme:'dark'}});
   await owner.request('GET','/workspaces/github/installation-url',200);
   const available=(await owner.request('GET','/workspaces/github/repositories',200)).result;
@@ -155,7 +155,16 @@ function browser() {
   assert.equal(linked.items.length,2);
   await owner.request('GET',`${base}/branches?status=created`,200);
   await owner.request('GET',`${base}/activity?resource_type=branch`,200);
-  await runDomainBrowser({origin,profile,workspaceId:space.id,repositoryId:repo.id});
+  // A second workspace is returned to manual membership so the browser can opt it into GitHub management.
+  const secondCandidate=available.items.find(item=>item.github_repo_id!=='101');
+  const optIn=(await owner.request('POST','/workspaces',201,{body:{name:'Opt-in fixture',slug:'opt-in-fixture',github_repo_id:secondCandidate.github_repo_id,github_installation_id:secondCandidate.github_installation_id}})).result;
+  const legacy=await fetch(`${legacyOrigin}/legacy-workspace?workspace=${optIn.id}&member=${outsiderProfile.user.id}`,{method:'POST',signal:AbortSignal.timeout(5000)});
+  assert.equal(legacy.status,204,'Fixture could not restore manual membership');
+  // The read-only preview is validated against the documented 200 schema (the browser step does not validate bodies).
+  const optInPreview=(await owner.request('POST',`/workspaces/${optIn.id}/github-management`,200,{body:{apply:false}})).result;
+  assert.equal(optInPreview.applied,false);
+  assert.ok(optInPreview.removed.some(item=>item.username==='outsider'),'Preview must name the member GitHub does not know');
+  await runDomainBrowser({origin,profile,workspaceId:space.id,repositoryId:repo.id,optInWorkspaceId:optIn.id,screenshotDir:process.env.REFLINE_E2E_SCREENSHOTS});
   await dev.request('DELETE',`${taskPath}?version=${updated.version}`,204);
   await owner.request('DELETE',`${base}/labels/${label.id}`,204);
   await owner.request('DELETE',`${base}/members/${viewerProfile.user.id}`,403);

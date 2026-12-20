@@ -178,6 +178,12 @@ body:has(dialog[open]) { overflow: hidden; }
 .workspace-dialog .access-row label { margin-top: 0; font-weight: 500; flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 .access-list { margin-top: 8px; font-size: .93rem; overflow-wrap: anywhere; }
 .load-more { margin-top: var(--gap); }
+.management-changes { margin-top: var(--stack); }
+.management-changes h3 { font-size: .93rem; font-weight: 600; }
+.management-changes ul { list-style: none; padding: 0; margin: 6px 0 0; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-muted); }
+.management-changes li { padding: 6px 10px; overflow-wrap: anywhere; }
+.management-changes li + li { border-top: 1px solid var(--border); }
+.workspace-dialog .management-note { margin-top: 10px; color: var(--text-muted); font-size: .93rem; }
 .dialog-actions { margin-top: var(--stack); display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .dialog-actions > :is(button, a) { min-width: 0; max-width: 100%; white-space: normal; }
 
