@@ -101,6 +101,12 @@ const evaluate=async expression=>{const result=await send('Runtime.evaluate',{ex
 const waitFor=async expression=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await delay(100);}throw Error('Browser condition timed out: '+expression);};
 const screenshot=async name=>{const image=await send('Page.captureScreenshot',{format:'png'});await writeFile(join(output,name+'.png'),Buffer.from(image.data,'base64'));};
 const size=async width=>{await send('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});await send('Emulation.setTouchEmulationEnabled',{enabled:width<=390,maxTouchPoints:1});await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');};
+// Every workspace page starts its heading at the same distance from the edges.
+const checkPageEdges=async (name,width)=>{
+  const edges=await evaluate(`(()=>{const main=document.querySelector('.hub-main'),heading=document.querySelector('.workspace-heading').getBoundingClientRect(),area=main.getBoundingClientRect();return [heading.left-area.left,area.left+main.clientWidth-heading.right,heading.top-document.querySelector('.topbar').getBoundingClientRect().bottom].map(Math.round)})()`);
+  const edge=width<768?16:20;
+  assert.deepEqual(edges,[edge,edge,edge],`${name} page edges at ${width}`);
+};
 const checkDialogSizes=async name=>{
   assert(await evaluate('getComputedStyle(document.body).overflowY==="hidden"'));
   for(const theme of ['light','dark']){
@@ -215,7 +221,7 @@ try {
   for(const theme of ['light','dark']){
     await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
     await waitFor(`getComputedStyle(document.documentElement).colorScheme===${JSON.stringify(theme)}`);
-    for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`task-board-${width}-${theme}`);}
+    for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await checkPageEdges('board',width);await screenshot(`task-board-${width}-${theme}`);}
   }
   await evaluate('document.documentElement.style.zoom="2";true');
   const boardZoom=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('.hub *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>e.className)})`);
@@ -310,7 +316,7 @@ try {
     await send('Page.navigate',{url:`${sectionPath}/${section}`});await waitFor(`location.pathname.endsWith('/${section}') && !!document.querySelector(${JSON.stringify(ready)})`);
     for(const theme of ['light','dark']){
       await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
-      for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),`${section} overflows at ${width}`);await screenshot(`${section}-${width}-${theme}`);}
+      for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),`${section} overflows at ${width}`);await checkPageEdges(section,width);await screenshot(`${section}-${width}-${theme}`);}
     }
     await evaluate('document.documentElement.style.zoom="2";true');
     const zoomed=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('.hub-main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>e.className)})`);

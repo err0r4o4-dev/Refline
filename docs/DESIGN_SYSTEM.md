@@ -50,7 +50,11 @@ Use dark foreground on orange primary controls. Use a contrast-safe accent-text 
 | Body | 14px, 15px on touch and narrow screens |
 | Metadata | 11–13px, readable contrast |
 | Control height | 32px, 28px in toolbars, 44px on touch and narrow screens |
-| Spacing | 4px increments, common values 8/12/16/24/32 |
+| Page edge | `--edge`: 20px, 16px below 768px. Top, left and right of every page, the topbar, the task detail, dialogs and the workspace banner |
+| Heading to content | `--stack`: 16px |
+| Between blocks and cards | `--gap`: 12px |
+| Inside cards | `--inset`: 14px |
+| List rows | `--row`: 8px above and below |
 | Radius | 6–7px controls, 8–12px cards and dialogs |
 | Icons | Lucide, 16px default |
 | Motion | 150–200ms subtle state and dialog transitions |
