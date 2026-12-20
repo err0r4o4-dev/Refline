@@ -22,6 +22,7 @@ import (
 	"github.com/pressly/goose/v3"
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/auth"
+	"refline/backend/internal/branch"
 	"refline/backend/internal/health"
 	"refline/backend/internal/repository"
 	"refline/backend/internal/task"
@@ -85,6 +86,8 @@ func TestTaskManagementDisposable(t *testing.T) {
 	repositories.Register(router, handler.Require)
 	tasks := task.NewService(pool, repositories, logger)
 	tasks.Register(router, handler.Require)
+	naming := branch.NewService(pool, repositories, &fixtureNamingProvider{}, "LLM-Model", 4, logger)
+	naming.Register(router, handler.Require)
 	secret := []byte(strings.Repeat("w", 32))
 	webhook.NewHandler(pool, secret, logger).Register(router)
 	f := fixture04{t: t, ctx: ctx, pool: pool, github: github, auth: authService, router: router, secret: secret}
@@ -119,6 +122,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 		t.Fatalf("invalid task result %+v", first)
 	}
 	path := "tasks/" + first.ID.String()
+	testBranchSuggestions(f, naming, owner, viewer, member, outside, first, repo.ID, external.ID)
 	viewer.call("GET", path, "", 200)
 	outside.call("GET", path, "", 404)
 	github.set(func() { github.repos[101].installation = 99 })

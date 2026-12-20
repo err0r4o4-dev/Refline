@@ -92,3 +92,12 @@ it('forwards a task description at the contract Unicode limit and blocks oversiz
   expect((await forwardBrowserAPI(new Request(url,{method:'POST',body:'x'.repeat(100000)}),route,origin,fetcher)).status).toBe(400);
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it('forwards branch suggestion POST only',async()=>{
+  const id='019abc00-0000-7000-8000-000000000002';
+  const segments=['tasks',id,'branch-suggestions'];
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response('{}',{status:201,headers:{'content-type':'application/json'}}));
+  expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/'+segments.join('/'),{method:'POST',body:'{}'}),segments,origin,fetcher)).status).toBe(201);
+  expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/'+segments.join('/')),segments,origin,fetcher)).status).toBe(405);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

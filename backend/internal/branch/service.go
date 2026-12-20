@@ -1,0 +1,233 @@
+package branch
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"refline/backend/internal/ai"
+	"refline/backend/internal/apperr"
+	"refline/backend/internal/database/sqlc"
+	"refline/backend/internal/repository"
+	"refline/backend/internal/workspace"
+)
+
+var (
+	ErrQuota    = errors.New("AI usage limit reached")
+	ErrDisabled = errors.New("AI naming unavailable")
+	errChanged  = &apperr.Conflict{Code: "branch_context_changed", Message: "Task or naming settings changed. Refresh and try again"}
+)
+
+type Provider interface {
+	Suggest(context.Context, ai.Input) (string, error)
+}
+type RepositoryAccess interface {
+	UsableInstallation(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (repository.Proof, error)
+}
+
+type Service struct {
+	pool       *pgxpool.Pool
+	q          *sqlc.Queries
+	access     RepositoryAccess
+	provider   Provider
+	model      string
+	dailyLimit int32
+	logger     *slog.Logger
+}
+
+func NewService(pool *pgxpool.Pool, access RepositoryAccess, provider Provider, model string, dailyLimit int32, logger *slog.Logger) *Service {
+	return &Service{pool: pool, q: sqlc.New(pool), access: access, provider: provider, model: model, dailyLimit: dailyLimit, logger: logger}
+}
+
+type Input struct {
+	RepositoryID uuid.UUID `json:"repository_id"`
+	BaseBranch   string    `json:"base_branch"`
+	Type         string    `json:"type,omitempty"`
+}
+
+type Suggestion struct {
+	ID           uuid.UUID `json:"id"`
+	TaskID       uuid.UUID `json:"task_id"`
+	RepositoryID uuid.UUID `json:"repository_id"`
+	BaseBranch   string    `json:"base_branch"`
+	BranchName   string    `json:"branch_name"`
+	Model        string    `json:"model"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+func notFound(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.ErrNotFound
+	}
+	return err
+}
+
+func writeRole(role string) bool { return role == "owner" || role == "admin" || role == "member" }
+
+// lockContext rechecks the task and repository proofs under the same lock order as task writes.
+func lockContext(ctx context.Context, q *sqlc.Queries, actor uuid.UUID, original sqlc.Task, proofs map[uuid.UUID]repository.Proof) (string, error) {
+	space, err := q.LockAccessibleWorkspace(ctx, sqlc.LockAccessibleWorkspaceParams{WorkspaceID: original.WorkspaceID, ActorID: actor})
+	if err != nil {
+		return "", notFound(err)
+	}
+	if !writeRole(space.Role) {
+		return "", apperr.ErrForbidden
+	}
+	ids := make([]uuid.UUID, 0, len(proofs))
+	for id := range proofs {
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	for _, id := range ids {
+		current, err := q.LockTaskRepository(ctx, sqlc.LockTaskRepositoryParams{WorkspaceID: original.WorkspaceID, ID: id})
+		if err != nil {
+			return "", notFound(err)
+		}
+		if current.GithubInstallationID != proofs[id].Installation {
+			return "", apperr.ErrNotFound
+		}
+		if current.State != "active" || current.State != proofs[id].State {
+			return "", repository.ErrStateChanged
+		}
+	}
+	current, err := q.GetWorkspaceTask(ctx, sqlc.GetWorkspaceTaskParams{WorkspaceID: original.WorkspaceID, ID: original.ID})
+	if err != nil {
+		return "", notFound(err)
+	}
+	if current.Version != original.Version || current.RepositoryID != original.RepositoryID || current.ArchivedAt.Valid {
+		return "", errChanged
+	}
+	return space.BranchTemplate, nil
+}
+
+func (s *Service) Suggest(ctx context.Context, actor, taskID uuid.UUID, input Input) (Suggestion, error) {
+	if input.RepositoryID.Version() != 7 || !validBase(input.BaseBranch) || (input.Type != "" && !workspace.ValidBranchType(input.Type)) {
+		return Suggestion{}, apperr.ErrInvalid
+	}
+	row, err := s.q.FindMemberTask(ctx, sqlc.FindMemberTaskParams{ActorID: actor, TaskID: taskID})
+	if err != nil {
+		return Suggestion{}, notFound(err)
+	}
+	proofs := map[uuid.UUID]repository.Proof{}
+	for _, id := range []uuid.UUID{row.RepositoryID, input.RepositoryID} {
+		if _, exists := proofs[id]; exists {
+			continue
+		}
+		proof, err := s.access.UsableInstallation(ctx, actor, row.WorkspaceID, id)
+		if err != nil {
+			return Suggestion{}, err
+		}
+		proofs[id] = proof
+	}
+	role, err := s.q.GetActiveRole(ctx, sqlc.GetActiveRoleParams{WorkspaceID: row.WorkspaceID, UserID: actor})
+	if err != nil {
+		return Suggestion{}, notFound(err)
+	}
+	if !writeRole(role) {
+		return Suggestion{}, apperr.ErrForbidden
+	}
+	if row.ArchivedAt.Valid {
+		return Suggestion{}, errChanged
+	}
+	if s.provider == nil || s.dailyLimit <= 0 {
+		return Suggestion{}, ErrDisabled
+	}
+	requestID, err := uuid.NewV7()
+	if err != nil {
+		return Suggestion{}, err
+	}
+	template, err := s.reserve(ctx, actor, row, proofs, requestID)
+	if err != nil {
+		return Suggestion{}, err
+	}
+	name, providerErr := s.provider.Suggest(ctx, ai.Input{Title: row.Title, Description: row.Description, TaskNumber: row.TaskNumber, Type: input.Type, Template: template})
+	if providerErr == nil && workspace.ValidateBranchName(template, input.Type, row.TaskNumber, name) != nil {
+		providerErr = ai.ErrInvalidResponse
+	}
+	// Preserve the accounted request even if the browser disconnected during the call.
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if providerErr != nil {
+		status := "failed"
+		if errors.Is(providerErr, ai.ErrUnknown) {
+			status = "unknown"
+		}
+		if _, err := s.q.FinishAIRequest(finishCtx, sqlc.FinishAIRequestParams{ID: requestID, WorkspaceID: row.WorkspaceID, Status: status}); err != nil {
+			return Suggestion{}, err
+		}
+		return Suggestion{}, providerErr
+	}
+	result, err := s.save(finishCtx, actor, row, proofs, requestID, template, input, name)
+	if err != nil {
+		// If the save transaction did not commit, retain a failed reservation; a committed success is unaffected.
+		_, finishErr := s.q.FinishAIRequest(finishCtx, sqlc.FinishAIRequestParams{ID: requestID, WorkspaceID: row.WorkspaceID, Status: "failed"})
+		if finishErr != nil {
+			return Suggestion{}, finishErr
+		}
+	}
+	return result, err
+}
+
+func (s *Service) reserve(ctx context.Context, actor uuid.UUID, row sqlc.Task, proofs map[uuid.UUID]repository.Proof, requestID uuid.UUID) (string, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+	q := s.q.WithTx(tx)
+	template, err := lockContext(ctx, q, actor, row, proofs)
+	if err != nil {
+		return "", err
+	}
+	if workspace.ValidateNamingTemplate(template) != nil {
+		return "", &apperr.Conflict{Code: "invalid_naming_template", Message: "Update the workspace branch naming template before generating a name"}
+	}
+	count, err := q.ReserveAIRequest(ctx, sqlc.ReserveAIRequestParams{ID: requestID, WorkspaceID: row.WorkspaceID, TaskID: row.ID, ActorID: actor, Model: s.model, DailyLimit: s.dailyLimit})
+	if err != nil {
+		return "", err
+	}
+	if count == 0 {
+		return "", ErrQuota
+	}
+	return template, tx.Commit(ctx)
+}
+
+func (s *Service) save(ctx context.Context, actor uuid.UUID, row sqlc.Task, proofs map[uuid.UUID]repository.Proof, requestID uuid.UUID, template string, input Input, name string) (Suggestion, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Suggestion{}, err
+	}
+	defer tx.Rollback(ctx)
+	q := s.q.WithTx(tx)
+	currentTemplate, err := lockContext(ctx, q, actor, row, proofs)
+	if err != nil {
+		return Suggestion{}, err
+	}
+	if currentTemplate != template {
+		return Suggestion{}, errChanged
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return Suggestion{}, err
+	}
+	result, err := q.InsertBranchSuggestion(ctx, sqlc.InsertBranchSuggestionParams{ID: id, WorkspaceID: row.WorkspaceID, TaskID: row.ID, RepositoryID: input.RepositoryID, BaseBranch: input.BaseBranch, BranchName: name, Model: s.model, CreatedBy: actor})
+	if err != nil {
+		return Suggestion{}, err
+	}
+	count, err := q.FinishAIRequest(ctx, sqlc.FinishAIRequestParams{ID: requestID, WorkspaceID: row.WorkspaceID, Status: "success"})
+	if err != nil {
+		return Suggestion{}, err
+	}
+	if count != 1 {
+		return Suggestion{}, errors.New("AI reservation unavailable")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Suggestion{}, err
+	}
+	return Suggestion{ID: result.ID, TaskID: result.TaskID, RepositoryID: result.RepositoryID, BaseBranch: result.BaseBranch, BranchName: result.BranchName, Model: result.Model, CreatedAt: result.CreatedAt.UTC()}, nil
+}

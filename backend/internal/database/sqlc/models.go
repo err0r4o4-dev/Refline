@@ -24,6 +24,30 @@ type ActivityLog struct {
 	CreatedAt    time.Time
 }
 
+type AiRequest struct {
+	ID          uuid.UUID
+	WorkspaceID uuid.UUID
+	TaskID      uuid.UUID
+	ActorID     uuid.UUID
+	Model       string
+	QuotaDate   pgtype.Date
+	Status      string
+	StartedAt   time.Time
+	CompletedAt pgtype.Timestamptz
+}
+
+type BranchSuggestion struct {
+	ID           uuid.UUID
+	WorkspaceID  uuid.UUID
+	TaskID       uuid.UUID
+	RepositoryID uuid.UUID
+	BaseBranch   string
+	BranchName   string
+	Model        string
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+}
+
 type GithubInstallation struct {
 	ID                   uuid.UUID
 	WorkspaceID          uuid.UUID

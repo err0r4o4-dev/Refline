@@ -20,7 +20,7 @@ const invitations=[];
 const activity=[];
 const tasks=[];
 const labels=[];
-let taskRequests=0,taskConflict=false,tasksIncomplete=false;
+let taskRequests=0,taskConflict=false,tasksIncomplete=false,branchRequests=0;
 let availableRequests=0, invitationKey;
 const candidate={github_repo_id:'42',github_installation_id:'12',owner_name:'refline-fixture',repo_name:'long-repository-name-for-responsive-layout-verification',default_branch:'main',html_url:'https://github.com/refline-fixture/example'};
 const fixture=createServer(async (req,res)=>{
@@ -69,6 +69,12 @@ const fixture=createServer(async (req,res)=>{
   if (req.method==='PATCH' && path==='/api/v1/me') {profile.theme=input.theme;return reply(200,profile);}
   if(req.method==='POST'&&path===`${workspacePath}/labels`){const item={...input,id:'019abc00-0000-7000-8000-000000000010',workspace_id:items[0].id};labels.push(item);return reply(201,item);}
   if(req.method==='POST'&&path===`${workspacePath}/tasks`){const item={...input,repository_state:'active',id:'019abc00-0000-7000-8000-000000000011',workspace_id:items[0].id,display_id:'REF-001',task_number:1,position:'1024',version:1,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',archived_at:null};tasks.push(item);return reply(201,item);}
+  if(req.method==='POST'&&path===`/api/v1/tasks/${tasks[0]?.id}/branch-suggestions`){
+    assert.equal(input.repository_id,repositories[0].id);assert.equal(input.base_branch,'main');
+    await new Promise(resolve=>setTimeout(resolve,350));
+    if(branchRequests++===0)return reply(502,{message:'AI unavailable. Enter a branch name manually.'});
+    return reply(201,{id:'019abc00-0000-7000-8000-000000000012',task_id:tasks[0].id,repository_id:input.repository_id,base_branch:input.base_branch,branch_name:'feature/001-'+ 'long-'.repeat(20)+'slug',model:'LLM-Model',created_at:'2026-12-20T00:00:00Z'});
+  }
   if(req.method==='PATCH'&&path===`/api/v1/tasks/${tasks[0]?.id}`){
     const task=tasks[0];assert.equal(input.version,task.version);
     if(taskConflict){taskConflict=false;task.version++;return reply(409,{message:'Task changed. Refresh and try again'});}
@@ -208,6 +214,22 @@ try {
   await evaluate('document.querySelector(".task-title-button").click();true');
   await waitFor('document.querySelector(".task-details-dialog")?.open');
   await screenshot('task-detail-360');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Branch name").click();true');
+  await waitFor('!!document.querySelector("#branch-name")');
+  await checkDialogSizes('branch-name-empty');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Generate name").click();true');
+  await waitFor('document.querySelector("dialog")?.innerText.includes("Generating…")');
+  await waitFor('document.querySelector("dialog")?.innerText.includes("AI unavailable")');
+  await evaluate('document.querySelector("#branch-name").focus();true');await send('Input.insertText',{text:'fix/001-manual'});
+  assert(await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Copy name")?.disabled===false'));
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Generate name").click();true');
+  await waitFor('document.querySelector("#branch-name")?.value.startsWith("feature/001-long")');
+  await checkDialogSizes('branch-name-generated');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Regenerate name").click();true');
+  await waitFor('document.querySelector("dialog")?.innerText.includes("Regenerate name")');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Close").click();true');
+  await waitFor('document.querySelector(".task-details-dialog")?.open');
+  console.log('PASS branch suggestion error, manual input, generation, regeneration and responsive modal');
   await evaluate('document.documentElement.style.zoom="2";true');
   assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector("dialog").scrollWidth<=document.querySelector("dialog").clientWidth+1'));
   await evaluate('document.documentElement.style.zoom="1";true');

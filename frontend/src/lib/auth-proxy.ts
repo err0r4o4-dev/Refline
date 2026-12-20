@@ -33,6 +33,7 @@ const resourceMethods=new Map([
   ['workspaces/:id/labels',['GET','POST']],
   ['workspaces/:id/labels/:id',['PATCH','DELETE']],
   ['tasks/:id',['GET','PATCH','DELETE']],
+  ['tasks/:id/branch-suggestions',['POST']],
   ['invitations/:id/accept',['POST']],
   ['repositories/:id',['GET','DELETE']],
   ['repositories/:id/remote-branches',['GET']],

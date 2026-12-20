@@ -8,6 +8,12 @@ services:
     ports: !override
       - '127.0.0.1:${REFLINE_TEST_DATABASE_PORT:-5433}:5432'
   api:
+    environment:
+      AI_BASE_URL: ''
+      AI_API_KEY: ''
+      AI_MODEL: ''
+      AI_TIMEOUT: ''
+      AI_DAILY_LIMIT: ''
     ports: !override
       - '127.0.0.1:${REFLINE_SMOKE_API_PORT:-8100}:8080'
   frontend:

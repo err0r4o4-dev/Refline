@@ -26,7 +26,7 @@ export function WorkspaceHub({initialProfile,id,section}:{initialProfile:Profile
         <h1 className="hub-title">{workspace.data.name}</h1>
         <div className="hub-layout"><nav className="hub-nav" aria-label="Workspace">{sections.map(item=><Link key={item.id} href={`/workspaces/${id}/${item.id}`} aria-current={item.id===section?'page':undefined}>{item.label}</Link>)}</nav>
         <div className="hub-main">
-        {(section==='board'||section==='my-tasks') && <TasksPanel {...props} key={section} mine={section==='my-tasks'}/>}
+        {(section==='board'||section==='my-tasks') && <TasksPanel {...props} branchTemplate={workspace.data.branch_template} key={section} mine={section==='my-tasks'}/>}
         {section==='repositories' && <RepositoriesPanel {...props}/>}
         {section==='members' && <MembersPanel {...props}/>}
         {section==='activity' && <ActivityPanel {...props}/>}</div></div>

@@ -8,6 +8,8 @@ Phase 01 design and planning have been approved. Phase 02 provides the applicati
 
 Phase 05 adds task and label APIs, task assignment, filtering, Kanban and List views, My Tasks and responsive forms. The local browser fixture passed. Final disposable database verification passed. All independent review findings are fixed. See [Phase 05 verification](docs/PHASE_05_REVIEW.md).
 
+Phase 06 adds local AI branch-name suggestions, editable and manual names, and durable workspace quota accounting. See the [Phase 06 verification](docs/PHASE_06_REVIEW.md) for local evidence and pending independent review and live 9Router verification.
+
 ## Technology
 
 | Layer | Planned stack |
@@ -76,6 +78,12 @@ pwsh -NoProfile -File tests/foundation-smoke.ps1
 ```
 
 The script uses a uniquely named Compose project and temporary PostgreSQL storage. It exercises the frontend and Go health routes, database readiness failure, Goose migration up/down/up, and authentication, workspace, repository, invitation, webhook and task integration tests with fake providers. When the development stack is running, choose unused test ports with `-FrontendPort 13105 -ApiPort 18105 -DatabasePort 15435`. CI runs these checks using local services and fixtures.
+
+### AI branch naming (Phase 06)
+
+Configure the Go API with `AI_BASE_URL` (the 9Router OpenAI-compatible base URL ending in `/v1`), `AI_API_KEY`, `AI_MODEL` (selected model identifier `LLM-Model`), `AI_TIMEOUT` (a positive Go duration up to 10 seconds), and `AI_DAILY_LIMIT` (positive requests per workspace per UTC day). Leave all five variables empty to disable AI generation and keep manual naming available. Use HTTPS for remote gateways. HTTP is supported for local loopback and Docker Desktop's `host.docker.internal`.
+
+The API reserves each request before contacting 9Router, including requests that fail or have an uncertain outcome. The user can edit or copy a validated proposal without creating a GitHub branch. Phase 07 adds the explicit branch creation workflow. Confirm model and endpoint compatibility with an authorized live test before enabling generation against the actual gateway.
 
 ## Documentation
 

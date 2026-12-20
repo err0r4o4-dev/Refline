@@ -51,9 +51,13 @@ Phase 05 implementation and local verification evidence are recorded in [PHASE_0
 
 ## Phase 06 — AI branch names
 
-- [ ] 9Router adapter and configuration
-- [ ] Naming templates, validated suggestions and manual entry
-- [ ] Usage limits and fake provider tests
+- [x] 9Router adapter and configuration (local fake-provider verification)
+- [x] Naming templates, validated suggestions and manual entry (local API and browser fixtures)
+- [x] Usage limits and fake provider tests (disposable PostgreSQL verification)
+- [ ] Authorized independent review and review fixes
+- [ ] Authorized live 9Router instance and model verification
+
+Phase 06 implementation and local evidence are recorded in [PHASE_06_REVIEW.md](docs/PHASE_06_REVIEW.md). Independent review is pending at the user's direction.
 
 ## Phase 07 — Branch creation
 

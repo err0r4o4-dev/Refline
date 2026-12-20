@@ -7,6 +7,7 @@ import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { usePages } from '@/lib/use-pages';
 import { api,APIError,withCurrentSession,type Member,type PanelProps,type Repository } from '../auth/api';
+import { BranchNameDialog,type Suggestion,type SuggestionInput } from '../branches/branch-name-dialog';
 import { LabelsDialog } from './labels-dialog';
 import { MoveTaskDialog } from './move-task-dialog';
 import { TaskDialog } from './task-dialog';
@@ -19,7 +20,7 @@ function subscribeDetail(callback:()=>void){const media=window.matchMedia(detail
 function mobileDetail(){return window.matchMedia(detailBreakpoint).matches;}
 function serverDetail(){return false;}
 
-export function TasksPanel(props:PanelProps&{mine:boolean}) {
+export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string}) {
   const {workspaceId,profile,onProfile,role,mine}=props;
   const writable=role!=='viewer';
   const overlay=useSyncExternalStore(subscribeDetail,mobileDetail,serverDetail);
@@ -37,6 +38,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean}) {
   const [archiving,setArchiving]=useState<Task|null>(null);
   const [relocating,setRelocating]=useState<Task|null>(null);
   const [manageLabels,setManageLabels]=useState(false);
+  const [naming,setNaming]=useState<Task|null>(null);
   const [dragged,setDragged]=useState<string|null>(null);
   const [notice,setNotice]=useState('');
   const deferred=useDeferredValue(search.trim());
@@ -55,10 +57,11 @@ export function TasksPanel(props:PanelProps&{mine:boolean}) {
   const labels=usePages<Label>(['labels',profile.user.id,workspaceId],`workspaces/${workspaceId}/labels`);
   const active=tasks.items.find(task=>task.id===selected);
   // The overlay would open above these dialogs when the window crosses the breakpoint.
-  const dialogOpen=!!(editor||archiving||relocating||manageLabels);
+  const dialogOpen=!!(editor||archiving||relocating||manageLabels||naming);
   const refresh=()=>client.invalidateQueries({queryKey:key});
   const save=useMutation({mutationFn:({task,input}:{task?:Task;input:TaskCreate})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(task?`tasks/${task.id}`:`workspaces/${workspaceId}/tasks`,{method:task?'PATCH':'POST',body:task?taskChanges(task,input):input,csrf})),onSuccess:async()=>{setEditor(null);setNotice('Task saved');await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setEditor(null);setNotice('Task changed. Review the refreshed task before editing again.');await refresh();}}});
   const move=useMutation({mutationFn:({task,input}:{task:Task;input:TaskUpdate})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(`tasks/${task.id}`,{method:'PATCH',body:input,csrf})),onSuccess:()=>{setRelocating(null);setNotice('Task moved');},onError:error=>{if(relocating&&error instanceof APIError&&error.status===409){setRelocating(null);move.reset();setNotice('The task or a repository changed. Review the refreshed task before moving it.');void repositories.refetch();}},onSettled:async()=>{await refresh();}});
+  const suggestion=useMutation({mutationFn:({task,input}:{task:Task;input:SuggestionInput})=>api<Suggestion>(`tasks/${task.id}/branch-suggestions`,{method:'POST',body:input,csrf:profile.csrf_token}),retry:false});
   const archive=useMutation({mutationFn:(task:Task)=>withCurrentSession(profile,onProfile,csrf=>api<void>(`tasks/${task.id}?version=${task.version}`,{method:'DELETE',csrf})),onSuccess:async()=>{setArchiving(null);setSelected(null);setNotice('Task archived');await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setArchiving(null);setNotice('Task changed. Review the refreshed task before archiving.');await refresh();}}});
   // The API rejects every change to a task in an inactive repository except a move to an active one.
   function editable(task:Task){return writable&&task.repository_state==='active';}
@@ -83,7 +86,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean}) {
     {!editable(task)&&view==='list'&&<span>{statusNames[task.status]}</span>}
   </article>;}
   const ordered=[...tasks.items].sort(compareTaskPosition);
-  const detail=active&&<><div className="task-card-meta"><code>{active.display_id}</code><button className="secondary-button" onClick={()=>setSelected(null)}>Close</button></div><h3>{active.title}</h3><p className="item-meta">{repositoryNotice(active)??taskRepo(active)}</p>{active.repository_state!=='active'&&<p role="note">This task is read-only.{writable?' Move it to an active repository to continue working on it.':''}</p>}<dl><dt>Status</dt><dd>{statusNames[active.status]}</dd><dt>Priority</dt><dd>{priorityNames[active.priority]}</dd><dt>Due date</dt><dd>{active.due_date??'None'}</dd></dl><h4>Description</h4><p className="task-description">{active.description||'No description'}</p><h4>Assignees</h4><p>{active.assignee_ids.map(id=>members.items.find(item=>item.user.id===id)?.user.username??'Assignee').join(', ')||'Unassigned'}</p>{writable&&!editable(active)&&<div className="item-actions"><button className="primary-button" onClick={()=>{move.reset();setRelocating(active);}}>Move to another repository</button></div>}{editable(active)&&<div className="item-actions"><button className="primary-button" onClick={()=>startEdit(active)}>Edit task</button><button className="secondary-button" onClick={()=>{archive.reset();setArchiving(active);}}>Archive</button></div>}</>;
+  const detail=active&&<><div className="task-card-meta"><code>{active.display_id}</code><button className="secondary-button" onClick={()=>setSelected(null)}>Close</button></div><h3>{active.title}</h3><p className="item-meta">{repositoryNotice(active)??taskRepo(active)}</p>{active.repository_state!=='active'&&<p role="note">This task is read-only.{writable?' Move it to an active repository to continue working on it.':''}</p>}<dl><dt>Status</dt><dd>{statusNames[active.status]}</dd><dt>Priority</dt><dd>{priorityNames[active.priority]}</dd><dt>Due date</dt><dd>{active.due_date??'None'}</dd></dl><h4>Description</h4><p className="task-description">{active.description||'No description'}</p><h4>Assignees</h4><p>{active.assignee_ids.map(id=>members.items.find(item=>item.user.id===id)?.user.username??'Assignee').join(', ')||'Unassigned'}</p>{writable&&!editable(active)&&<div className="item-actions"><button className="primary-button" onClick={()=>{move.reset();setRelocating(active);}}>Move to another repository</button></div>}{editable(active)&&<div className="item-actions"><button className="primary-button" onClick={()=>startEdit(active)}>Edit task</button><button className="secondary-button" onClick={()=>{suggestion.reset();setNaming(active);}}>Branch name</button><button className="secondary-button" onClick={()=>{archive.reset();setArchiving(active);}}>Archive</button></div>}</>;
   return <section className="tasks-panel" aria-labelledby="tasks-title">
     <div className="workspace-heading"><h2 id="tasks-title">{mine?'My tasks':'Project board'}</h2>{writable&&<div className="item-actions"><button className="secondary-button" onClick={()=>setManageLabels(true)}>Manage labels</button><button className="primary-button" onClick={()=>startEdit()}>+ New task</button></div>}</div>
     <div className="task-toolbar"><div className="task-view-toggle" aria-label="Task view"><button aria-pressed={view==='board'} onClick={()=>setView('board')}>Board</button><button aria-pressed={view==='list'} onClick={()=>setView('list')}>List</button></div><label className="task-search"><span>Search</span><input type="search" placeholder="Search tasks" value={search} maxLength={160} onChange={event=>setSearch(event.target.value)}/></label></div>
@@ -104,6 +107,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean}) {
     {editor&&<TaskDialog task={editor.task} initialStatus={editor.status} initialRepository={repo||undefined} repositories={repositories} members={members} labels={labels} busy={save.isPending} error={save.error} onDismiss={()=>setEditor(null)} onSave={input=>{if(editor.task&&Object.keys(taskChanges(editor.task,input)).length===1){setEditor(null);return;}save.mutate({task:editor.task,input});}}/>}
     {archiving&&<ConfirmDialog title="Archive task" message={`Archive ${archiving.display_id}? Its history will be retained.`} action="Archive" busy={archive.isPending} error={archive.error} onConfirm={()=>archive.mutate(archiving)} onDismiss={()=>setArchiving(null)}/>}
     {relocating&&<MoveTaskDialog task={relocating} repositories={repositories} busy={move.isPending} error={move.error} onDismiss={()=>{move.reset();setRelocating(null);}} onMove={repository_id=>{setNotice('');move.mutate({task:relocating,input:{version:relocating.version,repository_id}});}}/>}
+    {naming&&<BranchNameDialog task={naming} template={props.branchTemplate} repositories={repositories} busy={suggestion.isPending} error={suggestion.error} onDismiss={()=>{suggestion.reset();setNaming(null);}} onGenerate={input=>suggestion.mutateAsync({task:naming,input})}/>}
     {manageLabels&&<LabelsDialog {...props} onDismiss={()=>setManageLabels(false)}/>}
   </section>;
 }
