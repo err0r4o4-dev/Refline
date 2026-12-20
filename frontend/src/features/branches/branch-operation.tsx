@@ -17,7 +17,7 @@ const safeName=/^[a-z0-9]+(?:[-_]+[a-z0-9]+)*(?:\/[a-z0-9]+(?:[-_]+[a-z0-9]+)*)*
 export function switchCommand(branch:BranchOperation) {
   const name=branch.branch_name;
   if(branch.status!=='created'||!branch.remote_sha||name.length>128||!safeName.test(name)||name==='head'||name.startsWith('refs/'))return null;
-  return `git fetch origin\ngit switch --track origin/${name}`;
+  return `git fetch origin\ngit switch ${name}`;
 }
 
 function githubLink(branch:BranchOperation) {
@@ -53,7 +53,7 @@ export function BranchOperationCard({branch,repository,creator,onRefresh}:{branc
     {branch.status==='pending'&&<p role="status" className="item-meta">Creation is awaiting a confirmed result.</p>}
     {branch.status==='conflict'&&<p className="form-error">The target branch already exists. Choose another name.</p>}
     {branch.status==='failed'&&<p className="form-error">GitHub rejected the creation request.</p>}
-    {command&&<><p className="item-meta">Run in the local repository with remote origin.</p><pre className="branch-command"><code>{command}</code></pre><p className="item-meta">If the local branch exists, use <code>git switch {branch.branch_name}</code>.</p></>}
+    {command&&<><p className="item-meta">Run in the local repository with remote origin.</p><pre className="branch-command"><code>{command}</code></pre></>}
     <div className="branch-operation-actions">
       {unresolved&&onRefresh&&<button type="button" className="secondary-button" disabled={busy} onClick={refresh}>{busy?'Checking…':'Check status'}</button>}
       {command&&<button type="button" className="secondary-button" onClick={copy}><Icon name="copy"/>Copy switch command</button>}

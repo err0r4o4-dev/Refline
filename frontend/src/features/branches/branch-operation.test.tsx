@@ -10,7 +10,7 @@ it('shows repository context and checkout guidance for a confirmed creation',()=
   render(<BranchOperationCard branch={branch}/>);
   expect(screen.getByText('acme/api · Base main')).toBeTruthy();
   expect(screen.getByRole('link',{name:'Open on GitHub'})).toBeTruthy();
-  expect(switchCommand(branch)).toBe('git fetch origin\ngit switch --track origin/fix/024-login');
+  expect(switchCommand(branch)).toBe('git fetch origin\ngit switch fix/024-login');
 });
 
 it('shows who created the branch',()=>{

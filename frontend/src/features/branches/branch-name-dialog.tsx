@@ -32,8 +32,8 @@ function validName(name:string,template:string,number:number,type:SuggestionInpu
 export function BranchNameDialog({task,template,repositories,userId,busy,error,onDismiss,onGenerate,onCreate,onRefresh}:{task:Task;template:string;repositories:Options<Repository>;userId:string;busy:boolean;error:Error|null;onDismiss:()=>void;onGenerate:(input:SuggestionInput)=>Promise<Suggestion>|void;onCreate:(input:BranchCreate,key:string)=>Promise<BranchOperation>;onRefresh:(id:string)=>Promise<BranchOperation>}) {
   const [repository,setRepository]=useState(task.repository_id);
   const [baseChoice,setBaseChoice]=useState<string|null>(null);
-  const [type,setType]=useState<SuggestionInput['type']|''>(task.task_type??'');
-  const [name,setName]=useState('');
+  const type:SuggestionInput['type']|''=task.task_type??'';
+  const [name,setName]=useState(type?`${type}/`:'');
   const [generated,setGenerated]=useState(false);
   const [suggestion,setSuggestion]=useState<Suggestion|null>(null);
   const [notice,setNotice]=useState('');
@@ -59,31 +59,27 @@ export function BranchNameDialog({task,template,repositories,userId,busy,error,o
     } catch { /* The mutation provides an actionable error. Preserve any manual draft. */ }
     finally {pending.current=false;}
   }
-  async function copy(){
-    if(!valid)return;
-    try {await navigator.clipboard.writeText(name);setNotice('Branch name copied');}
-    catch {setNotice('Select and copy the branch name manually.');}
-  }
-  function prepareReview(){
-    if(!selected||!baseAvailable||!valid||pending.current)return;
-    const suggestionMatches=suggestion?.repository_id===selected.id&&suggestion.base_branch===base&&suggestion.branch_name===name;
-    setReview({input:{repository_id:selected.id,base_branch:base,branch_name:name,...(suggestionMatches?{suggestion_id:suggestion.id}:{})},key:crypto.randomUUID(),repository:`${selected.owner_name}/${selected.repo_name}`});
-  }
-  async function confirm(){
-    if(!review||pending.current||operation)return;
+  async function confirm(current:{input:BranchCreate;key:string;repository:string}) {
+    if(pending.current||operation)return;
     pending.current=true;setCreating(true);setAttempted(true);setCreationError(null);
-    try{setOperation(await onCreate(review.input,review.key));}
+    try{setOperation(await onCreate(current.input,current.key));}
     catch(err){setCreationError(err instanceof Error?err:new Error('Could not confirm branch creation'));}
     finally{pending.current=false;setCreating(false);}
   }
-  if(review)return <Dialog title={operation?'Branch creation status':'Review branch'} busy={creating} onDismiss={onDismiss}>
+  function create(){
+    if(!selected||!baseAvailable||!valid||pending.current)return;
+    const suggestionMatches=suggestion?.repository_id===selected.id&&suggestion.base_branch===base&&suggestion.branch_name===name;
+    const next={input:{repository_id:selected.id,base_branch:base,branch_name:name,...(suggestionMatches?{suggestion_id:suggestion.id}:{})},key:crypto.randomUUID(),repository:`${selected.owner_name}/${selected.repo_name}`};
+    setReview(next);void confirm(next);
+  }
+  if(review)return <Dialog title={operation?'Branch creation status':'Create branch'} busy={creating} onDismiss={onDismiss}>
     {operation?<BranchOperationCard branch={operation} repository={review.repository} onRefresh={async()=>{setOperation(await onRefresh(operation.id));}}/>:<>
       <dl className="branch-review"><dt>Repository</dt><dd>{review.repository}</dd><dt>Base branch</dt><dd><code>{review.input.base_branch}</code></dd><dt>Branch name</dt><dd><code>{review.input.branch_name}</code></dd></dl>
-      <p className="item-meta">Confirm to create this branch on GitHub.</p>
+      
       <RequestError error={creationError}/>
       {creationError&&<p className="item-meta">Retry uses the same request key to check any recorded attempt.</p>}
     </>}
-    <div className="dialog-actions"><button type="button" className="secondary-button" autoFocus disabled={creating} onClick={attempted?onDismiss:()=>setReview(null)}>{attempted?'Close':'Back'}</button>{!operation&&<button type="button" className="primary-button" disabled={creating} onClick={confirm}>{creating?'Creating…':attempted?'Retry same request':'Confirm creation'}</button>}</div>
+    <div className="dialog-actions"><button type="button" className="secondary-button" autoFocus disabled={creating} onClick={onDismiss}>Close</button>{!operation&&<button type="button" className="primary-button" disabled={creating} onClick={()=>void confirm(review)}>{creating?'Creating…':'Retry same request'}</button>}</div>
   </Dialog>;
   return <Dialog title={`Branch name for ${task.display_id}`} busy={busy} onDismiss={onDismiss}>
     <fieldset disabled={busy} className="task-form-fields">
@@ -102,18 +98,15 @@ export function BranchNameDialog({task,template,repositories,userId,busy,error,o
       {selected&&branches.isPending&&<LoadingState inline label="Loading base branches…"/>}
       {selected&&!branches.isPending&&!branches.error&&!branches.items.length&&!branches.hasNextPage&&<p role="status">No base branches found.</p>}
       {selected&&<><RequestError error={branches.error} onRetry={branches.refetch}/><LoadMore query={branches}/></>}
-      <label htmlFor="branch-type">Branch type</label>
-      <select id="branch-type" value={type} onChange={event=>{setType(event.target.value as typeof type);setNotice('');}}>
-        <option value="">Automatic</option>{types.map(value=><option key={value} value={value}>{value}</option>)}
-      </select>
-      <button type="button" className="secondary-button" disabled={busy||!baseAvailable} onClick={generate}>{busy?'Generating…':generated?'Regenerate name':'Generate name'}</button>
     </fieldset>
     <RequestError error={error}/>
     <label htmlFor="branch-name">Branch name</label>
-    <input id="branch-name" value={name} maxLength={128} disabled={busy} onChange={event=>{setName(event.target.value);setNotice('');}} aria-invalid={!!name&&!valid} aria-describedby="branch-template" spellCheck={false} autoComplete="off"/>
-    <p id="branch-template" className="item-meta">Use {template}. You can edit or enter a name manually.</p>
+    <div className="input-action">
+      <input id="branch-name" value={name} maxLength={128} disabled={busy} onChange={event=>{setName(event.target.value);setNotice('');}} aria-invalid={!!name&&!valid} spellCheck={false} autoComplete="off"/>
+      <button type="button" className="secondary-button" disabled={busy||!baseAvailable} onClick={generate}>{busy?'Generating…':generated?'Regenerate':'Generate'}</button>
+    </div>
     {name&&!valid&&<p role="alert" className="form-error">Enter a name matching the workspace template and task number.</p>}
     <p role="status" className="item-meta">{notice}</p>
-    <div className="dialog-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onDismiss}>Close</button><button type="button" className="secondary-button" disabled={busy||!valid} onClick={copy}>Copy name</button><button type="button" className="primary-button" disabled={busy||!valid||!baseAvailable} onClick={prepareReview}>Review branch</button></div>
+    <div className="dialog-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onDismiss}>Close</button><button type="button" className="primary-button" disabled={busy||!valid||!baseAvailable} onClick={create}>Create branch</button></div>
   </Dialog>;
 }

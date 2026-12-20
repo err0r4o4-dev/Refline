@@ -101,7 +101,7 @@ it.each(['board','my-tasks'] as const)('selects the connected repository automat
   expect(screen.queryAllByRole<HTMLButtonElement>('button',{name:/^Add .*task/}).every(button=>!button.disabled)).toBe(true);
   fireEvent.click(newTask);
   const dialog=screen.getByRole('dialog',{name:'New task'});
-  expect(within(dialog).getByRole<HTMLSelectElement>('combobox',{name:'Repository'}).value).toBe(repository.id);
+  expect(within(dialog).queryByRole('combobox',{name:'Repository'})).toBeNull();
 });
 
 it('shows task search only with tasks and the workspace switcher without a repository selector in the sidebar',async()=>{
