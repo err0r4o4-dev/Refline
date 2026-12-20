@@ -24,6 +24,15 @@ describe('browser API forwarding', () => {
     expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/me',{method:'DELETE'}),['me'],origin,fetcher)).status).toBe(405);
     expect(fetcher).not.toHaveBeenCalled();
   });
+  it('forwards workspace deletion with CSRF and the exact workspace ID',async()=>{
+    const id='019abc00-0000-7000-8000-000000000002';
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:204}));
+    const response=await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/workspaces/${id}`,{method:'DELETE',headers:{'x-csrf-token':'fixture-csrf',origin:'http://localhost:3100'}}),['workspaces',id],origin,fetcher);
+    expect(response.status).toBe(204);
+    expect(String(fetcher.mock.calls[0][0])).toBe(`${origin}/api/v1/workspaces/${id}`);
+    expect(fetcher.mock.calls[0][1]?.method).toBe('DELETE');
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('x-csrf-token')).toBe('fixture-csrf');
+  });
   it('preserves approved OAuth redirect and cookies without following it',async()=>{
     const headers=new Headers({location:'https://github.com/login/oauth/authorize?state=fixture'});
     headers.append('set-cookie','refline_oauth=fixture; HttpOnly; Path=/');

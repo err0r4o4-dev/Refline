@@ -136,7 +136,11 @@ export interface paths {
         get: operations["getWorkspace"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete a workspace from active use and retain its history
+         * @description Only the workspace owner can archive it. Tasks, membership, repositories and activity are retained. Archived workspaces are inaccessible via the active workspace API.
+         */
+        delete: operations["archiveWorkspace"];
         options?: never;
         head?: never;
         /** Update workspace and naming template */
@@ -1418,6 +1422,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Workspace"];
                 };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    archiveWorkspace: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workspace archived */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["AuthenticationRequired"];

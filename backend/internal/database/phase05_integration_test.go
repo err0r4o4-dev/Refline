@@ -286,6 +286,29 @@ func TestTaskManagementDisposable(t *testing.T) {
 	testListProofs(f, owner, space.ID, repo.ID)
 	testHiddenSearch(f, owner, member, space.ID, destination.ID)
 	testInactiveRepository(f, owner, member, space.ID, repo.ID, destination.ID)
+	// An operation already reserved before archival can finish, but its outcome stays private.
+	archiveSpace := decode[workspace.Workspace](t, outside.call("POST", "workspaces", `{"name":"Archive in-flight","slug":"archive-in-flight"}`, 201))
+	archiveBase := "workspaces/" + archiveSpace.ID.String()
+	archiveRepo := decode[repository.Repository](t, outside.call("POST", archiveBase+"/repositories", `{"github_repo_id":"103","github_installation_id":"12"}`, 201))
+	archiveTask := decode[task.Task](t, outside.call("POST", archiveBase+"/tasks", fmt.Sprintf(`{"repository_id":"%s","task_type":"feature","title":"Archive during branch creation"}`, archiveRepo.ID), 201))
+	branchPath := "tasks/" + archiveTask.ID.String() + "/branches"
+	branchBody := fmt.Sprintf(`{"repository_id":"%s","base_branch":"main","branch_name":"feature/001-archive-during-create"}`, archiveRepo.ID)
+	refs.onCreate = func() { outside.call("DELETE", archiveBase, "", 204) }
+	callsBeforeArchive := refs.calls
+	outside.call("POST", branchPath, branchBody, 404, "Idempotency-Key", uuid.NewString())
+	var branchID uuid.UUID
+	if err := pool.QueryRow(ctx, "SELECT id FROM branches WHERE workspace_id=$1 AND task_id=$2 AND status='created'", archiveSpace.ID, archiveTask.ID).Scan(&branchID); err != nil {
+		t.Fatal("in-flight branch outcome was lost", err)
+	}
+	if f.count("SELECT count(*) FROM tasks WHERE id=$1 AND archived_at IS NULL", archiveTask.ID) != 1 || f.count("SELECT count(*) FROM activity_logs WHERE workspace_id=$1 AND action='branch.created'", archiveSpace.ID) != 1 {
+		t.Fatal("archive removed task or branch activity history")
+	}
+	outside.call("GET", "branches/"+branchID.String(), "", 404)
+	outside.call("GET", "tasks/"+archiveTask.ID.String(), "", 404)
+	outside.call("POST", branchPath, branchBody, 404, "Idempotency-Key", uuid.NewString())
+	if refs.calls != callsBeforeArchive+1 {
+		t.Fatal("archive allowed a new branch attempt")
+	}
 }
 
 // A removed member keeps historical assignments. They must not block other

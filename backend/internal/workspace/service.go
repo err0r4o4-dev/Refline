@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"refline/backend/internal/activity"
 	"refline/backend/internal/database/sqlc"
 )
 
@@ -169,4 +170,34 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 		return Workspace{}, err
 	}
 	return Workspace{row.ID, row.Name, row.Slug, row.TaskPrefix, row.BranchTemplate, row.Role, row.CreatedAt.UTC(), row.GithubManaged}, nil
+}
+
+func (s *Service) Archive(ctx context.Context, actor, id uuid.UUID) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	q := s.queries.WithTx(tx)
+	current, err := q.LockAccessibleWorkspace(ctx, sqlc.LockAccessibleWorkspaceParams{ActorID: actor, WorkspaceID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if current.Role != "owner" {
+		return ErrForbidden
+	}
+	changed, err := q.ArchiveOwnedWorkspace(ctx, sqlc.ArchiveOwnedWorkspaceParams{ActorID: actor, WorkspaceID: id})
+	if err != nil {
+		return err
+	}
+	if changed != 1 {
+		return ErrNotFound
+	}
+	if err := activity.Record(ctx, q, activity.Entry{Workspace: id, Actor: actor, Action: "workspace.archived", ResourceType: "workspace", Resource: id, Outcome: "success"}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

@@ -20,7 +20,7 @@ function failure(path:string,status:number,code:string,message:string):Response 
 
 // The webhook is absent on purpose, because GitHub calls the API directly.
 const resourceMethods=new Map([
-  ['workspaces/:id',['GET','PATCH']],
+  ['workspaces/:id',['GET','PATCH','DELETE']],
   ['workspaces/:id/github/installation-url',['GET']],
   ['workspaces/:id/repositories',['GET','POST']],
   ['workspaces/:id/repositories/available',['GET']],

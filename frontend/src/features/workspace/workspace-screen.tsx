@@ -84,11 +84,10 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
         {form.formState.errors.github_repo_id&&<p className="form-error" role="alert">{form.formState.errors.github_repo_id.message}</p>}
         {creating&&candidates.isPending&&<p role="status">Loading repositories…</p>}
         <RequestError error={candidates.error} onRetry={()=>candidates.refetch()}/>
-        {candidates.isSuccess&&!candidates.items.length&&<p className="item-meta">Install the GitHub App on a repository you administer, then refresh.</p>}
+        {candidates.isSuccess&&!candidates.items.length&&<p className="item-meta">Install the GitHub App on a repository you administer, then return to Refline.</p>}
         <LoadMore query={candidates}/>
         <div className="dialog-actions">
           {install.data&&<a className="secondary-button" href={install.data.url} target="_blank" rel="noreferrer">Manage GitHub App</a>}
-          <button type="button" className="secondary-button" disabled={candidates.isFetching||create.isPending} onClick={()=>candidates.refetch()}>Refresh repositories</button>
         </div>
         <RequestError error={install.error} onRetry={()=>install.refetch()}/>
         <p className="item-meta">Members sync automatically from the connected repository&apos;s collaborators and teams.</p>
@@ -96,6 +95,6 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
         <div className="dialog-actions"><button type="button" className="secondary-button" disabled={create.isPending} onClick={closeDialog}>Cancel</button><button className="primary-button" type="submit" disabled={create.isPending}>{create.isPending?'Creating…':'Create workspace'}</button></div>
       </form>
     </dialog>
-    {selected && <WorkspaceDetails id={selected} profile={profile} onProfile={setProfile} onClose={()=>{setSelected(null);detailOpener.current?.focus();}}/>}
+    {selected && <WorkspaceDetails id={selected} profile={profile} onProfile={setProfile} onClose={()=>{setSelected(null);detailOpener.current?.focus();}} onArchived={()=>{setSelected(null);requestAnimationFrame(()=>opener.current?.focus());}}/>}
   </main>;
 }

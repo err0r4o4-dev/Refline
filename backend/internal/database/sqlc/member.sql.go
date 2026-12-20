@@ -49,9 +49,9 @@ func (q *Queries) ExpireInvitations(ctx context.Context, arg ExpireInvitationsPa
 }
 
 const getInvitation = `-- name: GetInvitation :one
-SELECT id, workspace_id, github_user_id, github_username, role, invited_by, expires_at, created_at,
-    (CASE WHEN status = 'pending' AND expires_at <= statement_timestamp() THEN 'expired' ELSE status END)::text AS status
-FROM invitations WHERE id = $1
+SELECT i.id, i.workspace_id, i.github_user_id, i.github_username, i.role, i.invited_by, i.expires_at, i.created_at,
+    (CASE WHEN i.status = 'pending' AND i.expires_at <= statement_timestamp() THEN 'expired' ELSE i.status END)::text AS status
+FROM invitations i JOIN workspaces w ON w.id = i.workspace_id WHERE i.id = $1 AND w.archived_at IS NULL
 `
 
 type GetInvitationRow struct {
@@ -113,8 +113,8 @@ func (q *Queries) GetInvitationByKey(ctx context.Context, arg GetInvitationByKey
 
 const getMember = `-- name: GetMember :one
 SELECT m.workspace_id, m.role, m.joined_at, u.id, u.github_id, u.username, u.avatar_url, u.has_signed_in
-FROM workspace_members m JOIN users u ON u.id = m.user_id
-WHERE m.workspace_id = $1 AND m.user_id = $2 AND m.removed_at IS NULL
+FROM workspace_members m JOIN users u ON u.id = m.user_id JOIN workspaces w ON w.id = m.workspace_id
+WHERE m.workspace_id = $1 AND m.user_id = $2 AND m.removed_at IS NULL AND w.archived_at IS NULL
 `
 
 type GetMemberParams struct {

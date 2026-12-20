@@ -56,6 +56,7 @@ func (s *Service) register(r chi.Router, authenticate func(http.Handler) http.Ha
 		}
 		protected.Get("/api/v1/workspaces/{workspace_id}", s.getHTTP)
 		protected.Patch("/api/v1/workspaces/{workspace_id}", s.updateHTTP)
+		protected.Delete("/api/v1/workspaces/{workspace_id}", s.archiveHTTP)
 	})
 }
 
@@ -136,6 +137,18 @@ func (s *Service) updateHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	middleware.JSON(w, 200, result)
+}
+
+func (s *Service) archiveHTTP(w http.ResponseWriter, r *http.Request) {
+	id, err := workspaceID(r)
+	if err == nil {
+		err = s.Archive(r.Context(), auth.ProfileFromContext(r.Context()).User.ID, id)
+	}
+	if err != nil {
+		s.workspaceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Service) workspaceError(w http.ResponseWriter, err error) {

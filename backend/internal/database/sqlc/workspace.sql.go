@@ -13,6 +13,26 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const archiveOwnedWorkspace = `-- name: ArchiveOwnedWorkspace :execrows
+UPDATE workspaces w SET archived_at = now(), updated_at = now()
+FROM workspace_members m
+WHERE w.id = $1 AND m.workspace_id = w.id AND m.user_id = $2
+  AND m.removed_at IS NULL AND m.role = 'owner' AND w.archived_at IS NULL
+`
+
+type ArchiveOwnedWorkspaceParams struct {
+	WorkspaceID uuid.UUID
+	ActorID     uuid.UUID
+}
+
+func (q *Queries) ArchiveOwnedWorkspace(ctx context.Context, arg ArchiveOwnedWorkspaceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, archiveOwnedWorkspace, arg.WorkspaceID, arg.ActorID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getAccessibleWorkspace = `-- name: GetAccessibleWorkspace :one
 SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at, EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = w.id) AS github_managed
 FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id

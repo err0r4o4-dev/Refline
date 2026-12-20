@@ -85,7 +85,7 @@ Use explicit check constraints or PostgreSQL enum types consistently. Invalid va
 - GitHub is authoritative for remote ref uniqueness, including a GitHub repository connected independently in several workspaces. Handle provider conflicts without inferring operation ownership from a matching name.
 - Use a transaction for local related writes such as task plus labels/assignees, membership acceptance and local activity updates. External GitHub operations cannot be atomic with PostgreSQL; persist operation state and reconcile.
 - Enforce the last-owner rule transactionally. Use a partial unique index for at most one active owner. A transfer mechanism, if added later, must maintain exactly one owner with a locked workspace transaction.
-- Archive tasks and disconnect repositories rather than dropping referenced history. No workspace hard-delete operation in the MVP.
+- Archive tasks and disconnect repositories to retain referenced history. Workspace deletion sets `archived_at` and retains its related records. Only the active owner may archive a workspace, and the archive and audit event commit together. No workspace hard-delete operation in the MVP.
 
 ## Initial indexes
 

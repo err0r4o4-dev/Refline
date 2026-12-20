@@ -748,6 +748,7 @@ func TestRepositoryMemberWebhookDisposable(t *testing.T) {
 	}
 	item = decode[member.Invitation](t, invite(a, uuid.NewString(), body("dev", "viewer", apiID, "pull"), 201))
 	accept(c, item.ID, 200)
+	acceptedInvitationID := item.ID
 
 	resetLimits()
 
@@ -947,6 +948,12 @@ func TestRepositoryMemberWebhookDisposable(t *testing.T) {
 		t.Fatal("rejected token was kept")
 	}
 
+	// Archived workspace invitations cannot be replayed, even if they were accepted before archival.
+	a.call("DELETE", base, "", 204)
+	accept(c, acceptedInvitationID, 404)
+	if f.count("SELECT count(*) FROM invitations WHERE id=$1", acceptedInvitationID) != 1 {
+		t.Fatal("archive removed invitation history")
+	}
 	// Revoked authorization and the last sign-out delete the token.
 	f.deliver("github_app_authorization", "d-7", fmt.Sprintf(`{"action":"revoked","sender":{"id":%d}}`, dev), secret, 202)
 	if f.count("SELECT count(*) FROM github_user_tokens WHERE user_id=$1", c.id) != 0 {

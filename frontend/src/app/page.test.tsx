@@ -1,11 +1,11 @@
-// @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+
+const redirect = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', () => ({ redirect }));
+
 import Home from './page';
 
-it('renders the Refline foundation and links to both same-origin health endpoints', () => {
-  render(<Home />);
-  expect(screen.getByRole('heading', { name: 'Refline' })).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'API liveness' }).getAttribute('href')).toBe('/api/v1/health/live');
-  expect(screen.getByRole('link', { name: 'Database readiness' }).getAttribute('href')).toBe('/api/v1/health/ready');
+it('redirects the root path to the login page', () => {
+  Home();
+  expect(redirect).toHaveBeenCalledWith('/login');
 });

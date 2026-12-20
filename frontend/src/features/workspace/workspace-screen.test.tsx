@@ -38,6 +38,7 @@ it.each([
   expect(await screen.findByText('No workspaces yet')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'New workspace'}));
   expect(screen.getByRole('dialog',{name:'Create workspace'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Refresh repositories'})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
   expect(await screen.findByText('Enter a workspace name')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Name'),{target:{value:name}});
@@ -117,6 +118,35 @@ it('does not retry a real permission denial',async()=>{
   expect(fetcher.mock.calls.filter(([,options])=>options?.method==='PATCH')).toHaveLength(1);
 });
 
+it('removes a workspace only after owner confirmation and refreshes the list',async()=>{
+  let items=[workspace];
+  const fetcher=route({
+    'GET workspaces':()=>Response.json({items,next_cursor:null}),
+    [`GET workspaces/${workspace.id}`]:()=>Response.json(workspace),
+    [`DELETE workspaces/${workspace.id}`]:options=>{expect(new Headers(options?.headers).get('x-csrf-token')).toBe(profile.csrf_token);items=[];return new Response(null,{status:204});},
+  });
+  mount();
+  fireEvent.click(await screen.findByRole('button',{name:`View details of ${workspace.name}`}));
+  fireEvent.click(await screen.findByRole('button',{name:'Delete workspace'}));
+  expect(fetcher.mock.calls.filter(([,options])=>options?.method==='DELETE')).toHaveLength(0);
+  const confirm=screen.getByRole('dialog',{name:'Delete workspace'});
+  fireEvent.click(within(confirm).getByRole('button',{name:'Cancel'}));
+  fireEvent.click(screen.getByRole('button',{name:'Delete workspace'}));
+  fireEvent.click(within(screen.getByRole('dialog',{name:'Delete workspace'})).getByRole('button',{name:'Delete'}));
+  expect(await screen.findByText('No workspaces yet')).toBeTruthy();
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(fetcher.mock.calls.filter(([,options])=>options?.method==='DELETE')).toHaveLength(1);
+});
+
+it.each(['admin','member','viewer'] as const)('hides workspace deletion for %s',async role=>{
+  const restricted={...workspace,role};
+  route({'GET workspaces':()=>Response.json({items:[restricted],next_cursor:null}),[`GET workspaces/${workspace.id}`]:()=>Response.json(restricted)});
+  mount();
+  fireEvent.click(await screen.findByRole('button',{name:`View details of ${workspace.name}`}));
+  await screen.findByDisplayValue(workspace.name);
+  expect(screen.queryByRole('button',{name:'Delete workspace'})).toBeNull();
+});
+
 it('never repeats a change as a different signed-in user',async()=>{
   const fetcher=route({'GET workspaces':listed,[`GET workspaces/${workspace.id}`]:()=>Response.json(workspace),'GET me':()=>Response.json({...profile,user:{...profile.user,id:'019abc00-0000-7000-8000-000000000009'},csrf_token:'other-csrf'}),[`PATCH workspaces/${workspace.id}`]:forbidden});
   mount();await renameWorkspace();
@@ -127,12 +157,31 @@ it('never repeats a change as a different signed-in user',async()=>{
 it('reports theme and sign out failures without leaving the page',async()=>{
   route({'GET workspaces':listed,'PATCH me':()=>Response.json({message:'Theme unavailable'},{status:503}),'POST auth/logout':()=>Response.json({message:'Sign out unavailable'},{status:503})});
   mount();
+  fireEvent.click(screen.getByRole('button',{name:profile.user.username}));
   fireEvent.change(await screen.findByLabelText('Theme'),{target:{value:'dark'}});
   expect(await screen.findByText('Theme unavailable')).toBeTruthy();
   expect(screen.getByLabelText<HTMLSelectElement>('Theme').value).toBe('system');
   fireEvent.click(screen.getByRole('button',{name:'Sign out'}));
   expect(await screen.findByText('Sign out unavailable')).toBeTruthy();
   expect(screen.getByRole('button',{name:'Sign out'})).toBeTruthy();
+});
+
+it('opens account actions from the username and dismisses them with Escape or an outside click',async()=>{
+  route({'GET workspaces':listed});
+  mount();
+  const account=screen.getByRole('button',{name:profile.user.username});
+  expect(account.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('button',{name:'Sign out'})).toBeNull();
+  fireEvent.click(account);
+  expect(account.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getByRole('combobox',{name:'Theme'})).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('button',{name:'Sign out'}),{key:'Escape'});
+  expect(screen.queryByRole('button',{name:'Sign out'})).toBeNull();
+  expect(document.activeElement).toBe(account);
+  fireEvent.click(account);
+  fireEvent.pointerDown(screen.getByRole('heading',{name:'Workspaces'}));
+  expect(account.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('combobox',{name:'Theme'})).toBeNull();
 });
 
 it('features the workspace last opened in this browser and searches the list',async()=>{

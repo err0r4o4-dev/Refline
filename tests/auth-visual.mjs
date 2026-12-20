@@ -157,7 +157,21 @@ try {
   console.log('PASS unauthenticated protected route and login desktop/mobile');
   await send('Network.setCookie',{name:'refline_session',value:token,url:origin,httpOnly:true,sameSite:'Lax'});
   await send('Page.navigate',{url:origin+'/workspaces'});await waitFor('document.body.innerText.includes("No workspaces yet")');
-  for(const theme of ['light','dark']){await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});await waitFor(`getComputedStyle(document.documentElement).colorScheme===${JSON.stringify(theme)}`);for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`workspaces-${width}-${theme}`);}}
+  for(const theme of ['light','dark']){
+    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
+    await waitFor(`getComputedStyle(document.documentElement).colorScheme===${JSON.stringify(theme)}`);
+    for(const width of [1280,390,360]){
+      await size(width);
+      assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
+      await screenshot(`workspaces-${width}-${theme}`);
+      await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+      await waitFor('!document.querySelector(".workspace-account-panel").hidden');
+      assert(await evaluate('(()=>{const rect=document.querySelector(".workspace-account-panel").getBoundingClientRect();return rect.left>=0&&rect.right<=innerWidth+1})()'));
+      await screenshot(`workspaces-account-${width}-${theme}`);
+      await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+      await waitFor('document.querySelector(".workspace-account-panel").hidden');
+    }
+  }
   console.log('PASS workspace empty state light/dark system and responsive widths');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="New workspace").click();true');await waitFor('document.querySelector("dialog").open');
   assert(await evaluate('document.activeElement.id==="workspace-name"'));await screenshot('create-mobile');
@@ -174,12 +188,23 @@ try {
   assert.equal(items.length,1);assert.match(items[0].slug,/^codeend-studio-[a-f0-9]{16}$/);assert.equal(items[0].task_prefix,'CS');assert(await evaluate('document.activeElement.textContent==="New workspace"'));
   for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`workspaces-list-${width}`);}
   console.log('PASS modal validation, authenticated create via same-origin proxy, focus return');
+  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+  await waitFor('document.querySelector(".workspace-account-trigger").getAttribute("aria-expanded")==="true"');
   await evaluate(`(()=>{const theme=document.querySelector('select[aria-label="Theme"]');theme.value='light';theme.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);await waitFor('getComputedStyle(document.documentElement).colorScheme==="light"');assert.equal(profile.theme,'light');console.log('PASS explicit theme preference persisted');
+  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
   await evaluate(`(()=>{document.querySelector('.workspace-card h3 a').textContent='Workspace '+ 'รายละเอียดภาษาไทย'.repeat(5);document.documentElement.style.zoom='2';return true})()`);
   await screenshot('workspaces-zoom-360');
   const overflow=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>({tag:e.tagName,className:e.className,right:e.getBoundingClientRect().right}))})`);
   assert(overflow.scroll<=overflow.width+1,JSON.stringify(overflow));console.log('PASS 200% CSS zoom narrow width');
+  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+  await waitFor('!document.querySelector(".workspace-account-panel").hidden');
+  assert(await evaluate('(()=>{const rect=document.querySelector(".workspace-account-panel").getBoundingClientRect();return rect.left>=0&&rect.right<=innerWidth+1})()'));
+  await screenshot('workspaces-account-zoom-360');
+  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+  await waitFor('document.querySelector(".workspace-account-panel").hidden');
   await evaluate('document.documentElement.style.zoom="1";true');
+  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+  await waitFor('document.querySelector(".workspace-account-trigger").getAttribute("aria-expanded")==="true"');
   await evaluate(`(()=>{const theme=document.querySelector('select[aria-label="Theme"]');theme.value='system';theme.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
   await waitFor('document.querySelector(\'select[aria-label="Theme"]\').value==="system"');
   assert.equal(profile.theme,'system');

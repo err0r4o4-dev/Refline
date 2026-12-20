@@ -32,3 +32,9 @@ FROM workspace_members m
 WHERE w.id = sqlc.arg(workspace_id) AND m.workspace_id = w.id AND m.user_id = sqlc.arg(actor_id)
   AND m.removed_at IS NULL AND m.role IN ('owner', 'admin') AND w.archived_at IS NULL
 RETURNING w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at, EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = w.id) AS github_managed;
+
+-- name: ArchiveOwnedWorkspace :execrows
+UPDATE workspaces w SET archived_at = now(), updated_at = now()
+FROM workspace_members m
+WHERE w.id = sqlc.arg(workspace_id) AND m.workspace_id = w.id AND m.user_id = sqlc.arg(actor_id)
+  AND m.removed_at IS NULL AND m.role = 'owner' AND w.archived_at IS NULL;

@@ -20,6 +20,7 @@ All repository-scoped operations also require the necessary GitHub access. The o
 | Manage members | Yes | Yes* | No | No |
 | Connect/disconnect repositories | Yes | Yes | No | No |
 | Update workspace settings | Yes | Yes | No | No |
+| Archive workspace | Yes | No | No | No |
 
 *Admins manage Member and Viewer roles only. Owners manage Admin, Member and Viewer roles. No endpoint can remove or promote an owner by ordinary role editing. Workspace hard deletion and owner transfer are deferred pending separate designs.
 

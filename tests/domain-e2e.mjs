@@ -168,7 +168,12 @@ function browser() {
   await dev.request('DELETE',`${taskPath}?version=${updated.version}`,204);
   await owner.request('DELETE',`${base}/labels/${label.id}`,204);
   await owner.request('DELETE',`${base}/members/${viewerProfile.user.id}`,403);
+  await dev.request('DELETE',base,403);
   await owner.request('DELETE',repoPath,200);
+  await owner.request('DELETE',base,204);
+  await owner.request('GET',base,404);
+  await owner.request('GET',taskPath,404);
+  await owner.request('DELETE',base,404);
   const webhookBody={};
   const signature='sha256='+createHmac('sha256','w'.repeat(32)).update(JSON.stringify(webhookBody)).digest('hex');
   const webhook=browser();
