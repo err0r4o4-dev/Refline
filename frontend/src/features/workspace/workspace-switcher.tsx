@@ -32,3 +32,4 @@ export function WorkspaceSwitcher({items,current,id,section,onNavigate}:{items:W
     </div>
   </div>;
 }
+
