@@ -21,8 +21,9 @@ export function useAccount({profile,onProfile}:AccountProps) {
   const client=useQueryClient();
   const router=useRouter();
   const {setTheme}=useTheme();
-  useEffect(()=>{setTheme(profile.theme)},[profile.theme,setTheme]);
   const changeTheme=useMutation({mutationFn:(theme:Theme)=>withCurrentSession(profile,onProfile,csrf=>api<Profile>('me',{method:'PATCH',body:{theme},csrf})),onSuccess:onProfile});
+  const activeTheme=changeTheme.isPending?changeTheme.variables:profile.theme;
+  useEffect(()=>{setTheme(activeTheme)},[activeTheme,setTheme]);
   const logout=useMutation({mutationFn:()=>withCurrentSession(profile,onProfile,csrf=>api<void>('auth/logout',{method:'POST',csrf})),onSuccess:()=>{client.clear();router.replace('/login');router.refresh();}});
   return {changeTheme,logout};
 }
