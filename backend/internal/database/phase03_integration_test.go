@@ -5,8 +5,10 @@ package database
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +17,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +29,7 @@ import (
 	"github.com/pressly/goose/v3"
 	"refline/backend/internal/auth"
 	"refline/backend/internal/health"
+	"refline/backend/internal/middleware"
 	"refline/backend/internal/workspace"
 	"refline/backend/migrations"
 )
@@ -98,6 +102,40 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 		t.Fatal("pool unavailable")
 	}
 	defer pool.Close()
+	t.Run("shared request limits", func(t *testing.T) {
+		limits := []*middleware.SharedLimit{middleware.NewSharedLimit(pool), middleware.NewSharedLimit(pool)}
+		subject := uuid.New()
+		var group sync.WaitGroup
+		var allowed, rejected atomic.Int32
+		for i := range 12 {
+			group.Go(func() {
+				err := limits[i%2].Check(ctx, "branch_create", subject, 2)
+				switch {
+				case err == nil:
+					allowed.Add(1)
+				case errors.Is(err, middleware.ErrRateLimited):
+					rejected.Add(1)
+				default:
+					t.Errorf("shared rate limit failed: %T", err)
+				}
+			})
+		}
+		group.Wait()
+		// Allow a wall-clock minute boundary while still proving each window is bounded.
+		if allowed.Load() < 2 || rejected.Load() == 0 || allowed.Load()+rejected.Load() != 12 {
+			t.Fatal("independent instances failed to enforce shared rate limit")
+		}
+		var maxCount int
+		if err := pool.QueryRow(ctx, "SELECT max(request_count) FROM request_rate_limits WHERE scope='branch_create' AND subject=$1", subject).Scan(&maxCount); err != nil || maxCount != 2 {
+			t.Fatal("database limit exceeded")
+		}
+		if err := limits[1].Check(ctx, "branch_create", uuid.New(), 2); err != nil {
+			t.Fatal("other actor was limited")
+		}
+		if err := limits[1].Check(ctx, "invitation_create", subject, 2); err != nil {
+			t.Fatal("independent operation was limited")
+		}
+	})
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	fake := &fakeOAuth{}
 	cipher, err := auth.NewTokenCipher(make([]byte, 32))
@@ -450,4 +488,59 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 	}
 	assertStatus(request("POST", "/api/v1/auth/logout", "", second, other.CSRFToken, origin), 204)
 	assertStatus(request("GET", "/api/v1/me", "", second, "", ""), 401)
+
+	t.Run("hosted login limit isolates signed clients", func(t *testing.T) {
+		key := bytes.Repeat([]byte{1}, 32)
+		frontends := make([]http.Handler, 2)
+		for i := range frontends {
+			router := health.NewRouter(pool, logger)
+			auth.NewHandler(service, false, logger).WithSharedLimit(middleware.NewSharedLimit(pool)).WithLoginProxyKey(key).Register(router)
+			frontends[i] = router
+		}
+		signed := func(address string) *http.Request {
+			mac := hmac.New(sha256.New, key)
+			mac.Write([]byte("refline-login-client:v1:" + address))
+			subject := hex.EncodeToString(mac.Sum(nil)[:16])
+			now := strconv.FormatInt(time.Now().Unix(), 10)
+			mac.Reset()
+			mac.Write([]byte("refline-login:v1:" + now + ":" + subject))
+			request := httptest.NewRequest("GET", "/api/v1/auth/github", nil)
+			request.Header.Set("X-Refline-Login-Client", subject)
+			request.Header.Set("X-Refline-Login-Time", now)
+			request.Header.Set("X-Refline-Login-Signature", hex.EncodeToString(mac.Sum(nil)))
+			return request
+		}
+		call := func(index int, request *http.Request) *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			frontends[index].ServeHTTP(w, request)
+			return w
+		}
+		unsigned := httptest.NewRequest("GET", "/api/v1/auth/github", nil)
+		unsigned.Header.Set("X-Forwarded-For", "203.0.113.10")
+		assertLoginError(call(0, unsigned), "oauth_failed")
+		forged := signed("203.0.113.10")
+		forged.Header.Set("X-Refline-Login-Client", "00000000000000000000000000000001")
+		assertLoginError(call(1, forged), "oauth_failed")
+		var allowed, denied int
+		for i := range 25 {
+			w := call(i%2, signed("203.0.113.10"))
+			if w.Header().Get("Location") == "/login?error=oauth_failed" {
+				denied++
+				if len(w.Result().Cookies()) != 0 {
+					t.Fatal("throttled login created a browser state")
+				}
+			} else if w.Code == 302 && strings.HasPrefix(w.Header().Get("Location"), "https://fake.invalid/authorize") {
+				allowed++
+			} else {
+				t.Fatal("unexpected hosted login response")
+			}
+		}
+		if allowed < 10 || denied == 0 {
+			t.Fatal("signed client did not hit shared rate limit across handlers")
+		}
+		other := call(1, signed("203.0.113.11"))
+		if other.Code != 302 || !strings.HasPrefix(other.Header().Get("Location"), "https://fake.invalid/authorize") {
+			t.Fatal("one throttled client blocked a different signed client")
+		}
+	})
 }

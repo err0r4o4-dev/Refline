@@ -27,3 +27,43 @@ func TestLoadAIRejectsPartialOrInvalidSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestCloudflareRequiresBoundedGlobalLimit(t *testing.T) {
+	values := map[string]string{
+		"AI_BASE_URL": "https://api.cloudflare.com/client/v4/accounts/" + strings.Repeat("a", 32) + "/ai/v1",
+		"AI_API_KEY":  "fixture-key", "AI_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+		"AI_TIMEOUT": "5s", "AI_DAILY_LIMIT": "10",
+	}
+	if _, err := LoadAI(lookup(values)); err == nil || !strings.Contains(err.Error(), "AI_GLOBAL_DAILY_LIMIT") {
+		t.Fatal("Cloudflare must require a global request budget")
+	}
+	values["AI_GLOBAL_DAILY_LIMIT"] = "20"
+	if _, err := LoadAI(lookup(values)); err == nil || !strings.Contains(err.Error(), "AI_CLOUDFLARE_FREE_PLAN_CONFIRMED") {
+		t.Fatal("Cloudflare must require operator confirmation of the free plan")
+	}
+	values["AI_CLOUDFLARE_FREE_PLAN_CONFIRMED"] = "true"
+	if cfg, err := LoadAI(lookup(values)); err != nil || cfg.GlobalDailyLimit != 20 {
+		t.Fatal("bounded Cloudflare configuration rejected")
+	}
+	values["AI_GLOBAL_DAILY_LIMIT"] = "21"
+	if _, err := LoadAI(lookup(values)); err == nil {
+		t.Fatal("Cloudflare request ceiling must be enforced")
+	}
+}
+
+func TestHostedAIOnlyAllowsCloudflare(t *testing.T) {
+	values := map[string]string{
+		"REFLINE_DEPLOYMENT_MODE": "vercel", "AI_BASE_URL": "https://router.example/v1",
+		"AI_API_KEY": "fixture-key", "AI_MODEL": "LLM-Model", "AI_TIMEOUT": "5s", "AI_DAILY_LIMIT": "5",
+	}
+	if _, err := LoadAI(lookup(values)); err == nil || !strings.Contains(err.Error(), "AI_BASE_URL") {
+		t.Fatal("hosted AI must not use another provider")
+	}
+	values["AI_BASE_URL"] = "https://api.cloudflare.com/client/v4/accounts/invalid-account/ai/v1"
+	values["AI_MODEL"] = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+	values["AI_GLOBAL_DAILY_LIMIT"] = "10"
+	values["AI_CLOUDFLARE_FREE_PLAN_CONFIRMED"] = "true"
+	if _, err := LoadAI(lookup(values)); err == nil || !strings.Contains(err.Error(), "AI_BASE_URL") {
+		t.Fatal("invalid Workers AI account path accepted")
+	}
+}

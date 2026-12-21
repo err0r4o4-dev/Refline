@@ -92,3 +92,78 @@ func TestAuthConfigRequiresCanonicalCallbackAndStrongSecret(t *testing.T) {
 		t.Fatal("invalid auth settings must return names only")
 	}
 }
+
+func TestSeparateMigrationURL(t *testing.T) {
+	values := map[string]string{
+		"APP_ORIGIN":             "https://example.com",
+		"DATABASE_URL":           "postgres://refline@pool.example/refline",
+		"DATABASE_MIGRATION_URL": "postgres://refline@direct.example/refline",
+	}
+	cfg, err := Load(lookup(values))
+	if err != nil || cfg.DatabaseMigrationURL != values["DATABASE_MIGRATION_URL"] {
+		t.Fatal("direct migration URL must be independent from runtime URL")
+	}
+	delete(values, "DATABASE_MIGRATION_URL")
+	cfg, err = Load(lookup(values))
+	if err != nil || cfg.DatabaseMigrationURL != values["DATABASE_URL"] {
+		t.Fatal("local migration must retain existing runtime URL fallback")
+	}
+	values["DATABASE_MIGRATION_URL"] = "invalid-connection"
+	if _, err := Load(lookup(values)); err == nil || !strings.Contains(err.Error(), "DATABASE_MIGRATION_URL") {
+		t.Fatal("invalid migration URL must be rejected")
+	}
+}
+
+func TestMigrationRejectsNeonPooledURL(t *testing.T) {
+	values := map[string]string{
+		"APP_ORIGIN":   "https://example.com",
+		"DATABASE_URL": "postgres://refline@ep-fixture-pooler.us-east-2.aws.neon.tech/refline",
+	}
+	cfg, err := Load(lookup(values))
+	if err != nil {
+		t.Fatal("runtime must accept pooled URL without migration credentials")
+	}
+	if _, err := cfg.MigrationDSN(); err == nil {
+		t.Fatal("migration must not use Neon transaction pooler")
+	}
+	values["DATABASE_URL"] = "postgres://refline@database.example/refline"
+	cfg, err = Load(lookup(values))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.MigrationDSN(); err == nil {
+		t.Fatal("remote migration must explicitly declare a direct connection")
+	}
+	values["DATABASE_MIGRATION_URL"] = "postgres://refline@ep-fixture.us-east-2.aws.neon.tech/refline"
+	cfg, err = Load(lookup(values))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dsn, err := cfg.MigrationDSN(); err != nil || dsn != values["DATABASE_MIGRATION_URL"] {
+		t.Fatal("migration must use direct connection")
+	}
+}
+
+func TestHostedLoginProxyRequiresKey(t *testing.T) {
+	if key, err := LoadLoginProxyKey(lookup(nil)); err != nil || len(key) != 0 {
+		t.Fatal("local configuration should not require hosted proxy key")
+	}
+	if _, err := LoadLoginProxyKey(lookup(map[string]string{"VERCEL": "1", "REFLINE_DEPLOYMENT_MODE": "vercel"})); err == nil || !strings.Contains(err.Error(), "LOGIN_PROXY_HMAC_KEY") {
+		t.Fatal("hosted configuration must require a proxy key")
+	}
+	if key, err := LoadLoginProxyKey(lookup(map[string]string{"VERCEL": "1", "REFLINE_DEPLOYMENT_MODE": "vercel", "LOGIN_PROXY_HMAC_KEY": strings.Repeat("01", 32)})); err != nil || len(key) != 32 {
+		t.Fatal("valid hosted key rejected")
+	}
+	if _, err := LoadLoginProxyKey(lookup(map[string]string{"LOGIN_PROXY_HMAC_KEY": strings.Repeat("01", 32)})); err == nil {
+		t.Fatal("proxy identity must not be enabled outside its trusted environment")
+	}
+	if _, err := LoadLoginProxyKey(lookup(map[string]string{"APP_ORIGIN": "https://refline.example.com"})); err == nil || !strings.Contains(err.Error(), "REFLINE_DEPLOYMENT_MODE") {
+		t.Fatal("public origin must not silently use local login limits")
+	}
+	if _, err := LoadLoginProxyKey(lookup(map[string]string{"REFLINE_DEPLOYMENT_MODE": "vercel", "LOGIN_PROXY_HMAC_KEY": strings.Repeat("01", 32)})); err == nil {
+		t.Fatal("hosted mode must fail closed when system environment is absent")
+	}
+	if key, err := LoadLoginProxyKey(lookup(map[string]string{"REFLINE_DEPLOYMENT_MODE": "self-hosted", "APP_ORIGIN": "https://refline.example.com"})); err != nil || len(key) != 0 {
+		t.Fatal("explicit self-hosted configuration rejected")
+	}
+}

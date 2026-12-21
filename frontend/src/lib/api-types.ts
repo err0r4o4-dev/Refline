@@ -886,7 +886,7 @@ export interface components {
              */
             repository_id: string;
             base_branch: string;
-            /** @description AI suggestions and manual names use the workspace naming policy and must also pass Git ref and repository validation. */
+            /** @description AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Both require repository validation. */
             branch_name: string;
             model: string;
             /** Format: date-time */
@@ -899,7 +899,7 @@ export interface components {
              */
             repository_id: string;
             base_branch: string;
-            /** @description AI suggestions and manual names use the workspace naming policy and must also pass Git ref and repository validation. */
+            /** @description AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Both require repository validation. */
             branch_name: string;
             suggestion_id?: string | null;
         };
@@ -926,7 +926,7 @@ export interface components {
             repository_id: string;
             base_branch: string;
             base_sha: string | null;
-            /** @description AI suggestions and manual names use the workspace naming policy and must also pass Git ref and repository validation. */
+            /** @description AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Both require repository validation. */
             branch_name: string;
             /** @enum {string} */
             status: "pending" | "created" | "failed" | "conflict" | "unknown";

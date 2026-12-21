@@ -19,6 +19,7 @@ import (
 	"refline/backend/internal/github"
 	"refline/backend/internal/health"
 	"refline/backend/internal/member"
+	"refline/backend/internal/middleware"
 	"refline/backend/internal/repository"
 	"refline/backend/internal/task"
 	"refline/backend/internal/webhook"
@@ -46,11 +47,22 @@ func run(logger *slog.Logger) error {
 		}
 		migrationCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 		defer cancel()
-		return database.MigrateUp(migrationCtx, cfg.DatabaseURL)
+		dsn, err := cfg.MigrationDSN()
+		if err != nil {
+			return err
+		}
+		return database.MigrateUp(migrationCtx, dsn)
 	}
 	authConfig, err := config.LoadAuth(os.LookupEnv, cfg.AppOrigin)
 	if err != nil {
 		return err
+	}
+	loginProxyKey, err := config.LoadLoginProxyKey(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	if len(loginProxyKey) > 0 && !authConfig.SecureCookies {
+		return errors.New("APP_ORIGIN must use HTTPS on Vercel")
 	}
 	appConfig, err := config.LoadGitHubApp(os.LookupEnv)
 	if err != nil {
@@ -71,9 +83,10 @@ func run(logger *slog.Logger) error {
 	defer pool.Close()
 
 	router := health.NewRouter(pool, logger)
+	sharedLimit := middleware.NewSharedLimit(pool)
 	provider := github.NewOAuth(authConfig.ClientID, authConfig.ClientSecret, authConfig.CallbackURL)
 	authService := auth.NewService(pool, provider, authConfig.SessionSecret, cfg.AppOrigin, cipher)
-	authHandler := auth.NewHandler(authService, authConfig.SecureCookies, logger)
+	authHandler := auth.NewHandler(authService, authConfig.SecureCookies, logger).WithSharedLimit(sharedLimit).WithLoginProxyKey(loginProxyKey)
 	authHandler.Register(router)
 
 	api := github.NewAPI()
@@ -87,9 +100,9 @@ func run(logger *slog.Logger) error {
 	if aiConfig.Enabled {
 		namingProvider = ai.NewClient(aiConfig.BaseURL, aiConfig.APIKey, aiConfig.Model, aiConfig.Timeout)
 	}
-	branch.NewService(pool, repositories, namingProvider, aiConfig.Model, aiConfig.DailyLimit, logger).Register(router, requireMembership)
-	branch.NewCreationService(pool, repositories, api, logger).Register(router, requireMembership)
-	member.NewService(pool, api, authService, logger).Register(router, requireMembership)
+	branch.NewService(pool, repositories, namingProvider, aiConfig.Model, aiConfig.DailyLimit, logger).WithGlobalLimit(aiConfig.GlobalDailyLimit).Register(router, requireMembership)
+	branch.NewCreationService(pool, repositories, api, logger).WithSharedLimit(sharedLimit).Register(router, requireMembership)
+	member.NewService(pool, api, authService, logger).WithSharedLimit(sharedLimit).Register(router, requireMembership)
 	activity.NewService(pool, repositories, logger).Register(router, requireMembership)
 	webhook.NewHandler(pool, appConfig.WebhookSecret, logger).Register(router)
 	server := &http.Server{

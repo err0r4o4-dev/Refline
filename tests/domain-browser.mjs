@@ -108,6 +108,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     for(const [name,width,height,mobile] of [['desktop-1280',1280,800,false],['mobile-390',390,844,true],['mobile-360',360,740,true]]) {
       await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
       await navigate(`${optIn}/members`);
+      await waitFor(`!!(${button('Use GitHub for membership')})`);
       assert.ok(await evaluate(`!!(${button('Use GitHub for membership')})&&!/Syncing members|Members synchronized/.test(document.body.innerText)`),`${name}: a manual workspace offers opt-in and never synchronizes`);
       assert.ok(await evaluate(fits),`${name}: members page overflows horizontally`);
       await shot(`${name}-members-manual`);
@@ -145,11 +146,9 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await login('browserdev');
     await waitFor('!!document.querySelector(".workspace-card")');
     await navigate(`${workspace}/board`);
-    await select('.sidebar-repository',repositoryId);
     await click('New task');
     await fill('#task-title','Browser domain task');
-    await select('#task-type','feature');
-    await select('#task-repo',repositoryId);
+    await select('#task-type','fix');
     await click('Create task');
     await openTask('Browser domain task');
     await click('Edit task');
@@ -158,14 +157,11 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor(`!!(${titleButton('Browser domain updated')})`);
     await click('Create branch');
     await waitFor('document.querySelector("#branch-base")?.value==="main"');
-    await select('#branch-type','fix');
-    await click('Generate name');
+    assert.equal(await evaluate('document.querySelector("#branch-repository")?.value'),repositoryId,'Task must use its bound repository');
+    await click('Generate');
     await waitFor('document.querySelector("#branch-name")?.value==="fix/002-login"');
-    await click('Review branch');
-    await click('Back');
-    assert.equal(branchPosts.length,0,'Review must not submit a branch');
-    await click('Review branch');
-    const confirm=button('Confirm creation');await waitFor(`!!(${confirm})`);
+    assert.equal(branchPosts.length,0,'Generation and preview must not submit a branch');
+    const confirm=button('Create branch');await waitFor(`!!(${confirm})`);
     await evaluate(`(()=>{const target=${confirm};target.click();target.click();return true})()`);
     await waitFor('document.querySelector("dialog")?.innerText.includes("Outcome unknown")');
     assert.equal(branchPosts.length,1,'Double click must submit exactly one request');
@@ -175,11 +171,9 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await click('Close');
     await click('Create branch');
     await waitFor('document.querySelector("#branch-base")?.value==="main"');
-    await select('#branch-type','fix');
     await fill('#branch-name','fix/002-browser');
-    await click('Review branch');
-    await click('Confirm creation');
-    await waitFor('document.querySelector("dialog .branch-command")?.innerText.includes("git switch --track origin/fix/002-browser")');
+    await click('Create branch');
+    await waitFor('document.querySelector("dialog .branch-command")?.innerText.includes("git switch fix/002-browser")');
     assert.equal(branchPosts.length,2);
     await click('Close');
     await login('viewer');

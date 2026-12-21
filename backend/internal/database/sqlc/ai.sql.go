@@ -9,7 +9,40 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const checkGlobalAIQuota = `-- name: CheckGlobalAIQuota :one
+SELECT
+    (SELECT count(*) FROM ai_requests WHERE quota_date = (statement_timestamp() AT TIME ZONE 'UTC')::date) < $1::int
+    AND (SELECT count(*) FROM ai_requests AS requests WHERE requests.actor_id = $2 AND started_at > statement_timestamp() - interval '1 minute') < 5
+    AND (SELECT count(*) FROM ai_requests WHERE status IN ('reserved', 'unknown') AND started_at > statement_timestamp() - interval '2 minutes') < 2
+    AND NOT EXISTS (SELECT 1 FROM ai_requests AS requests WHERE requests.task_id = $3 AND status IN ('reserved', 'unknown') AND started_at > statement_timestamp() - interval '2 minutes')
+    AND NOT EXISTS (SELECT 1 FROM ai_requests WHERE retry_after > statement_timestamp()) AS allowed
+`
+
+type CheckGlobalAIQuotaParams struct {
+	GlobalLimit int32
+	ActorID     uuid.UUID
+	TaskID      uuid.UUID
+}
+
+func (q *Queries) CheckGlobalAIQuota(ctx context.Context, arg CheckGlobalAIQuotaParams) (pgtype.Bool, error) {
+	row := q.db.QueryRow(ctx, checkGlobalAIQuota, arg.GlobalLimit, arg.ActorID, arg.TaskID)
+	var allowed pgtype.Bool
+	err := row.Scan(&allowed)
+	return allowed, err
+}
+
+const expireAIReservations = `-- name: ExpireAIReservations :exec
+UPDATE ai_requests SET status = 'unknown', completed_at = statement_timestamp()
+WHERE status = 'reserved' AND started_at <= statement_timestamp() - interval '2 minutes'
+`
+
+func (q *Queries) ExpireAIReservations(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, expireAIReservations)
+	return err
+}
 
 const finishAIRequest = `-- name: FinishAIRequest :execrows
 UPDATE ai_requests SET status = $1, completed_at = now()
@@ -24,6 +57,25 @@ type FinishAIRequestParams struct {
 
 func (q *Queries) FinishAIRequest(ctx context.Context, arg FinishAIRequestParams) (int64, error) {
 	result, err := q.db.Exec(ctx, finishAIRequest, arg.Status, arg.ID, arg.WorkspaceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const finishRateLimitedAIRequest = `-- name: FinishRateLimitedAIRequest :execrows
+UPDATE ai_requests SET status = 'failed', completed_at = now(), retry_after = $1
+WHERE id = $2 AND workspace_id = $3 AND status = 'reserved'
+`
+
+type FinishRateLimitedAIRequestParams struct {
+	RetryAfter  pgtype.Timestamptz
+	ID          uuid.UUID
+	WorkspaceID uuid.UUID
+}
+
+func (q *Queries) FinishRateLimitedAIRequest(ctx context.Context, arg FinishRateLimitedAIRequestParams) (int64, error) {
+	result, err := q.db.Exec(ctx, finishRateLimitedAIRequest, arg.RetryAfter, arg.ID, arg.WorkspaceID)
 	if err != nil {
 		return 0, err
 	}
@@ -70,6 +122,15 @@ func (q *Queries) InsertBranchSuggestion(ctx context.Context, arg InsertBranchSu
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const lockGlobalAIQuota = `-- name: LockGlobalAIQuota :exec
+SELECT pg_advisory_xact_lock(728344912)
+`
+
+func (q *Queries) LockGlobalAIQuota(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockGlobalAIQuota)
+	return err
 }
 
 const reserveAIRequest = `-- name: ReserveAIRequest :execrows

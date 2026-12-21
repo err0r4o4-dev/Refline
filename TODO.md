@@ -97,3 +97,15 @@ Phase 08 local verification and independent review are recorded in [PHASE_08_REV
 - [ ] Authorized live smoke tests and production release
 
 See [PLANS.md](docs/PLANS.md) for the implementation sequence.
+
+## Cloud migration tracking
+
+- [ ] Cloud account free plans, model availability, data policy and synthetic AI live smoke verified
+- [x] Shared AI quota concurrency, uncertain reservation recovery and provider cooldown verified on disposable PostgreSQL
+- [ ] Neon direct migration and pooled runtime compatibility verified
+- [x] Local disposable PostgreSQL shared branch/invitation rate limits, signed per-client OAuth limits and persisted branch/webhook recovery verified
+- [ ] Hosted multi-instance rate limiting, Vercel trusted header and GitHub interrupted-operation recovery verified
+- [ ] Staging deployment, authentication, webhook and backup/restore verified
+- [ ] Independent security review and approval before production deployment
+
+See [Cloud deployment setup](docs/CLOUD_DEPLOYMENT.md).

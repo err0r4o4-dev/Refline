@@ -25,6 +25,7 @@ import (
 	"refline/backend/internal/branch"
 	"refline/backend/internal/health"
 	"refline/backend/internal/member"
+	"refline/backend/internal/middleware"
 	"refline/backend/internal/repository"
 	"refline/backend/internal/task"
 	"refline/backend/internal/webhook"
@@ -146,7 +147,8 @@ func TestFullStackDomainDisposable(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := auth.NewService(pool, github, key, origin, cipher)
-	handler := auth.NewHandler(service, false, logger)
+	sharedLimit := middleware.NewSharedLimit(pool)
+	handler := auth.NewHandler(service, false, logger).WithSharedLimit(sharedLimit)
 	router := health.NewRouter(pool, logger)
 	handler.Register(router)
 
@@ -155,11 +157,11 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	workspace.NewService(pool, logger).RegisterReadAndUpdate(router, membership)
 	repositories.Register(router, membership)
 	repositories.RegisterManagedCreation(router, membership)
-	member.NewService(pool, github, service, logger).Register(router, membership)
+	member.NewService(pool, github, service, logger).WithSharedLimit(sharedLimit).Register(router, membership)
 	task.NewService(pool, repositories, logger).Register(router, membership)
 	branch.NewService(pool, repositories, &fixtureNamingProvider{}, "LLM-Model", 4, logger).Register(router, membership)
 	refs := domainBranchRefs{&fixtureBranchRefs{refs: map[string]string{}, loseResponse: true}}
-	branch.NewCreationService(pool, repositories, refs, logger).Register(router, membership)
+	branch.NewCreationService(pool, repositories, refs, logger).WithSharedLimit(sharedLimit).Register(router, membership)
 	activity.NewService(pool, repositories, logger).Register(router, membership)
 	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).Register(router)
 	server := httptest.NewServer(router)

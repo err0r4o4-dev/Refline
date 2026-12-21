@@ -9,15 +9,23 @@ services:
       - '127.0.0.1:${REFLINE_TEST_DATABASE_PORT:-5433}:5432'
   api:
     environment:
+      REFLINE_DEPLOYMENT_MODE: local
       AI_BASE_URL: ''
       AI_API_KEY: ''
       AI_MODEL: ''
       AI_TIMEOUT: ''
       AI_DAILY_LIMIT: ''
+      AI_GLOBAL_DAILY_LIMIT: ''
+      AI_CLOUDFLARE_FREE_PLAN_CONFIRMED: ''
     ports: !override
       - '127.0.0.1:${REFLINE_SMOKE_API_PORT:-8100}:8080'
   frontend:
+    environment:
+      REFLINE_DEPLOYMENT_MODE: local
     ports: !override
       - '127.0.0.1:${REFLINE_SMOKE_FRONTEND_PORT:-3100}:3000'
+  migrate:
+    environment:
+      DATABASE_MIGRATION_URL: ''
 
 volumes: !reset {}

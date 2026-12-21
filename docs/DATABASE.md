@@ -112,3 +112,7 @@ Use Goose up/down migrations and sqlc queries with pgx. Verify migration applica
 ## Open decisions
 
 The approved policy uses a 7-day invitation expiry, 7-day session absolute lifetime and 24-hour session idle timeout. Choose PostgreSQL/runtime versions, UUID library and any organization-specific provider metadata during their owning phases.
+
+## Cloud migration controls
+
+Migration 00011 introduces fixed-minute request counters keyed by operation and user (a signed client pseudonym for hosted OAuth starts), plus AI retry-after metadata and supporting indexes. The API uses these counters for login starts, authenticated branch creation and invitation requests. Shared AI quota checks run in a transaction under a database advisory lock. Expired AI reservations become unknown and keep their original UTC daily usage. Cleanup of old request counters does not remove AI accounting records. Direct connections are required for remote migration; the application may use transaction pooling.

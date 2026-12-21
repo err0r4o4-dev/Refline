@@ -10,7 +10,7 @@ flowchart TD
     UI --> API["Go REST API :8100"]
     API --> DB["PostgreSQL :5433 host"]
     API --> GH["GitHub OAuth / GitHub App"]
-    API --> Router["User-owned 9Router"]
+    API --> Router["9Router (local) / Workers AI (hosted)"]
     GH -->|Signed webhooks| API
 ```
 
@@ -36,7 +36,7 @@ backend/
   internal/branch/             suggestions, create and reconciliation
   internal/activity/           activity queries and recording
   internal/github/             GitHub adapter
-  internal/ai/                 9Router adapter
+  internal/ai/                 OpenAI-compatible naming adapter
   internal/middleware/         HTTP errors, identity, CSRF, logging
   internal/database/           pool, transactions, generated sqlc
   migrations/                  Goose schema changes
@@ -69,7 +69,7 @@ Domain packages depend on interfaces for external integrations. Adapters handle 
 - OAuth redirects and session cookies must target the canonical browser origin. Validate callback, cookie and CSRF behavior end-to-end.
 - GitHub webhooks may target a dedicated Go HTTPS ingress with signed requests.
 - The GitHub App must subscribe to the `member` event (collaborator added, removed or edited), besides installation and repository events, so that a permission change on GitHub advances the workspace's `membership_epoch`. Without it, a changed collaborator list is picked up only by a manager's page-open synchronization, at most `MaxRosterAge` (10 minutes) after the last import. Subscription is a GitHub App setting and has not been verified against a live App.
-- Production proposal uses Vercel for Next.js, Railway for Go and PostgreSQL, Cloudflare for DNS. Configure DNS/proxy choices according to verified provider compatibility. Keep PostgreSQL private.
+- The approved production target uses Vercel for Next.js and Go, Neon for PostgreSQL, and Cloudflare for DNS and Workers AI. Configure DNS/proxy choices according to verified provider compatibility. Keep PostgreSQL private.
 - Use GitHub Actions for local-style checks in CI. Actual deployment requires a separately approved target and rollback plan.
 
 ## HTTP contract
@@ -118,7 +118,8 @@ Planned environment variable names (values supplied through local environment or
 | Go | PORT, APP_ORIGIN, API_PUBLIC_URL, DATABASE_URL, SESSION_SECRET |
 | GitHub App web authorization | GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_CALLBACK_URL |
 | GitHub App integration | GITHUB_APP_SLUG, GITHUB_WEBHOOK_SECRET, TOKEN_ENCRYPTION_KEY |
-| 9Router | AI_BASE_URL, AI_API_KEY, AI_MODEL, AI_TIMEOUT, AI_DAILY_LIMIT |
+| AI | AI_BASE_URL, AI_API_KEY, AI_MODEL, AI_TIMEOUT, AI_DAILY_LIMIT, AI_GLOBAL_DAILY_LIMIT, AI_CLOUDFLARE_FREE_PLAN_CONFIRMED |
+| Hosted login proxy | REFLINE_DEPLOYMENT_MODE, LOGIN_PROXY_HMAC_KEY (server-only, both projects) |
 
 Phase 04 uses the GitHub App client ID and secret to obtain and refresh user access tokens for all provider operations. The user selected `LLM-Model` as the 9Router model identifier for `AI_MODEL`. Configure it through the environment and verify the user's instance compatibility before live use. Validate settings on startup and report missing variable names safely. Production secrets must remain server-side.
 

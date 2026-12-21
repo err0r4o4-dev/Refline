@@ -19,6 +19,7 @@ import (
 	"refline/backend/internal/activity"
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/database/sqlc"
+	"refline/backend/internal/middleware"
 	"refline/backend/internal/repository"
 	"refline/backend/internal/workspace"
 )
@@ -42,15 +43,21 @@ type CreationAccess interface {
 }
 
 type CreationService struct {
-	pool     *pgxpool.Pool
-	q        *sqlc.Queries
-	access   CreationAccess
-	provider RefProvider
-	logger   *slog.Logger
+	pool        *pgxpool.Pool
+	q           *sqlc.Queries
+	access      CreationAccess
+	provider    RefProvider
+	logger      *slog.Logger
+	sharedLimit *middleware.SharedLimit
 }
 
 func NewCreationService(pool *pgxpool.Pool, access CreationAccess, provider RefProvider, logger *slog.Logger) *CreationService {
 	return &CreationService{pool: pool, q: sqlc.New(pool), access: access, provider: provider, logger: logger}
+}
+
+func (s *CreationService) WithSharedLimit(limit *middleware.SharedLimit) *CreationService {
+	s.sharedLimit = limit
+	return s
 }
 
 type CreateInput struct {

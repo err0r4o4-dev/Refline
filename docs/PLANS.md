@@ -168,3 +168,21 @@ docker compose config --quiet
 ```
 
 Add project-defined Playwright, API contract validation and migration checks during their owning phases. Run checks before marking the tracker items complete.
+
+## Cloud deployment migration (approved 2026-12-21)
+
+Target: Vercel Hobby Next.js and Go projects, Neon PostgreSQL Free, Cloudflare Workers AI Free and existing local Docker/9Router. Keep interim deployment available for rollback.
+
+| Phase | Work and acceptance |
+| --- | --- |
+| 0 | Inspect current tree and baseline Go, frontend and database checks. Record current failures separately. |
+| 1 | Verify model catalog, free allowance and REST protocol. User configures account-scoped token securely; verify plan and model with synthetic tasks before enabling production AI. |
+| 2 | Reuse existing client; map provider quota failures to manual naming and reserve global/workspace/user allowance on PostgreSQL before calling Cloudflare. Preserve uncertain usage and reject simultaneous duplicate requests. |
+| 3 | Use existing cmd/api Go entrypoint; configure bounded pool, signed per-client hosted OAuth rate limits, and review durable operation recovery and shared rate limits. Test concurrent instances and expired reservations. |
+| 4 | Separate direct migration DSN from pooled runtime DSN; require PostgreSQL 18 for existing UUID functions; verify disposable migration round trip. |
+| 5 | Configure two Vercel project roots, same-origin proxy, isolated environments and signed webhook access. Validate Linux build. |
+| 6 | Run full local regressions and approved staging tests with synthetic inputs and disposable data. |
+| 7 | Obtain independent security review, verify cost protection and restore/rollback evidence. |
+| 8 | Await explicit production deployment approval, including DNS and GitHub settings. |
+
+Rollback: keep the existing deployment and database available, stop new writes before a database cutover, restore a verified backup if necessary, and revert deployment configuration only after validating data consistency. Retain all AI usage reservations across retries.

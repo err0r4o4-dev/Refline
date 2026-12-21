@@ -11,9 +11,28 @@ import (
 )
 
 type Config struct {
-	Address     string
-	AppOrigin   string
-	DatabaseURL string
+	Address              string
+	AppOrigin            string
+	DatabaseURL          string
+	DatabaseMigrationURL string
+	migrationExplicit    bool
+}
+
+// MigrationDSN rejects Neon transaction poolers because Goose uses session locks.
+func (cfg Config) MigrationDSN() (string, error) {
+	parsed, err := url.Parse(cfg.DatabaseMigrationURL)
+	if err != nil || parsed.Hostname() == "" {
+		return "", fmt.Errorf("missing or invalid configuration: DATABASE_MIGRATION_URL")
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if !cfg.migrationExplicit && host != "localhost" && host != "postgres" && !net.ParseIP(host).IsLoopback() {
+		return "", fmt.Errorf("DATABASE_MIGRATION_URL must be explicitly configured for a remote database")
+	}
+	endpoint, _, _ := strings.Cut(host, ".")
+	if strings.HasSuffix(host, ".neon.tech") && strings.HasSuffix(endpoint, "-pooler") {
+		return "", fmt.Errorf("DATABASE_MIGRATION_URL must use a direct connection")
+	}
+	return cfg.DatabaseMigrationURL, nil
 }
 
 type AuthConfig struct {
@@ -22,6 +41,36 @@ type AuthConfig struct {
 	CallbackURL   string
 	SessionSecret []byte
 	SecureCookies bool
+}
+
+// LoadLoginProxyKey enables authenticated client identity only on Vercel.
+func LoadLoginProxyKey(lookup func(string) (string, bool)) ([]byte, error) {
+	hosted, _ := lookup("VERCEL")
+	mode, _ := lookup("REFLINE_DEPLOYMENT_MODE")
+	origin, _ := lookup("APP_ORIGIN")
+	secure := strings.HasPrefix(strings.ToLower(origin), "https://")
+	if mode == "" && hosted != "1" && !secure {
+		mode = "local"
+	}
+	if (mode != "local" && mode != "self-hosted" && mode != "vercel") ||
+		(hosted == "1" && mode != "vercel") || (mode == "local" && secure) {
+		return nil, fmt.Errorf("missing or invalid configuration: REFLINE_DEPLOYMENT_MODE")
+	}
+	value, _ := lookup("LOGIN_PROXY_HMAC_KEY")
+	if mode != "vercel" {
+		if value != "" {
+			return nil, fmt.Errorf("LOGIN_PROXY_HMAC_KEY requires the Vercel system environment")
+		}
+		return nil, nil
+	}
+	if hosted != "1" {
+		return nil, fmt.Errorf("missing or invalid configuration: VERCEL")
+	}
+	key, err := hex.DecodeString(value)
+	if err != nil || len(key) != 32 {
+		return nil, fmt.Errorf("missing or invalid configuration: LOGIN_PROXY_HMAC_KEY")
+	}
+	return key, nil
 }
 
 func LoadAuth(lookup func(string) (string, bool), origin string) (AuthConfig, error) {
@@ -147,6 +196,20 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		invalid = append(invalid, "DATABASE_URL")
 	} else {
 		cfg.DatabaseURL = databaseValue
+	}
+
+	migrationValue, _ := lookup("DATABASE_MIGRATION_URL")
+	if migrationValue == "" {
+		cfg.DatabaseMigrationURL = cfg.DatabaseURL
+	} else {
+		migrationURL, err := url.Parse(migrationValue)
+		if err != nil || migrationURL.Hostname() == "" || (migrationURL.Scheme != "postgres" && migrationURL.Scheme != "postgresql") ||
+			migrationURL.Path == "" || migrationURL.Path == "/" || migrationURL.Fragment != "" {
+			invalid = append(invalid, "DATABASE_MIGRATION_URL")
+		} else {
+			cfg.DatabaseMigrationURL = migrationValue
+			cfg.migrationExplicit = true
+		}
 	}
 
 	if len(invalid) > 0 {

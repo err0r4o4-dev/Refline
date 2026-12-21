@@ -34,10 +34,10 @@
 | Backend | Go, Chi, REST, OpenAPI |
 | Database | PostgreSQL, pgx, sqlc, Goose |
 | Auth and integration | GitHub OAuth, GitHub App, go-github |
-| AI | 9Router, OpenAI-compatible Go client if verified |
+| AI | Local 9Router, hosted Cloudflare Workers AI, OpenAI-compatible Go client |
 | Logging | Go slog |
 | Tests | Vitest, React Testing Library, Playwright, Go testing, httptest |
-| Infrastructure | Docker Compose, GitHub Actions, Vercel, Railway, Cloudflare |
+| Infrastructure | Docker Compose, GitHub Actions, Vercel Hobby, Neon PostgreSQL Free, Cloudflare |
 
 - Confirm actual supported versions during foundation setup and commit dependency lockfiles only with user authorization for Git operations.
 - Select and add dependencies for their planned usage. Obtain approval for unrelated frameworks or dependencies.
@@ -98,7 +98,7 @@
 - Preserve legacy multi-repository workspace associations and their history.
 - Allow multiple branches per task in the workspace repository, with existing cross-repository relationships supported for legacy workspaces.
 - Require an explicit user action before attempting a GitHub invitation or branch creation.
-- Route naming requests through the configured 9Router endpoint and treat model output as untrusted.
+- Route naming requests through configured local 9Router or hosted Workers AI and treat model output as untrusted.
 - Preserve operation state through retries and reconcile uncertain external outcomes.
 
 ## Debugging Rules

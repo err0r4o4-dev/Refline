@@ -43,6 +43,26 @@ describe('browser API forwarding', () => {
     expect(response.headers.get('location')).toBe('https://github.com/login/oauth/authorize?state=fixture');
     expect(response.headers.getSetCookie()).toEqual(['refline_oauth=fixture; HttpOnly; Path=/']);
   });
+  it('signs the Vercel client identity and ignores forged browser proxy headers',async()=>{
+    vi.useFakeTimers();
+    vi.setSystemTime(1797840000000);
+    try {
+      const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'https://github.com/login/oauth/authorize?state=fixture'}}));
+      const request=new Request('https://refline.example.com/api/v1/auth/github',{headers:{'x-vercel-forwarded-for':'203.0.113.10','x-forwarded-for':'203.0.113.99','x-refline-login-client':'forged'}});
+      await forwardBrowserAPI(request,['auth','github'],origin,fetcher,'01'.repeat(32));
+      const headers=new Headers(fetcher.mock.calls[0][1]?.headers);
+      expect(headers.get('x-refline-login-client')).toBe('3f4e796f4145e36ba7ad442e0384dcc3');
+      expect(headers.get('x-refline-login-time')).toBe('1797840000');
+      expect(headers.get('x-refline-login-signature')).toBe('ec7caea761ab8f20b45923689f47d79155caaed5916c9fab422b2f7fcb6e2a0e');
+      expect(headers.has('x-forwarded-for')).toBe(false);
+      expect(headers.has('x-vercel-forwarded-for')).toBe(false);
+      const invalid=await forwardBrowserAPI(new Request(request.url,{headers:{'x-vercel-forwarded-for':'203.0.113.10, 203.0.113.11'}}),['auth','github'],origin,fetcher,'01'.repeat(32));
+      expect(invalid.headers.get('location')).toBe('/login?error=oauth_failed');
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('rejects unexpected redirect destinations and oversized mutations',async()=>{
     const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'https://attacker.invalid'}}));
     expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/auth/github'),['auth','github'],origin,fetcher)).headers.get('location')).toBe('/login?error=oauth_failed');

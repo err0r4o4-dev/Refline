@@ -22,6 +22,7 @@ services:
       context: ./backend
     environment:
       PORT: '8080'
+      REFLINE_DEPLOYMENT_MODE: ${REFLINE_DEPLOYMENT_MODE:-self-hosted}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3100}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for the Compose network}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?Set GITHUB_CLIENT_ID}
@@ -36,6 +37,8 @@ services:
       AI_MODEL: ${AI_MODEL:-}
       AI_TIMEOUT: ${AI_TIMEOUT:-}
       AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-}
+      AI_GLOBAL_DAILY_LIMIT: ${AI_GLOBAL_DAILY_LIMIT:-}
+      AI_CLOUDFLARE_FREE_PLAN_CONFIRMED: ${AI_CLOUDFLARE_FREE_PLAN_CONFIRMED:-}
     ports:
       - '127.0.0.1:8100:8080'
     depends_on:
@@ -49,6 +52,7 @@ services:
     environment:
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3100}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for the Compose network}
+      DATABASE_MIGRATION_URL: ${DATABASE_MIGRATION_URL:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -57,6 +61,7 @@ services:
     build:
       context: ./frontend
     environment:
+      REFLINE_DEPLOYMENT_MODE: ${REFLINE_DEPLOYMENT_MODE:-self-hosted}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3100}
       API_INTERNAL_URL: http://api:8080
       NEXT_TELEMETRY_DISABLED: '1'

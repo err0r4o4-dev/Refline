@@ -41,18 +41,24 @@ type Member struct {
 }
 
 type Service struct {
-	pool     *pgxpool.Pool
-	queries  *sqlc.Queries
-	provider Provider
-	tokens   repository.TokenSource
-	logger   *slog.Logger
-	requests middleware.UserLimit
-	invites  middleware.UserLimit
+	pool        *pgxpool.Pool
+	queries     *sqlc.Queries
+	provider    Provider
+	tokens      repository.TokenSource
+	logger      *slog.Logger
+	requests    middleware.UserLimit
+	invites     middleware.UserLimit
+	sharedLimit *middleware.SharedLimit
 }
 
 func NewService(pool *pgxpool.Pool, provider Provider, tokens repository.TokenSource, logger *slog.Logger) *Service {
 	return &Service{pool: pool, queries: sqlc.New(pool), provider: provider, tokens: tokens, logger: logger,
 		requests: middleware.UserLimit{Max: 120}, invites: middleware.UserLimit{Max: 10}}
+}
+
+func (s *Service) WithSharedLimit(limit *middleware.SharedLimit) *Service {
+	s.sharedLimit = limit
+	return s
 }
 
 func role(ctx context.Context, q *sqlc.Queries, workspace, user uuid.UUID) (string, error) {

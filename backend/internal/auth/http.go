@@ -27,10 +27,12 @@ const (
 type profileKey struct{}
 
 type Handler struct {
-	service    *Service
-	secure     bool
-	logger     *slog.Logger
-	beginLimit attemptLimit
+	service       *Service
+	secure        bool
+	logger        *slog.Logger
+	beginLimit    attemptLimit
+	sharedLimit   *middleware.SharedLimit
+	loginProxyKey []byte
 }
 
 // A process-local limit bounds stored OAuth states, and therefore provider exchanges, because each
@@ -58,6 +60,16 @@ func (l *attemptLimit) allow() bool {
 
 func NewHandler(service *Service, secure bool, logger *slog.Logger) *Handler {
 	return &Handler{service: service, secure: secure, logger: logger}
+}
+
+func (h *Handler) WithSharedLimit(limit *middleware.SharedLimit) *Handler {
+	h.sharedLimit = limit
+	return h
+}
+
+func (h *Handler) WithLoginProxyKey(key []byte) *Handler {
+	h.loginProxyKey = key
+	return h
 }
 
 func (h *Handler) Register(r chi.Router) {
@@ -116,7 +128,21 @@ func (h *Handler) Require(next http.Handler) http.Handler {
 func (h *Handler) begin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if !h.beginLimit.allow() {
+	if len(h.loginProxyKey) > 0 {
+		subject, valid := verifyLoginClient(r.Header, h.loginProxyKey, time.Now())
+		if !valid || h.sharedLimit == nil {
+			http.Redirect(w, r, loginFailed, http.StatusFound)
+			return
+		}
+		if err := h.sharedLimit.Check(r.Context(), "oauth_start", subject, 10); err != nil {
+			if errors.Is(err, middleware.ErrRateLimited) {
+				http.Redirect(w, r, loginFailed, http.StatusFound)
+			} else {
+				h.loginFailure(w, r, "oauth_start_limit", err)
+			}
+			return
+		}
+	} else if !h.beginLimit.allow() {
 		http.Redirect(w, r, loginFailed, http.StatusFound)
 		return
 	}

@@ -3667,7 +3667,7 @@
             "minLength": 1,
             "maxLength": 128,
             "pattern": "^[a-z0-9][a-z0-9_/-]*$",
-            "description": "AI suggestions and manual names use the workspace naming policy and must also pass Git ref and repository validation."
+            "description": "AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Both require repository validation."
           },
           "model": {
             "type": "string",
@@ -3708,7 +3708,7 @@
             "minLength": 1,
             "maxLength": 128,
             "pattern": "^[a-z0-9][a-z0-9_/-]*$",
-            "description": "AI suggestions and manual names use the workspace naming policy and must also pass Git ref and repository validation."
+            "description": "AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Both require repository validation."
           },
           "suggestion_id": {
             "anyOf": [
@@ -3775,7 +3775,7 @@
             "minLength": 1,
             "maxLength": 128,
             "pattern": "^[a-z0-9][a-z0-9_/-]*$",
-            "description": "AI suggestions and manual names use the workspace naming policy and must also pass Git ref and repository validation."
+            "description": "AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Both require repository validation."
           },
           "status": {
             "type": "string",

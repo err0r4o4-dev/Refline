@@ -34,6 +34,7 @@ type AiRequest struct {
 	Status      string
 	StartedAt   time.Time
 	CompletedAt pgtype.Timestamptz
+	RetryAfter  pgtype.Timestamptz
 }
 
 type Branch struct {
@@ -143,6 +144,13 @@ type Repository struct {
 	State          string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+}
+
+type RequestRateLimit struct {
+	Scope        string
+	Subject      uuid.UUID
+	WindowStart  time.Time
+	RequestCount int32
 }
 
 type Session struct {
