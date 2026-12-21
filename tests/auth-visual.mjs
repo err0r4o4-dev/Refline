@@ -145,7 +145,8 @@ try {
   assert(ready,'Next did not start');
   const browserArgs=['--headless','--disable-background-networking','--disable-extensions','--no-first-run',`--user-data-dir=${output}`,'about:blank'];
   browser=spawn(chrome,[...browserArgs,'--remote-debugging-port=0','--remote-debugging-address=127.0.0.1'],{windowsHide:true,stdio:'ignore'});
-  let port;for(let i=0;i<100&&!port;i++){if(browser.exitCode!==null)throw Error(`Browser exited (${browser.exitCode})`);try{port=Number((await readFile(join(output,'DevToolsActivePort'),'utf8')).split('\n')[0]);}catch{await delay(100);}}
+  // Chrome can create the port file before writing it, so wait whenever there is no port yet.
+  let port;for(let i=0;i<300&&!port;i++){if(browser.exitCode!==null)throw Error(`Browser exited (${browser.exitCode})`);try{port=Number((await readFile(join(output,'DevToolsActivePort'),'utf8')).split('\n')[0]);}catch{}if(!port)await delay(100);}
   assert(port,'Chrome did not start');const tabs=await(await fetch(`http://127.0.0.1:${port}/json/list`,{signal:AbortSignal.timeout(3000)})).json();socket=new WebSocket(tabs.find(tab=>tab.type==='page').webSocketDebuggerUrl);
   await new Promise((done,fail)=>{socket.onopen=done;socket.onerror=fail;});socket.onmessage=event=>receive(JSON.parse(event.data));
   await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
