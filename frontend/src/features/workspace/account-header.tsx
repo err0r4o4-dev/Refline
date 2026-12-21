@@ -5,7 +5,7 @@ import { useTheme } from 'next-themes';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect,useId,useRef,useState } from 'react';
+import { useEffect,useEffectEvent,useId,useRef,useState } from 'react';
 import { Avatar } from '@/components/avatar';
 import { Icon } from '@/components/icon';
 import { LocaleToggle } from '@/components/locale-toggle';
@@ -23,7 +23,10 @@ export function useAccount({profile,onProfile}:AccountProps) {
   const {setTheme}=useTheme();
   const changeTheme=useMutation({mutationFn:(theme:Theme)=>withCurrentSession(profile,onProfile,csrf=>api<Profile>('me',{method:'PATCH',body:{theme},csrf})),onSuccess:onProfile});
   const activeTheme=changeTheme.isPending?changeTheme.variables:profile.theme;
-  useEffect(()=>{setTheme(activeTheme)},[activeTheme,setTheme]);
+  // next-themes replaces setTheme when another tab changes the theme. Do not
+  // mistake that callback change for an updated account preference.
+  const applyTheme=useEffectEvent((theme:Theme)=>setTheme(theme));
+  useEffect(()=>{applyTheme(activeTheme)},[activeTheme,changeTheme.isPending]);
   const logout=useMutation({mutationFn:()=>withCurrentSession(profile,onProfile,csrf=>api<void>('auth/logout',{method:'POST',csrf})),onSuccess:()=>{client.clear();router.replace('/login');router.refresh();}});
   return {changeTheme,logout};
 }
