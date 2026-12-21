@@ -60,8 +60,8 @@ func (s *Service) Register(router chi.Router, authenticate func(http.Handler) ht
 		switch {
 		case err == nil:
 			middleware.JSON(w, 201, result)
-		case errors.Is(err, ErrQuota):
-			middleware.Error(w, 429, "rate_limited", "Daily AI limit reached. Enter a branch name manually.")
+		case errors.Is(err, ErrQuota), errors.Is(err, ai.ErrRateLimited):
+			middleware.Error(w, 429, "rate_limited", "AI usage limit reached. Try again later or enter a branch name manually.")
 		case errors.Is(err, ErrDisabled):
 			middleware.Error(w, 503, "service_unavailable", "AI naming is unavailable. Enter a branch name manually.")
 		case errors.Is(err, ai.ErrUnknown), errors.Is(err, ai.ErrInvalidResponse), errors.Is(err, ai.ErrProvider):

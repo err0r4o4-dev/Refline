@@ -1,4 +1,4 @@
-// Package ai implements the bounded, non-streaming 9Router naming protocol.
+// Package ai implements the bounded, non-streaming OpenAI-compatible naming protocol.
 package ai
 
 import (
@@ -8,6 +8,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,9 +18,27 @@ var (
 	ErrInvalidResponse = errors.New("invalid AI response")
 	ErrUnknown         = errors.New("AI request outcome unknown")
 	ErrProvider        = errors.New("AI provider rejected request")
+	ErrRateLimited     = errors.New("AI provider usage limit reached")
 )
 
 const maxResponseBytes = 64 * 1024
+
+type RateLimitError struct {
+	RetryAt time.Time
+}
+
+func (e *RateLimitError) Error() string { return ErrRateLimited.Error() }
+func (e *RateLimitError) Unwrap() error { return ErrRateLimited }
+
+func retryAt(value string, now time.Time) time.Time {
+	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil && seconds >= 0 {
+		return now.Add(time.Duration(seconds) * time.Second)
+	}
+	if date, err := http.ParseTime(value); err == nil && date.After(now) {
+		return date
+	}
+	return now.Add(time.Minute)
+}
 
 type Input struct {
 	Title       string `json:"title"`
@@ -28,18 +48,29 @@ type Input struct {
 	Template    string `json:"template"`
 }
 
+// Usage is provider-reported token usage, when present. It is diagnostic only.
+type Usage struct {
+	PromptTokens     int64 `json:"prompt_tokens"`
+	CompletionTokens int64 `json:"completion_tokens"`
+	TotalTokens      int64 `json:"total_tokens"`
+}
+
 type Client struct {
-	endpoint string
-	key      string
-	model    string
-	http     *http.Client
+	endpoint        string
+	key             string
+	model           string
+	http            *http.Client
+	minimalTaskData bool
 }
 
 func NewClient(baseURL, key, model string, timeout time.Duration) *Client {
+	parsed, _ := url.Parse(baseURL)
+	minimalTaskData := parsed != nil && strings.EqualFold(strings.TrimSuffix(parsed.Hostname(), "."), "api.cloudflare.com")
 	return &Client{
 		endpoint: strings.TrimRight(baseURL, "/") + "/chat/completions",
 		key:      key, model: model,
-		http: &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		http:            &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		minimalTaskData: minimalTaskData,
 	}
 }
 
@@ -53,11 +84,20 @@ func bounded(value string, limit int) string {
 
 // Suggest makes one request. The caller owns quota reservation and validates the proposed branch against the workspace policy.
 func (c *Client) Suggest(ctx context.Context, input Input) (string, error) {
+	name, _, err := c.SuggestWithUsage(ctx, input)
+	return name, err
+}
+
+// SuggestWithUsage exposes optional provider metrics for synthetic smoke tests.
+func (c *Client) SuggestWithUsage(ctx context.Context, input Input) (string, *Usage, error) {
 	input.Title = bounded(input.Title, 160)
 	input.Description = bounded(input.Description, 1000)
+	if c.minimalTaskData {
+		input.Description = ""
+	}
 	data, err := json.Marshal(input)
 	if err != nil {
-		return "", ErrProvider
+		return "", nil, ErrProvider
 	}
 	type message struct {
 		Role    string `json:"role"`
@@ -73,33 +113,37 @@ func (c *Client) Suggest(ctx context.Context, input Input) (string, error) {
 		{Role: "user", Content: string(data)},
 	}, MaxTokens: 256})
 	if err != nil {
-		return "", ErrProvider
+		return "", nil, ErrProvider
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return "", ErrProvider
+		return "", nil, ErrProvider
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+c.key)
 	response, err := c.http.Do(request)
 	if err != nil {
-		return "", ErrUnknown
+		return "", nil, ErrUnknown
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusTooManyRequests {
+		return "", nil, &RateLimitError{RetryAt: retryAt(response.Header.Get("Retry-After"), time.Now().UTC())}
+	}
 	if response.StatusCode >= 500 {
-		return "", ErrUnknown
+		return "", nil, ErrUnknown
 	}
 	if response.StatusCode != http.StatusOK {
-		return "", ErrProvider
+		return "", nil, ErrProvider
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
-		return "", ErrUnknown
+		return "", nil, ErrUnknown
 	}
 	if len(raw) > maxResponseBytes {
-		return "", ErrInvalidResponse
+		return "", nil, ErrInvalidResponse
 	}
 	var result struct {
+		Usage   json.RawMessage `json:"usage"`
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
@@ -108,27 +152,31 @@ func (c *Client) Suggest(ctx context.Context, input Input) (string, error) {
 		} `json:"choices"`
 	}
 	if json.Unmarshal(raw, &result) != nil || len(result.Choices) != 1 || result.Choices[0].FinishReason != "stop" {
-		return "", ErrInvalidResponse
+		return "", nil, ErrInvalidResponse
 	}
 	decoder := json.NewDecoder(strings.NewReader(result.Choices[0].Message.Content))
 	start, err := decoder.Token()
 	if err != nil || start != json.Delim('{') {
-		return "", ErrInvalidResponse
+		return "", nil, ErrInvalidResponse
 	}
 	key, err := decoder.Token()
 	if err != nil || key != "branch_name" {
-		return "", ErrInvalidResponse
+		return "", nil, ErrInvalidResponse
 	}
 	var name string
 	if decoder.Decode(&name) != nil || len(name) == 0 || len(name) > 128 {
-		return "", ErrInvalidResponse
+		return "", nil, ErrInvalidResponse
 	}
 	end, err := decoder.Token()
 	if err != nil || end != json.Delim('}') {
-		return "", ErrInvalidResponse
+		return "", nil, ErrInvalidResponse
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return "", ErrInvalidResponse
+		return "", nil, ErrInvalidResponse
 	}
-	return name, nil
+	var usage Usage
+	if json.Unmarshal(result.Usage, &usage) != nil || usage.PromptTokens < 0 || usage.CompletionTokens < 0 || usage.TotalTokens <= 0 {
+		return name, nil, nil
+	}
+	return name, &usage, nil
 }

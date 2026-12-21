@@ -140,6 +140,12 @@ func (s *Service) createHTTP(w http.ResponseWriter, r *http.Request, actor auth.
 	if !s.invites.Allow(actor.ID) {
 		return 0, nil, errRateLimited
 	}
+	if err := s.sharedLimit.Check(r.Context(), "invitation_create", actor.ID, 10); err != nil {
+		if errors.Is(err, middleware.ErrRateLimited) {
+			return 0, nil, errRateLimited
+		}
+		return 0, nil, err
+	}
 	result, err := s.Create(r.Context(), actor.ID, path[0], key, input)
 	return 201, result, err
 }

@@ -24,7 +24,7 @@ func ValidateManualBranchName(name string) error {
 	return nil
 }
 
-// ValidateBranchName applies the same workspace template to suggestions and manual names.
+// ValidateBranchName applies the workspace template to generated suggestions.
 // An omitted type allows any of the supported types in templates that include it.
 func ValidateBranchName(template, selectedType string, number int64, name string) error {
 	if err := validateTemplate(template); err != nil {

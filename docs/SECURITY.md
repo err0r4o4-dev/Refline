@@ -93,3 +93,7 @@ Use TLS and suitable cookie configuration. Configure Cloudflare DNS initially an
 | Database | Transaction rollback, composite FK isolation, migration rollback and restore test |
 
 Use fake providers in routine tests. Real external integration checks need user approval, configured test repository and bounded cost. Production readiness requires an independent review with explicit authorization.
+
+## Hosted AI and request limits
+
+Cloudflare Workers AI is the proposed hosted naming provider; the existing 9Router remains available locally. The hosted adapter requires an operator confirmation of Workers Free and a bounded database-backed global request budget. The provider account, quota, model license and privacy terms must be verified before enabling hosted inference. Provider cooldown is persisted without logging response content. Multi-instance limits for OAuth starts, branch creation and invitations use PostgreSQL counters. Hosted OAuth starts use the server-only LOGIN_PROXY_HMAC_KEY and a timestamped signature over a keyed client-IP pseudonym. Direct unsigned login starts are rejected when the Vercel trust boundary is enabled. Actual trusted edge header behavior and hosted security checks remain release requirements.

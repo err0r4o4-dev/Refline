@@ -19,7 +19,7 @@ Phase 06 adds local AI branch-name suggestions, editable and manual names, and d
 | Database | PostgreSQL, pgx, sqlc, Goose |
 | Integrations | GitHub OAuth, GitHub App, go-github, user's 9Router |
 | Development | pnpm, Docker Compose, Vitest, Playwright, Go testing |
-| Hosting | Vercel, Railway Go service, Railway PostgreSQL, Cloudflare DNS |
+| Hosting | Vercel Next.js and Go, Neon PostgreSQL, Cloudflare DNS |
 | CI | GitHub Actions |
 
 The foundation pins Node.js 24.24.0, pnpm 12.30.1, Next.js 16.5.3, React 19.3.1, Go 1.27.5 and PostgreSQL 18.7. Dependency versions are recorded in `frontend/pnpm-lock.yaml`, `backend/go.mod` and `backend/go.sum`.
@@ -92,7 +92,7 @@ The domain fixture uses the production Next.js server and same-origin forwarding
 
 ### AI branch naming (Phase 06)
 
-Configure the Go API with `AI_BASE_URL` (the 9Router OpenAI-compatible base URL ending in `/v1`), `AI_API_KEY`, `AI_MODEL` (selected model identifier `LLM-Model`), `AI_TIMEOUT` (a positive Go duration up to 10 seconds), and `AI_DAILY_LIMIT` (positive requests per workspace per UTC day). Leave all five variables empty to disable AI generation and keep manual naming available. Use HTTPS for remote gateways. HTTP is supported for local loopback and Docker Desktop's `host.docker.internal`.
+Configure the Go API with `AI_BASE_URL` (the 9Router OpenAI-compatible base URL ending in `/v1`), `AI_API_KEY`, `AI_MODEL` (selected model identifier `LLM-Model`), `AI_TIMEOUT` (a positive Go duration up to 10 seconds), and `AI_DAILY_LIMIT` (positive requests per workspace per UTC day). Leave all AI variables empty to disable AI generation and keep manual naming available. Use HTTPS for remote gateways. HTTP is supported for local loopback and Docker Desktop's `host.docker.internal`.
 
 The API reserves each request before contacting 9Router, including requests that fail or have an uncertain outcome. The user can edit or copy a validated proposal without creating a GitHub branch. Phase 07 adds the explicit branch creation workflow. Confirm model and endpoint compatibility with an authorized live test before enabling generation against the actual gateway.
 
@@ -113,3 +113,7 @@ The API reserves each request before contacting 9Router, including requests that
 ## Project scope
 
 The MVP includes GitHub authentication, workspaces, repository access, invitations, task management, branch naming through 9Router, branch creation, activity history and accessible light/dark interfaces. See the PRD for exclusions and acceptance criteria.
+
+## Cloud hosting preparation
+
+The approved target is two Vercel Hobby projects, Neon PostgreSQL Free and Cloudflare Workers AI Free. The interim self-hosted deployment remains the rollback target. See [cloud deployment setup and gates](docs/CLOUD_DEPLOYMENT.md).

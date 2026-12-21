@@ -129,7 +129,7 @@ function browser() {
   await dev.request('POST',`${taskPath}/branch-suggestions`,502,{body:suggestionInput});
   const create={repository_id:repo.id,base_branch:'main',branch_name:suggestion.branch_name,suggestion_id:suggestion.id};
   await viewer.request('POST',`${taskPath}/branches`,403,{body:create,key:randomUUID()});
-  await dev.request('POST',`${taskPath}/branches`,400,{body:{repository_id:repo.id,base_branch:'main',branch_name:'fix/999-wrong'},key:randomUUID()});
+  await dev.request('POST',`${taskPath}/branches`,400,{body:{repository_id:repo.id,base_branch:'main',branch_name:'fix//invalid'},key:randomUUID()});
   const key=randomUUID();
   const first=(await dev.request('POST',`${taskPath}/branches`,202,{body:create,key})).result;
   assert.equal(first.status,'unknown');assert.equal(first.html_url,null);
@@ -138,7 +138,7 @@ function browser() {
   const observed=(await dev.request('GET',`/branches/${first.id}`,200)).result;
   assert.equal(observed.error_code,'ref_present_unconfirmed');
   await dev.request('POST',`${taskPath}/branches`,409,{body:{...create,branch_name:'fix/001-other'},key});
-  const manual={repository_id:repo.id,base_branch:'main',branch_name:'fix/001-manual'};
+  const manual={repository_id:repo.id,base_branch:'main',branch_name:'fix/999-manual'};
   const manualKey=randomUUID();
   const duplicates=await Promise.all([
     dev.request('POST',`${taskPath}/branches`,[200,201,202],{body:manual,key:manualKey}),
@@ -147,7 +147,7 @@ function browser() {
   assert.equal(duplicates.filter(item=>item.status===201).length,1);
   assert.equal(duplicates[0].result.id,duplicates[1].result.id);
   const created=(await dev.request('GET',`/branches/${duplicates[0].result.id}`,200)).result;
-  assert.equal(created.status,'created');assert.ok(created.remote_sha);
+  assert.equal(created.status,'created');assert.equal(created.branch_name,manual.branch_name);assert.ok(created.remote_sha);
   const replay=(await dev.request('POST',`${taskPath}/branches`,200,{body:manual,key:manualKey})).result;
   assert.equal(replay.id,created.id);
   const linked=(await dev.request('GET',`${taskPath}/branches`,200)).result;

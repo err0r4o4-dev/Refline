@@ -2,6 +2,7 @@ package branch
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -22,6 +23,16 @@ func (s *CreationService) Register(r chi.Router, authenticate func(http.Handler)
 			if !limit.Allow(actor) {
 				middleware.Error(w, 429, "rate_limited", "Try again later")
 				return
+			}
+			if r.Method == http.MethodPost {
+				if err := s.sharedLimit.Check(r.Context(), "branch_create", actor, 30); err != nil {
+					if errors.Is(err, middleware.ErrRateLimited) {
+						middleware.Error(w, 429, "rate_limited", "Try again later")
+					} else {
+						apperr.Write(s.logger, w, "branch_limit", err)
+					}
+					return
+				}
 			}
 			id, err := middleware.ParseID(chi.URLParam(r, parameter))
 			if err != nil {

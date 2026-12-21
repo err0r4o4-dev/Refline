@@ -85,7 +85,7 @@ func testBranchCreation(f fixture04, service *branch.CreationService, refs *fixt
 	viewer.call("POST", path, body, 403, "Idempotency-Key", key)
 	outside.call("POST", path, body, 404, "Idempotency-Key", key)
 	owner.call("POST", path, makeInput(external, "fix/001-login", "main"), 404, "Idempotency-Key", key)
-	owner.call("POST", path, makeInput(repo, "fix/999-wrong", "main"), 400, "Idempotency-Key", key)
+	owner.call("POST", path, makeInput(repo, "fix//invalid", "main"), 400, "Idempotency-Key", key)
 	owner.call("POST", path, makeInput(repo, "fix/001-login", "missing"), 409, "Idempotency-Key", key)
 	owner.call("POST", path, fmt.Sprintf(`{"repository_id":"%s","base_branch":"main","branch_name":"fix/001-mismatch","suggestion_id":"%s"}`, repo, suggestionID), 400, "Idempotency-Key", key)
 	f.github.set(func() { f.github.repos[101].access[3] = repository.Pull })
@@ -153,7 +153,7 @@ func testBranchCreation(f fixture04, service *branch.CreationService, refs *fixt
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			_, _, err := service.Create(f.ctx, owner.id, item.ID, uuid.New(), branch.CreateInput{RepositoryID: repo, BaseBranch: "main", BranchName: "fix/001-race"})
+			_, _, err := service.Create(f.ctx, owner.id, item.ID, uuid.New(), branch.CreateInput{RepositoryID: repo, BaseBranch: "main", BranchName: "fix/999-race"})
 			if err != nil && !errors.Is(err, apperr.ErrForbidden) {
 				var conflict *apperr.Conflict
 				if !errors.As(err, &conflict) {
@@ -163,8 +163,8 @@ func testBranchCreation(f fixture04, service *branch.CreationService, refs *fixt
 		}()
 	}
 	group.Wait()
-	if refs.calls != 3 || f.count("SELECT count(*) FROM branches WHERE branch_name='fix/001-race'") != 1 {
-		f.t.Fatal("concurrent name attempts were not serialized")
+	if refs.calls != 3 || f.count("SELECT count(*) FROM branches WHERE branch_name='fix/999-race' AND status='created'") != 1 {
+		f.t.Fatal("git-safe manual name outside the template was not created exactly once")
 	}
 	if f.count("SELECT count(*) FROM activity_logs WHERE resource_type='branch' AND outcome='success'") != 2 {
 		f.t.Fatal("branch activity outcome mismatch")

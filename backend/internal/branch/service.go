@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"refline/backend/internal/ai"
 	"refline/backend/internal/apperr"
@@ -31,17 +32,24 @@ type RepositoryAccess interface {
 }
 
 type Service struct {
-	pool       *pgxpool.Pool
-	q          *sqlc.Queries
-	access     RepositoryAccess
-	provider   Provider
-	model      string
-	dailyLimit int32
-	logger     *slog.Logger
+	pool             *pgxpool.Pool
+	q                *sqlc.Queries
+	access           RepositoryAccess
+	provider         Provider
+	model            string
+	dailyLimit       int32
+	globalDailyLimit int32
+	logger           *slog.Logger
 }
 
 func NewService(pool *pgxpool.Pool, access RepositoryAccess, provider Provider, model string, dailyLimit int32, logger *slog.Logger) *Service {
 	return &Service{pool: pool, q: sqlc.New(pool), access: access, provider: provider, model: model, dailyLimit: dailyLimit, logger: logger}
+}
+
+// WithGlobalLimit configures shared quotas before registering the service.
+func (s *Service) WithGlobalLimit(limit int32) *Service {
+	s.globalDailyLimit = limit
+	return s
 }
 
 type Input struct {
@@ -153,6 +161,16 @@ func (s *Service) Suggest(ctx context.Context, actor, taskID uuid.UUID, input In
 	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	if providerErr != nil {
+		var rateLimit *ai.RateLimitError
+		if errors.As(providerErr, &rateLimit) {
+			if _, err := s.q.FinishRateLimitedAIRequest(finishCtx, sqlc.FinishRateLimitedAIRequestParams{
+				ID: requestID, WorkspaceID: row.WorkspaceID,
+				RetryAfter: pgtype.Timestamptz{Time: rateLimit.RetryAt, Valid: true},
+			}); err != nil {
+				return Suggestion{}, err
+			}
+			return Suggestion{}, providerErr
+		}
 		status := "failed"
 		if errors.Is(providerErr, ai.ErrUnknown) {
 			status = "unknown"
@@ -186,6 +204,22 @@ func (s *Service) reserve(ctx context.Context, actor uuid.UUID, row sqlc.Task, p
 	}
 	if workspace.ValidateNamingTemplate(template) != nil {
 		return "", &apperr.Conflict{Code: "invalid_naming_template", Message: "Update the workspace branch naming template before generating a name"}
+	}
+	if s.globalDailyLimit > 0 {
+		// Separate statements acquire the lock before reading the current committed count.
+		if err := q.LockGlobalAIQuota(ctx); err != nil {
+			return "", err
+		}
+		if err := q.ExpireAIReservations(ctx); err != nil {
+			return "", err
+		}
+		allowed, err := q.CheckGlobalAIQuota(ctx, sqlc.CheckGlobalAIQuotaParams{GlobalLimit: s.globalDailyLimit, ActorID: actor, TaskID: row.ID})
+		if err != nil {
+			return "", err
+		}
+		if !allowed.Valid || !allowed.Bool {
+			return "", ErrQuota
+		}
 	}
 	count, err := q.ReserveAIRequest(ctx, sqlc.ReserveAIRequestParams{ID: requestID, WorkspaceID: row.WorkspaceID, TaskID: row.ID, ActorID: actor, Model: s.model, DailyLimit: s.dailyLimit})
 	if err != nil {

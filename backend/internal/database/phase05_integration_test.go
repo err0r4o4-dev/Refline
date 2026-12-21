@@ -129,6 +129,8 @@ func TestTaskManagementDisposable(t *testing.T) {
 	}
 	path := "tasks/" + first.ID.String()
 	testBranchSuggestions(f, naming, owner, viewer, member, outside, first, repo.ID, external.ID)
+	quotaTask := decode[task.Task](t, outside.call("POST", otherBase+"/tasks", create(external.ID, outside.id), 201))
+	testSharedAIQuota(f, repositories, logger, owner, outside, first, quotaTask, repo.ID, external.ID)
 	testBranchCreation(f, creation, refs, owner, viewer, member, outside, first, repo.ID, destination.ID, external.ID)
 	viewer.call("GET", path, "", 200)
 	outside.call("GET", path, "", 404)
@@ -243,7 +245,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 	if page := decode[repository.Page[task.Task]](t, owner.call("GET", base+"/tasks?repository_id="+destination.ID.String(), "", 200)); len(page.Items) != 0 {
 		t.Fatal("archived task listed")
 	}
-	if f.count("SELECT count(*) FROM activity_logs WHERE action='task.created'") != 9 {
+	if f.count("SELECT count(*) FROM activity_logs WHERE action='task.created' AND workspace_id=$1", space.ID) != 9 {
 		t.Fatal("task activity missing")
 	}
 	if _, err := pool.Exec(ctx, "INSERT INTO task_assignees(workspace_id,task_id,user_id) VALUES($1,$2,$3)", space.ID, first.ID, outside.id); err == nil {
@@ -352,6 +354,11 @@ func testTaskLocks(f fixture04, owner, member client, space, low, high uuid.UUID
 		done := make(chan *httptest.ResponseRecorder, 1)
 		go func() { done <- c.send(method, path, body) }()
 		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			select {
+			case response := <-done:
+				f.t.Fatalf("%s %s returned %d before the held lock was released", method, path, response.Code)
+			default:
+			}
 			if f.count("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'") > 0 {
 				return done
 			}
@@ -375,7 +382,7 @@ func testTaskLocks(f fixture04, owner, member client, space, low, high uuid.UUID
 
 	// A role change committed while a write waits must apply to that write.
 	tx := hold("UPDATE workspace_members SET role='viewer' WHERE workspace_id=$1 AND user_id=$2", space, member.id)
-	finish(tx, start(member, "POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Demoted"}`, high)), 403)
+	finish(tx, start(member, "POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Demoted"}`, low)), 403)
 	f.exec("UPDATE workspace_members SET role='member' WHERE workspace_id=$1 AND user_id=$2", space, member.id)
 
 	// A move locks repositories in ID order, like the webhook. While it waits

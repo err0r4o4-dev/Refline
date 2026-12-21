@@ -29,12 +29,12 @@ func TestSuggestOpenAIProtocol(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if body.Model != "LLM-Model" || body.Stream || len(body.Messages) != 2 || !strings.Contains(body.Messages[1].Content, "Fix login") {
+		if body.Model != "LLM-Model" || body.Stream || len(body.Messages) != 2 || !strings.Contains(body.Messages[1].Content, "Fix login") || !strings.Contains(body.Messages[1].Content, "Synthetic local description") {
 			t.Fatal("incorrect naming request")
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"branch_name\":\"fix/024-login\"}"},"finish_reason":"stop"}]}`))}, nil
 	})
-	name, err := adapter.Suggest(context.Background(), Input{Title: "Fix login", TaskNumber: 24, Type: "fix", Template: "{type}/{task_number}-{slug}"})
+	name, err := adapter.Suggest(context.Background(), Input{Title: "Fix login", Description: "Synthetic local description", TaskNumber: 24, Type: "fix", Template: "{type}/{task_number}-{slug}"})
 	if err != nil || name != "fix/024-login" {
 		t.Fatalf("unexpected suggestion: %v", err)
 	}
@@ -58,5 +58,34 @@ func TestSuggestUncertainTransportDoesNotRetry(t *testing.T) {
 	adapter.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) { calls++; return nil, context.DeadlineExceeded })
 	if _, err := adapter.Suggest(context.Background(), Input{Title: "Fix login", TaskNumber: 24, Type: "fix", Template: "{type}/{task_number}-{slug}"}); !errors.Is(err, ErrUnknown) || calls != 1 {
 		t.Fatal("uncertain outcome must not retry")
+	}
+}
+
+func TestCloudflareQuotaResponse(t *testing.T) {
+	adapter := NewClient("https://api.cloudflare.com/client/v4/accounts/fixture/ai/v1", "fixture-key", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", time.Second)
+	calls := 0
+	adapter.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		body, err := io.ReadAll(r.Body)
+		if err != nil || strings.Contains(string(body), "synthetic-private-description") {
+			t.Fatal("hosted provider should receive only the minimal task information")
+		}
+		return &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": []string{"120"}}, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})
+	_, err := adapter.Suggest(context.Background(), Input{Title: "Fix login", Description: "synthetic-private-description"})
+	var quota *RateLimitError
+	if !errors.Is(err, ErrRateLimited) || !errors.As(err, &quota) || quota.RetryAt.Before(time.Now().Add(119*time.Second)) || calls != 1 {
+		t.Fatal("provider rate limit must be surfaced without retry")
+	}
+}
+
+func TestSuggestWithUsage(t *testing.T) {
+	adapter := NewClient("https://router.example/v1", "fixture-key", "LLM-Model", time.Second)
+	adapter.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"branch_name\":\"fix/024-login\"}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":120,"completion_tokens":14,"total_tokens":134}}`))}, nil
+	})
+	name, usage, err := adapter.SuggestWithUsage(context.Background(), Input{Title: "Fix login", TaskNumber: 24})
+	if err != nil || name != "fix/024-login" || usage == nil || usage.PromptTokens != 120 || usage.CompletionTokens != 14 || usage.TotalTokens != 134 {
+		t.Fatal("provider usage should be available without logging prompt or response content")
 	}
 }

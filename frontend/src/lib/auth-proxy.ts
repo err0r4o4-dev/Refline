@@ -1,3 +1,6 @@
+import { createHmac } from 'node:crypto';
+import { isIP } from 'node:net';
+
 const cookieNames = new Set(['refline_session','refline_oauth','__Host-refline_session','__Host-refline_oauth']);
 const responseHeaders = {'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
 const uuidV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -80,7 +83,7 @@ async function boundedBody(request: Request,limit:number): Promise<Uint8Array<Ar
   } finally { reader.releaseLock(); }
 }
 
-export async function forwardBrowserAPI(request: Request,segments:string[],apiOrigin:string,fetcher:typeof fetch=fetch):Promise<Response> {
+export async function forwardBrowserAPI(request: Request,segments:string[],apiOrigin:string,fetcher:typeof fetch=fetch,loginProxyKey?:string):Promise<Response> {
   const path=segments.join('/');
   const allowed=methods(path);
   if (!allowed) return error(404,'not_found','Resource not found');
@@ -88,6 +91,21 @@ export async function forwardBrowserAPI(request: Request,segments:string[],apiOr
   const query=new URL(request.url).search;
   if (query.length>4096) return failure(path,400,'invalid_input','Request query too large');
   const headers=new Headers();
+  if (path===loginPath && loginProxyKey) {
+    // Only the Vercel edge's overwritten header is used. Browser-supplied
+    // identity and signature headers are never forwarded.
+    const ip=request.headers.get('x-vercel-forwarded-for')??'';
+    const version=isIP(ip);
+    if (!version || ip.includes('%')) return failure(path,400,'invalid_input','Client address unavailable');
+    const address=version===6?new URL(`http://[${ip}]`).hostname.slice(1,-1):ip;
+    const key=Buffer.from(loginProxyKey,'hex');
+    const client=createHmac('sha256',key).update(`refline-login-client:v1:${address}`).digest('hex').slice(0,32);
+    const timestamp=String(Math.floor(Date.now()/1000));
+    const signature=createHmac('sha256',key).update(`refline-login:v1:${timestamp}:${client}`).digest('hex');
+    headers.set('x-refline-login-client',client);
+    headers.set('x-refline-login-time',timestamp);
+    headers.set('x-refline-login-signature',signature);
+  }
   for (const key of ['content-type','origin','x-csrf-token','idempotency-key']) {
     const value=request.headers.get(key); if (value) headers.set(key,value);
   }

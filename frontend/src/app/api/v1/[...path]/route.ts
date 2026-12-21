@@ -6,8 +6,8 @@ export const runtime='nodejs';
 async function handle(request: Request, context:{params:Promise<{path:string[]}>}):Promise<Response> {
   try {
     const {path}=await context.params;
-    const {apiOrigin}=readServerConfig(process.env);
-    return await forwardBrowserAPI(request,path,apiOrigin);
+    const {apiOrigin,loginProxyKey}=readServerConfig(process.env);
+    return await forwardBrowserAPI(request,path,apiOrigin,fetch,loginProxyKey);
   } catch {
     return Response.json({code:'service_unavailable',message:'API unavailable',request_id:crypto.randomUUID()},{status:503,headers:{'Cache-Control':'private, no-store'}});
   }
