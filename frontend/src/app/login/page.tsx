@@ -3,6 +3,8 @@ import { LocaleToggle } from '@/components/locale-toggle';
 import { LocalThemeToggle } from '@/components/theme-toggle';
 import type { MessageKey } from '@/lib/i18n/messages/en';
 import { getT } from '@/lib/i18n/server';
+import { hasSession } from '@/lib/load-profile';
+import { redirect } from 'next/navigation';
 import { readServerConfig } from '@/lib/server-config';
 
 const errorKeys=new Map<string,MessageKey>([
@@ -12,6 +14,7 @@ const errorKeys=new Map<string,MessageKey>([
 ]);
 
 export default async function Login({searchParams}:{searchParams:Promise<{error?:string|string[]}>}) {
+  if (await hasSession()) redirect('/workspaces');
   const {error}=await searchParams;
   const {t}=await getT();
   const errorKey=typeof error==='string'?errorKeys.get(error):undefined;

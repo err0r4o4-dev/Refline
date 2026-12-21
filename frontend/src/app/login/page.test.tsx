@@ -3,8 +3,13 @@ import { cleanup,render,screen } from '@testing-library/react';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import Login from './page';
 
+const session=vi.hoisted(()=>({value:undefined as string|undefined}));
+const redirect=vi.hoisted(()=>vi.fn((path:string)=>{throw new Error(`redirect:${path}`);}));
+vi.mock('next/navigation',()=>({redirect}));
+vi.mock('next/headers',()=>({cookies:async()=>({get:(name:string)=>name==='refline_session'&&session.value?{name,value:session.value}:undefined})}));
+
 beforeEach(()=>{vi.stubEnv('APP_ORIGIN','http://localhost:3100');vi.stubEnv('API_INTERNAL_URL','http://127.0.0.1:8100');});
-afterEach(()=>{cleanup();vi.unstubAllEnvs();});
+afterEach(()=>{cleanup();vi.unstubAllEnvs();vi.unstubAllGlobals();redirect.mockClear();session.value=undefined;});
 
 it('starts sign-in on the canonical origin so the callback receives its cookie',async()=>{
   render(await Login({searchParams:Promise.resolve({})}));
@@ -24,4 +29,23 @@ it.each([
 it.each([undefined,'constructor','<b>injected</b>',['oauth_denied','oauth_failed']])('ignores unknown error %s',async error=>{
   render(await Login({searchParams:Promise.resolve({error})}));
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('sends a signed-in user to the workspaces instead of the sign-in page',async()=>{
+  session.value='valid';
+  const fetcher=vi.fn(async()=>Response.json({}));
+  vi.stubGlobal('fetch',fetcher);
+  await expect(Login({searchParams:Promise.resolve({})})).rejects.toThrow('redirect:/workspaces');
+  expect(fetcher).toHaveBeenCalledWith(new URL('http://127.0.0.1:8100/api/v1/me'),expect.objectContaining({headers:{cookie:'refline_session=valid'}}));
+});
+
+it.each([
+  ['the session cookie has expired',async()=>new Response(null,{status:401})],
+  ['the API is unavailable',async()=>{throw new TypeError('offline');}],
+])('keeps the sign-in page when %s',async(_,fetcher)=>{
+  session.value='stale';
+  vi.stubGlobal('fetch',vi.fn(fetcher));
+  render(await Login({searchParams:Promise.resolve({})}));
+  expect(screen.getByRole('button',{name:'Continue with GitHub'})).toBeTruthy();
+  expect(redirect).not.toHaveBeenCalled();
 });
