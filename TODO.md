@@ -100,23 +100,25 @@ See [PLANS.md](docs/PLANS.md) for the implementation sequence.
 
 ## Phase 10 — Merge through pull requests
 
-Planned scope, no implementation yet. Opening and merging pull requests is currently excluded in [PRD.md](docs/PRD.md), so the design and PRD update come first.
+Step 1 is implemented and verified with fake providers only; it is not committed, reviewed for production, migrated or deployed. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
 
 ### Design and prerequisites
 
-- [ ] Write and approve the design document
-- [ ] Update PRD, architecture, database, security and OpenAPI documents (code review stays out of scope)
+- [x] Write and approve the design document (approved by the user on 2026-12-23)
+- [x] Update PRD, architecture, database and security documents (code review stays out of scope)
+- [ ] Update the OpenAPI contract together with each step's endpoints, because the domain E2E requires every documented operation to work
+- [x] Fix audit items B9 and P3 before step 1
 - [ ] Verify live GitHub branch creation and App Contents write permission (open since Phase 07)
 - [ ] Add the GitHub App permissions for pull requests and CI results, and have existing installation owners approve them
 
 ### Step 1 — Merge
 
-- [ ] Open a pull request from a task branch to its base branch
-- [ ] Show commits and changed files before confirmation
-- [ ] Show conflicts before merging, with a link to resolve them on GitHub
-- [ ] Choose merge commit, squash or rebase from the methods the repository allows
-- [ ] Merge after explicit confirmation, with permission checks, duplicate-click protection and uncertain-outcome recovery
-- [ ] Record merges in Activity and offer to move the task to Done
+- [x] Open a pull request from a task branch to its base branch
+- [x] Show commits and changed files before confirmation
+- [x] Show conflicts before merging, with a link to resolve them on GitHub
+- [x] Choose merge commit, squash or rebase from the methods the repository allows
+- [x] Merge after explicit confirmation, with permission checks, duplicate-click protection and uncertain-outcome recovery
+- [x] Record merges in Activity and offer to move the task to Done
 
 ### Step 2 — CI results
 

@@ -1,0 +1,652 @@
+package branch
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"refline/backend/internal/activity"
+	"refline/backend/internal/apperr"
+	"refline/backend/internal/database/sqlc"
+	"refline/backend/internal/middleware"
+	"refline/backend/internal/repository"
+)
+
+var (
+	errNotReady       = &apperr.Conflict{Code: "branch_not_ready", Message: "The branch is not available on GitHub"}
+	errPullExists     = &apperr.Conflict{Code: "pull_request_exists", Message: "This branch already has an open pull request"}
+	errPullNotOpen    = &apperr.Conflict{Code: "pull_request_not_open", Message: "This branch has no open pull request for its base branch"}
+	errNothingToMerge = &apperr.Conflict{Code: "nothing_to_merge", Message: "The branch has no commits to merge"}
+	errHeadChanged    = &apperr.Conflict{Code: "head_changed", Message: "The branch has new commits. Review the changes again"}
+	errMergeConflict  = &apperr.Conflict{Code: "merge_conflict", Message: "The branch has conflicts with its base branch"}
+	errMergeability   = &apperr.Conflict{Code: "mergeability_unknown", Message: "GitHub is still checking for conflicts. Try again shortly"}
+	errMethod         = &apperr.Conflict{Code: "merge_method_not_allowed", Message: "The repository does not allow this merge method"}
+	errInProgress     = &apperr.Conflict{Code: "action_in_progress", Message: "Another operation on this branch has no confirmed result yet"}
+	errPermission     = &apperr.Conflict{Code: "github_permission_required", Message: "GitHub denied access to pull requests. The Refline GitHub App may need an updated permission approval"}
+)
+
+// PullRequestProvider reads and changes pull requests with the acting user's token.
+type PullRequestProvider interface {
+	RefProvider
+	PullRequest(ctx context.Context, token, owner, repo string, number int64) (repository.PullRequest, error)
+	FindOpenPullRequest(ctx context.Context, token, owner, repo, head, base string) (repository.PullRequest, error)
+	CreatePullRequest(ctx context.Context, token, owner, repo, head, base, title string) (repository.PullRequest, error)
+	MergePullRequest(ctx context.Context, token, owner, repo string, number int64, method, headSHA string) (string, error)
+	Compare(ctx context.Context, token, owner, repo, base, head string) (repository.Changes, error)
+	PullRequestChanges(ctx context.Context, token, owner, repo string, number int64) (repository.Changes, error)
+	MergeMethods(ctx context.Context, token, owner, repo string) ([]string, error)
+}
+
+// MergeService opens and merges pull requests for branches that Refline created.
+type MergeService struct {
+	pool        *pgxpool.Pool
+	q           *sqlc.Queries
+	access      CreationAccess
+	provider    PullRequestProvider
+	branches    *CreationService
+	logger      *slog.Logger
+	sharedLimit *middleware.SharedLimit
+}
+
+func NewMergeService(pool *pgxpool.Pool, access CreationAccess, provider PullRequestProvider, logger *slog.Logger) *MergeService {
+	return &MergeService{pool: pool, q: sqlc.New(pool), access: access, provider: provider, branches: NewCreationService(pool, access, provider, logger), logger: logger}
+}
+
+func (s *MergeService) WithSharedLimit(limit *middleware.SharedLimit) *MergeService {
+	s.sharedLimit = limit
+	return s
+}
+
+type Action struct {
+	ID        uuid.UUID `json:"id"`
+	Kind      string    `json:"kind"`
+	Status    string    `json:"status"`
+	ErrorCode *string   `json:"error_code"`
+}
+
+type ActionResult struct {
+	Action Action    `json:"action"`
+	Branch Operation `json:"branch"`
+}
+
+func actionView(row sqlc.BranchAction) Action {
+	return Action{ID: row.ID, Kind: row.Kind, Status: row.Status, ErrorCode: textPointer(row.ErrorCode)}
+}
+
+// denied explains a refusal of a pull request call. Repository access has already been confirmed at that point.
+func denied(err error) error {
+	if apperr.NoAccess(err) {
+		return errPermission
+	}
+	return err
+}
+
+// subject is a branch that the actor may read, together with the evidence for that access.
+type subject struct {
+	row    sqlc.Branch
+	task   sqlc.Task
+	proofs map[uuid.UUID]repository.Proof
+	target repository.BranchTarget
+}
+
+func (b *subject) owner() string { return b.target.Remote.Owner }
+func (b *subject) repo() string  { return b.target.Remote.Name }
+
+// matches reports whether the pull request merges this branch into its recorded base.
+func (b *subject) matches(pull repository.PullRequest) bool {
+	return pull.HeadBranch == b.row.BranchName && pull.BaseBranch == b.row.BaseBranch && pull.HeadRepositoryID == b.target.Remote.ID
+}
+
+func (s *MergeService) load(ctx context.Context, actor, id uuid.UUID) (*subject, error) {
+	row, err := s.q.FindMemberBranch(ctx, sqlc.FindMemberBranchParams{ActorID: actor, BranchID: id})
+	if err != nil {
+		return nil, notFound(err)
+	}
+	task, err := s.q.GetWorkspaceTask(ctx, sqlc.GetWorkspaceTaskParams{WorkspaceID: row.WorkspaceID, ID: row.TaskID})
+	if err != nil {
+		return nil, notFound(err)
+	}
+	target, err := s.access.BranchTarget(ctx, actor, row.WorkspaceID, row.RepositoryID, false)
+	if err != nil {
+		return nil, err
+	}
+	b := &subject{row: row, task: task, target: target, proofs: map[uuid.UUID]repository.Proof{row.RepositoryID: target.Proof}}
+	if task.RepositoryID != row.RepositoryID {
+		proof, err := s.access.ReadableInstallation(ctx, actor, row.WorkspaceID, task.RepositoryID)
+		if err != nil {
+			return nil, err
+		}
+		b.proofs[task.RepositoryID] = proof
+	}
+	return b, nil
+}
+
+// loadWritable also requires a role and push access that allow changes.
+func (s *MergeService) loadWritable(ctx context.Context, actor, id uuid.UUID) (*subject, error) {
+	b, err := s.load(ctx, actor, id)
+	if err != nil {
+		return nil, err
+	}
+	role, err := s.q.GetActiveRole(ctx, sqlc.GetActiveRoleParams{WorkspaceID: b.row.WorkspaceID, UserID: actor})
+	if err != nil {
+		return nil, notFound(err)
+	}
+	if !writeRole(role) || b.target.Remote.Permission < repository.Push {
+		return nil, apperr.ErrForbidden
+	}
+	return b, nil
+}
+
+// ready checks the local state that every change needs.
+func (b *subject) ready() error {
+	if b.task.ArchivedAt.Valid {
+		return errChanged
+	}
+	for _, proof := range b.proofs {
+		if !proof.Active() {
+			return repository.ErrStateChanged
+		}
+	}
+	if b.row.Status != "created" || b.row.DeletedAt.Valid {
+		return errNotReady
+	}
+	return nil
+}
+
+// recheck reads the actor's access again, immediately before an attempt is reserved.
+func (s *MergeService) recheck(ctx context.Context, actor uuid.UUID, b *subject) error {
+	repository.ForgetLookups(ctx)
+	current, err := s.access.BranchTarget(ctx, actor, b.row.WorkspaceID, b.row.RepositoryID, true)
+	if err != nil {
+		return err
+	}
+	if current.Proof != b.target.Proof || current.Remote.ID != b.target.Remote.ID || current.Remote.Owner != b.target.Remote.Owner || current.Remote.Name != b.target.Remote.Name {
+		return repository.ErrStateChanged
+	}
+	b.target = current
+	if b.task.RepositoryID != b.row.RepositoryID {
+		proof, err := s.access.ReadableInstallation(ctx, actor, b.row.WorkspaceID, b.task.RepositoryID)
+		if err != nil {
+			return err
+		}
+		if proof != b.proofs[b.task.RepositoryID] {
+			return repository.ErrStateChanged
+		}
+	}
+	return nil
+}
+
+func (s *MergeService) current(ctx context.Context, q *sqlc.Queries, row sqlc.Branch) (*sqlc.PullRequest, error) {
+	pulls, err := pullRequests(ctx, q, row.WorkspaceID, row.ID)
+	if err != nil {
+		return nil, err
+	}
+	if pull, ok := pulls[row.ID]; ok {
+		return &pull, nil
+	}
+	return nil, nil
+}
+
+// refresh reads the latest pull request from GitHub, unless it is merged, and records what changed there.
+// A closed one is read too, because GitHub can reopen it or move it back to the recorded base.
+// The remote result can be closed or belong to another base; only state says whether it can be merged here.
+func (s *MergeService) refresh(ctx context.Context, b *subject) (*repository.PullRequest, *sqlc.PullRequest, error) {
+	stored, err := s.current(ctx, s.q, b.row)
+	if err != nil || stored == nil || stored.State == "merged" {
+		return nil, stored, err
+	}
+	remote, err := s.provider.PullRequest(ctx, b.target.Token, b.owner(), b.repo(), stored.Number)
+	if err != nil {
+		return nil, nil, denied(err)
+	}
+	if state := b.state(remote); state != stored.State || remote.HeadSHA != stored.HeadSha {
+		if _, stored, err = s.record(ctx, b, nil, outcome{pull: &remote}); err != nil {
+			return nil, nil, err
+		}
+	}
+	return &remote, stored, nil
+}
+
+// mergeable checks that GitHub can merge the reviewed head into the recorded base.
+func (b *subject) mergeable(pull *repository.PullRequest, head string) error {
+	switch {
+	case pull == nil || b.state(*pull) != "open":
+		return errPullNotOpen
+	case pull.HeadSHA != head:
+		return errHeadChanged
+	case pull.Mergeable == nil:
+		return errMergeability
+	case !*pull.Mergeable:
+		return errMergeConflict
+	}
+	return nil
+}
+
+// state maps GitHub's report to a stored state. A pull request that was moved to another base no longer
+// belongs to this branch and base, so it counts as closed.
+func (b *subject) state(pull repository.PullRequest) string {
+	switch {
+	case !b.matches(pull):
+		return "closed"
+	case pull.Merged:
+		return "merged"
+	case pull.Open:
+		return "open"
+	}
+	return "closed"
+}
+
+func fingerprintAction(actor, id uuid.UUID, kind string, values ...string) []byte {
+	body, _ := json.Marshal(struct {
+		Actor, Branch uuid.UUID
+		Kind          string
+		Values        []string
+	}{actor, id, kind, values})
+	sum := sha256.Sum256(body)
+	return sum[:]
+}
+
+// replay returns the recorded result for a repeated request. found is false for a new key.
+func (s *MergeService) replay(ctx context.Context, actor uuid.UUID, b *subject, key uuid.UUID, hash []byte) (result ActionResult, found bool, err error) {
+	params := sqlc.GetBranchActionByKeyParams{WorkspaceID: b.row.WorkspaceID, IdempotencyKey: key}
+	action, err := s.q.GetBranchActionByKey(ctx, params)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ActionResult{}, false, nil
+	}
+	if err != nil {
+		return ActionResult{}, true, err
+	}
+	if action.RequestedBy != actor {
+		return ActionResult{}, true, apperr.ErrNotFound
+	}
+	if action.BranchID != b.row.ID || !bytes.Equal(action.RequestFingerprint, hash) {
+		return ActionResult{}, true, errKey
+	}
+	if err := s.reconcile(ctx, b); err != nil {
+		return ActionResult{}, true, err
+	}
+	if action, err = s.q.GetBranchActionByKey(ctx, params); err != nil {
+		return ActionResult{}, true, err
+	}
+	result, err = s.result(ctx, actor, b, action)
+	return result, true, err
+}
+
+func (s *MergeService) result(ctx context.Context, actor uuid.UUID, b *subject, action sqlc.BranchAction) (ActionResult, error) {
+	// Confirm local authorization again before disclosing the outcome.
+	if err := s.branches.checkReadContext(ctx, actor, b.task, b.proofs); err != nil {
+		return ActionResult{}, err
+	}
+	pulls, err := pullRequests(ctx, s.q, b.row.WorkspaceID, b.row.ID)
+	if err != nil {
+		return ActionResult{}, err
+	}
+	return ActionResult{Action: actionView(action), Branch: branchView(b.row, b.owner(), b.repo(), pulls)}, nil
+}
+
+type attempt struct {
+	kind, method, sha string
+	pull              *sqlc.PullRequest
+	key               uuid.UUID
+	hash              []byte
+}
+
+// reserve claims the single active attempt on the branch before the provider call.
+func (s *MergeService) reserve(ctx context.Context, actor uuid.UUID, b *subject, a attempt) (sqlc.BranchAction, bool, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return sqlc.BranchAction{}, false, err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return sqlc.BranchAction{}, false, err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	q := s.q.WithTx(tx)
+	if _, err := lockContext(ctx, q, actor, b.task, b.proofs); err != nil {
+		return sqlc.BranchAction{}, false, err
+	}
+	row, err := q.LockBranch(ctx, sqlc.LockBranchParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID})
+	if err != nil {
+		return sqlc.BranchAction{}, false, notFound(err)
+	}
+	if row.Status != "created" || row.DeletedAt.Valid {
+		return sqlc.BranchAction{}, false, errNotReady
+	}
+	var pullID pgtype.UUID
+	stored, err := s.current(ctx, q, row)
+	if err != nil {
+		return sqlc.BranchAction{}, false, err
+	}
+	if a.pull != nil {
+		if stored == nil || stored.ID != a.pull.ID || stored.State != "open" {
+			return sqlc.BranchAction{}, false, errPullNotOpen
+		}
+		pullID = pgtype.UUID{Bytes: a.pull.ID, Valid: true}
+	} else if stored != nil && stored.State == "open" {
+		return sqlc.BranchAction{}, false, errPullExists
+	}
+	action, err := q.ReserveBranchAction(ctx, sqlc.ReserveBranchActionParams{ID: id, WorkspaceID: row.WorkspaceID, BranchID: row.ID, PullRequestID: pullID, Kind: a.kind,
+		ExpectedSha: nullableText(a.sha), Method: nullableText(a.method), IdempotencyKey: a.key, RequestFingerprint: a.hash, RequestedBy: actor})
+	if errors.Is(err, pgx.ErrNoRows) {
+		action, err = q.GetBranchActionByKey(ctx, sqlc.GetBranchActionByKeyParams{WorkspaceID: row.WorkspaceID, IdempotencyKey: a.key})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.BranchAction{}, false, errInProgress
+		}
+		return action, false, err
+	}
+	if err != nil {
+		return sqlc.BranchAction{}, false, err
+	}
+	return action, true, tx.Commit(ctx)
+}
+
+// outcome is what a provider call or a later reading of GitHub established.
+type outcome struct {
+	status, code string // Empty when no action finished.
+	pull         *repository.PullRequest
+	mergedBy     uuid.UUID // Set when this service performed the merge itself.
+}
+
+// record stores the pull request, the action's result and their activity in one transaction.
+// The branch lock serializes writers, so a merge is recorded once.
+func (s *MergeService) record(ctx context.Context, b *subject, action *sqlc.BranchAction, o outcome) (*sqlc.BranchAction, *sqlc.PullRequest, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	q := s.q.WithTx(tx)
+	if _, err := q.LockBranch(ctx, sqlc.LockBranchParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID}); err != nil {
+		return nil, nil, err
+	}
+	entry := func(actor uuid.UUID, name, result string, number int64) error {
+		metadata := map[string]string{"branch_name": b.row.BranchName, "base_branch": b.row.BaseBranch}
+		if number > 0 {
+			metadata["number"] = strconv.FormatInt(number, 10)
+		}
+		return activity.Record(ctx, q, activity.Entry{Workspace: b.row.WorkspaceID, Actor: actor, Action: name, ResourceType: "branch", Resource: b.row.ID, Repository: b.row.RepositoryID, Outcome: result, Metadata: metadata})
+	}
+	var stored *sqlc.PullRequest
+	if o.pull != nil {
+		var merged bool
+		if stored, merged, err = s.savePull(ctx, q, b, *o.pull, o.mergedBy); err != nil {
+			return nil, nil, err
+		}
+		if merged {
+			if err := entry(uuid.UUID(stored.MergedBy.Bytes), "branch.merged", "success", stored.Number); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	if action == nil || o.status == "" {
+		return nil, stored, tx.Commit(ctx)
+	}
+	params := sqlc.FinishBranchActionParams{WorkspaceID: action.WorkspaceID, ID: action.ID, Status: o.status, ErrorCode: nullableText(o.code)}
+	if stored != nil {
+		params.PullRequestID = pgtype.UUID{Bytes: stored.ID, Valid: true}
+	}
+	finished, err := q.FinishBranchAction(ctx, params)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Another request already recorded a final result.
+		finished, err = q.GetBranchActionByKey(ctx, sqlc.GetBranchActionByKeyParams{WorkspaceID: action.WorkspaceID, IdempotencyKey: action.IdempotencyKey})
+		if err != nil {
+			return nil, nil, err
+		}
+		return &finished, stored, tx.Commit(ctx)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	switch {
+	case finished.Kind == "open_pr" && finished.Status == "succeeded" && stored != nil:
+		err = entry(finished.RequestedBy, "branch.pr_opened", "success", stored.Number)
+	case finished.Kind == "merge" && finished.Status == "failed":
+		err = entry(finished.RequestedBy, "branch.merge_failed", "failure", 0)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return &finished, stored, tx.Commit(ctx)
+}
+
+// savePull applies GitHub's report to the stored pull request. merged is true only for the first report of a merge.
+func (s *MergeService) savePull(ctx context.Context, q *sqlc.Queries, b *subject, pull repository.PullRequest, mergedBy uuid.UUID) (*sqlc.PullRequest, bool, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return nil, false, err
+	}
+	key := sqlc.GetPullRequestByNumberParams{WorkspaceID: b.row.WorkspaceID, BranchID: b.row.ID, Number: pull.Number}
+	previous, err := q.GetPullRequestByNumber(ctx, key)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, err
+	}
+	params := sqlc.UpsertPullRequestParams{ID: id, WorkspaceID: b.row.WorkspaceID, BranchID: b.row.ID, RepositoryID: b.row.RepositoryID, Number: pull.Number,
+		State: b.state(pull), HeadSha: pull.HeadSHA, ProviderUpdatedAt: pull.UpdatedAt}
+	if params.State == "merged" {
+		params.MergeSha, params.MergedAt = nullableText(pull.MergeSHA), pgtype.Timestamptz{Time: pull.MergedAt, Valid: true}
+		if mergedBy == uuid.Nil && pull.MergedBy > 0 {
+			mergedBy, err = q.FindMemberIDByGitHubID(ctx, sqlc.FindMemberIDByGitHubIDParams{WorkspaceID: b.row.WorkspaceID, GithubID: pull.MergedBy})
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return nil, false, err
+			}
+		}
+		params.MergedBy = pgtype.UUID{Bytes: mergedBy, Valid: mergedBy != uuid.Nil}
+	}
+	stored, err := q.UpsertPullRequest(ctx, params)
+	if errors.Is(err, pgx.ErrNoRows) {
+		if stored, err = q.GetPullRequestByNumber(ctx, key); err != nil {
+			return nil, false, err
+		}
+		return &stored, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return &stored, stored.State == "merged" && previous.State != "merged", nil
+}
+
+func validTitle(title string) bool {
+	return title != "" && utf8.ValidString(title) && utf8.RuneCountInString(title) <= 256 && !strings.ContainsFunc(title, unicode.IsControl)
+}
+
+// refusal maps a provider error to a final result, or to unknown when GitHub may have applied the change.
+func refusal(err error) outcome {
+	switch {
+	case errors.Is(err, apperr.ProviderBlocked):
+		return outcome{status: "failed", code: "merge_blocked"}
+	case errors.Is(err, apperr.ProviderStale):
+		return outcome{status: "failed", code: "head_changed"}
+	case apperr.NoAccess(err):
+		return outcome{status: "failed", code: "github_denied"}
+	case apperr.Refused(err):
+		return outcome{status: "failed", code: "github_rejected"}
+	}
+	return outcome{status: "unknown", code: "github_outcome_unknown"}
+}
+
+// Open creates the pull request for a branch, or adopts one that is already open on GitHub.
+// The bool reports whether this request made the attempt.
+func (s *MergeService) Open(ctx context.Context, actor, id, key uuid.UUID, title string) (ActionResult, bool, error) {
+	title = strings.TrimSpace(title)
+	if key == uuid.Nil || !validTitle(title) {
+		return ActionResult{}, false, apperr.ErrInvalid
+	}
+	ctx = repository.WithLookupMemo(ctx)
+	b, err := s.loadWritable(ctx, actor, id)
+	if err != nil {
+		return ActionResult{}, false, err
+	}
+	hash := fingerprintAction(actor, id, "open_pr", title)
+	if result, found, err := s.replay(ctx, actor, b, key, hash); found || err != nil {
+		return result, false, err
+	}
+	if err := b.ready(); err != nil {
+		return ActionResult{}, false, err
+	}
+	if err := s.reconcile(ctx, b); err != nil {
+		return ActionResult{}, false, err
+	}
+	open, _, err := s.refresh(ctx, b)
+	if err != nil {
+		return ActionResult{}, false, err
+	}
+	if open != nil && b.state(*open) == "open" {
+		return ActionResult{}, false, errPullExists
+	}
+	head, err := s.provider.BranchRef(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName)
+	if errors.Is(err, apperr.ProviderNotFound) {
+		return ActionResult{}, false, errNotReady
+	}
+	if err != nil {
+		return ActionResult{}, false, err
+	}
+	existing, err := s.find(ctx, b)
+	if err != nil {
+		return ActionResult{}, false, err
+	}
+	if existing == nil {
+		changes, err := s.provider.Compare(ctx, b.target.Token, b.owner(), b.repo(), b.row.BaseBranch, head)
+		if errors.Is(err, apperr.ProviderNotFound) {
+			return ActionResult{}, false, errBase
+		}
+		if err != nil {
+			return ActionResult{}, false, err
+		}
+		if changes.TotalCommits == 0 {
+			return ActionResult{}, false, errNothingToMerge
+		}
+	}
+	if err := s.recheck(ctx, actor, b); err != nil {
+		return ActionResult{}, false, err
+	}
+	action, fresh, err := s.reserve(ctx, actor, b, attempt{kind: "open_pr", sha: head, key: key, hash: hash})
+	if err != nil {
+		return ActionResult{}, false, err
+	}
+	if !fresh {
+		result, _, err := s.replay(ctx, actor, b, key, hash)
+		return result, false, err
+	}
+	o := outcome{status: "succeeded", pull: existing}
+	if existing == nil {
+		created, err := s.provider.CreatePullRequest(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName, b.row.BaseBranch, title)
+		switch {
+		case err == nil && b.matches(created):
+			o.pull = &created
+		case err == nil:
+			o = refusal(apperr.ProviderUnavailable)
+		default:
+			o = refusal(err)
+			// GitHub also rejects the request when someone opened the same pull request in the meantime.
+			if errors.Is(err, apperr.ProviderRejected) {
+				if found, findErr := s.find(ctx, b); findErr == nil && found != nil {
+					o = outcome{status: "succeeded", pull: found}
+				}
+			}
+		}
+	}
+	return s.conclude(ctx, actor, b, action, o)
+}
+
+// find returns the open pull request for this branch and base, or nil.
+func (s *MergeService) find(ctx context.Context, b *subject) (*repository.PullRequest, error) {
+	pull, err := s.provider.FindOpenPullRequest(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName, b.row.BaseBranch)
+	if errors.Is(err, apperr.ProviderNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, denied(err)
+	}
+	if !b.matches(pull) {
+		return nil, nil
+	}
+	return &pull, nil
+}
+
+// conclude records the outcome even when the client has gone away.
+func (s *MergeService) conclude(ctx context.Context, actor uuid.UUID, b *subject, action sqlc.BranchAction, o outcome) (ActionResult, bool, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	finished, _, err := s.record(ctx, b, &action, o)
+	if err != nil {
+		return ActionResult{}, true, err
+	}
+	result, err := s.result(ctx, actor, b, *finished)
+	return result, true, err
+}
+
+// Merge merges the reviewed head into the base branch. GitHub refuses the request if the head has moved.
+func (s *MergeService) Merge(ctx context.Context, actor, id, key uuid.UUID, method, head string) (ActionResult, bool, error) {
+	if key == uuid.Nil || !validSHA(head) || !slices.Contains([]string{"merge", "squash", "rebase"}, method) {
+		return ActionResult{}, false, apperr.ErrInvalid
+	}
+	ctx = repository.WithLookupMemo(ctx)
+	b, err := s.loadWritable(ctx, actor, id)
+	if err != nil {
+		return ActionResult{}, false, err
+	}
+	hash := fingerprintAction(actor, id, "merge", method, head)
+	if result, found, err := s.replay(ctx, actor, b, key, hash); found || err != nil {
+		return result, false, err
+	}
+	if err := b.ready(); err != nil {
+		return ActionResult{}, false, err
+	}
+	if err := s.reconcile(ctx, b); err != nil {
+		return ActionResult{}, false, err
+	}
+	pull, _, err := s.refresh(ctx, b)
+	if err != nil {
+		return ActionResult{}, false, err
+	}
+	if err := b.mergeable(pull, head); err != nil {
+		return ActionResult{}, false, err
+	}
+	methods, err := s.provider.MergeMethods(ctx, b.target.Token, b.owner(), b.repo())
+	if err != nil {
+		return ActionResult{}, false, err
+	}
+	if !slices.Contains(methods, method) {
+		return ActionResult{}, false, errMethod
+	}
+	if err := s.recheck(ctx, actor, b); err != nil {
+		return ActionResult{}, false, err
+	}
+	// GitHub checks the head when it merges, but not the base, so read the base again as late as possible.
+	pull, stored, err := s.refresh(ctx, b)
+	if err != nil {
+		return ActionResult{}, false, err
+	}
+	if err := b.mergeable(pull, head); err != nil {
+		return ActionResult{}, false, err
+	}
+	action, fresh, err := s.reserve(ctx, actor, b, attempt{kind: "merge", method: method, sha: head, pull: stored, key: key, hash: hash})
+	if err != nil {
+		return ActionResult{}, false, err
+	}
+	if !fresh {
+		result, _, err := s.replay(ctx, actor, b, key, hash)
+		return result, false, err
+	}
+	sha, err := s.provider.MergePullRequest(ctx, b.target.Token, b.owner(), b.repo(), pull.Number, method, head)
+	if err != nil {
+		return s.conclude(ctx, actor, b, action, refusal(err))
+	}
+	merged := *pull
+	merged.Open, merged.Merged, merged.MergeSHA, merged.MergedAt = false, true, sha, time.Now().UTC()
+	return s.conclude(ctx, actor, b, action, outcome{status: "succeeded", pull: &merged, mergedBy: actor})
+}

@@ -457,6 +457,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branch_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what a merge would do
+         * @description Refreshes the pull request from GitHub and settles an earlier attempt without a confirmed result.
+         */
+        get: operations["getBranchMerge"];
+        put?: never;
+        /**
+         * Merge the pull request of a branch
+         * @description Explicit user action. Merges only the reviewed head. An uncertain provider result is persisted and never repeated automatically.
+         */
+        post: operations["mergeBranch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branch_id}/pull-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a pull request into the base branch
+         * @description Explicit user action. Adopts a pull request that is already open for the same branch and base.
+         */
+        post: operations["openPullRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{workspace_id}/branches": {
         parameters: {
             query?: never;
@@ -942,6 +986,77 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /** @description Open or most recent pull request of the branch. */
+            pull_request: components["schemas"]["PullRequest"] | null;
+            deleted_at: string | null;
+        };
+        /** @description Last state that Refline recorded for the pull request of a branch. */
+        PullRequest: {
+            number: number;
+            /** @enum {string} */
+            state: "open" | "merged" | "closed";
+            head_sha: string;
+            /** Format: uri */
+            html_url: string;
+            merged_at: string | null;
+            merged_by: string | null;
+        };
+        BranchAction: {
+            /**
+             * Format: uuid
+             * @description Internal UUID v7.
+             */
+            id: string;
+            /** @enum {string} */
+            kind: "open_pr" | "merge" | "delete";
+            /** @enum {string} */
+            status: "pending" | "succeeded" | "failed" | "unknown";
+            error_code: string | null;
+        };
+        /** @description Commits and files that a merge adds to the base branch. Lists are bounded; the totals are not. */
+        MergeChanges: {
+            commits: {
+                sha: string;
+                title: string;
+                author: string;
+            }[];
+            files: {
+                path: string;
+                status: string;
+                additions: number;
+                deletions: number;
+            }[];
+            total_commits: number;
+            total_files: number;
+            files_truncated: boolean;
+        };
+        MergeView: {
+            branch: components["schemas"]["Branch"];
+            /** @description Latest pull request attempt on the branch. */
+            action: components["schemas"]["BranchAction"] | null;
+            /** @description Head to send when merging. Empty when the branch no longer exists on GitHub. */
+            head_sha: string;
+            /**
+             * @description none: no open pull request. checking: GitHub has not finished the calculation. retargeted: the pull request is open but no longer targets the recorded base. base_missing: the recorded base branch does not exist.
+             * @enum {string}
+             */
+            mergeability: "none" | "checking" | "clean" | "conflict" | "retargeted" | "base_missing";
+            /** @description Methods the repository allows. Empty without an open pull request. */
+            methods: ("merge" | "squash" | "rebase")[];
+            changes: components["schemas"]["MergeChanges"] | null;
+        };
+        PullRequestCreate: {
+            title: string;
+        };
+        BranchMerge: {
+            /** @enum {string} */
+            method: "merge" | "squash" | "rebase";
+            /** @description Head that the user reviewed. The merge is refused if the branch has moved. */
+            head_sha: string;
+        };
+        BranchActionResult: {
+            action: components["schemas"]["BranchAction"];
+            branch: components["schemas"]["Branch"];
         };
         Activity: {
             /**
@@ -2275,6 +2390,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Branch"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getBranchMerge: {
+        parameters: {
+            query?: {
+                /** @description Set false to refresh only the state, for polling. */
+                changes?: boolean;
+            };
+            header?: never;
+            path: {
+                branch_id: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeView"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    mergeBranch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable UUID for an intended operation. Replay with the same input resolves the stored operation. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                branch_id: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchMerge"];
+            };
+        };
+        responses: {
+            /** @description Confirmed merge or confirmed failure, including a replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            /** @description Pending or uncertain external outcome */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    openPullRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable UUID for an intended operation. Replay with the same input resolves the stored operation. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                branch_id: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PullRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Replay or confirmed failure */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            /** @description Confirmed open */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            /** @description Pending or uncertain external outcome */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
                 };
             };
             400: components["responses"]["InvalidInput"];

@@ -5,7 +5,7 @@ import type { MessageKey } from '@/lib/i18n/messages/en';
 import { useLocale,useT } from '@/lib/i18n/provider';
 import type { Activity,Member } from '../auth/api';
 
-const actions:Record<string,MessageKey>={'task.created':'action.task.created','task.updated':'action.task.updated','task.archived':'action.task.archived','label.created':'action.label.created','label.updated':'action.label.updated','label.deleted':'action.label.deleted','repository.connected':'action.repository.connected','repository.disconnected':'action.repository.disconnected','repository.unavailable':'action.repository.unavailable','repository.available':'action.repository.available','member.role_changed':'action.member.role_changed','member.removed':'action.member.removed','member.joined':'action.member.joined','invitation.created':'action.invitation.created','invitation.revoked':'action.invitation.revoked','invitation.repository_access':'action.invitation.repository_access','branch.pending':'action.branch.pending','branch.created':'action.branch.created','branch.failed':'action.branch.failed','branch.conflict':'action.branch.conflict','branch.unknown':'action.branch.unknown'};
+const actions:Record<string,MessageKey>={'task.created':'action.task.created','task.updated':'action.task.updated','task.archived':'action.task.archived','label.created':'action.label.created','label.updated':'action.label.updated','label.deleted':'action.label.deleted','repository.connected':'action.repository.connected','repository.disconnected':'action.repository.disconnected','repository.unavailable':'action.repository.unavailable','repository.available':'action.repository.available','member.role_changed':'action.member.role_changed','member.removed':'action.member.removed','member.joined':'action.member.joined','invitation.created':'action.invitation.created','invitation.revoked':'action.invitation.revoked','invitation.repository_access':'action.invitation.repository_access','branch.pending':'action.branch.pending','branch.created':'action.branch.created','branch.failed':'action.branch.failed','branch.conflict':'action.branch.conflict','branch.unknown':'action.branch.unknown','branch.pr_opened':'action.branch.pr_opened','branch.merged':'action.branch.merged','branch.merge_failed':'action.branch.merge_failed'};
 const icons:Record<string,IconName>={task:'checkSquare',label:'tag',repository:'database',member:'users',invitation:'mail',branch:'branch'};
 const outcomes={success:'outcome.success',failure:'outcome.failure',pending:'outcome.pending'} as const satisfies Record<Activity['outcome'],MessageKey>;
 const timeFormat=(locale:Locale)=>new Intl.DateTimeFormat(intlLocale[locale],{timeStyle:'short'});
@@ -13,7 +13,7 @@ const dayFormat=(locale:Locale)=>new Intl.DateTimeFormat(intlLocale[locale],{dat
 
 function details({metadata}:Activity,t:Translate):string[] {
   const text=(key:string)=>{const value=metadata[key];return typeof value==='string'?value:'';};
-  return [text('username'),text('repository'),text('branch_name'),text('from')&&text('to')?t('activity.fromTo',{from:text('from'),to:text('to')}):text('role')].filter(Boolean);
+  return [text('username'),text('repository'),text('branch_name'),text('number')&&`#${text('number')}`,text('from')&&text('to')?t('activity.fromTo',{from:text('from'),to:text('to')}):text('role')].filter(Boolean);
 }
 
 export function groupByDay(items:Activity[],now=new Date(),locale:Locale='en'):{day:string;label:string;items:Activity[]}[] {

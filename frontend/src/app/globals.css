@@ -493,10 +493,10 @@ body {
 .loading-spinner { width: 36px; height: 36px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) {
-  .loading-spinner { animation: loading-spin 800ms linear infinite; }
+  .loading-spinner, .button-spinner { animation: loading-spin 800ms linear infinite; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .loading-spinner { animation: loading-spin 2.4s linear infinite; }
+  .loading-spinner, .button-spinner { animation: loading-spin 2.4s linear infinite; }
 }
 
 /* Cards, rows and chips shared by the workspace screens */
@@ -666,6 +666,23 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .branch-operation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .branch-operation-actions > :is(button,a) { max-width: 100%; min-width: 0; white-space: normal; }
 .branch-command { margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); white-space: pre-wrap; overflow-wrap: anywhere; font: .86rem/1.5 var(--mono); }
+.merge-dialog .branch-name { margin-top: 0; }
+.merge-state { display: grid; gap: 10px; min-width: 0; margin-top: var(--gap); }
+.merge-state > *, .merge-state form > * { min-width: 0; }
+.workspace-dialog .merge-state label { margin-top: 0; }
+.merge-summary { display: flex; align-items: center; gap: 8px; font-weight: 550; outline-offset: 3px; }
+.merge-summary[data-tone='success'] { color: var(--done); }
+.merge-summary[data-tone='danger'], .diff-removed { color: var(--danger); }
+.diff-added { color: var(--done); }
+.merge-conflict { display: grid; gap: 8px; }
+.merge-changes { border: 1px solid var(--border); border-radius: 8px; padding: 0 var(--inset); }
+.merge-changes summary { min-height: var(--control); padding: 6px 0; font-weight: 550; cursor: pointer; border-radius: 6px; }
+.merge-changes ul { display: grid; gap: 6px; padding-bottom: 10px; }
+.merge-changes li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; }
+.merge-changes li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.merge-changes .item-meta { margin-top: 0; }
+.merge-changes > p { padding-bottom: 10px; }
+.button-spinner { display: inline-block; flex: 0 0 auto; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; }
 .branch-review { display: grid; gap: 6px; margin: var(--gap) 0; min-width: 0; }
 .branch-review dt { color: var(--text-muted); font-weight: 500; }
 .branch-review dd { margin: 0 0 8px; overflow-wrap: anywhere; }
@@ -796,10 +813,13 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 /* Micro-interactions. Color and opacity feedback always runs; movement only without a reduced-motion preference.
    Uses the separate scale and translate properties so it never overrides an element's own transform. */
 :root { --ease-out: cubic-bezier(.23, 1, .32, 1); }
-:is(.icon-button, .primary-button, .secondary-button, .danger-button, .toolbar-button, .task-view-toggle button, .status-tabs button, .filter-chips button, .tabs button, .task-add, .task-title-button, .sidebar-nav a, .workspace-switcher-trigger, .workspace-switcher-item, .workspace-account-trigger, .workspace-account-signout, .breadcrumb-repository, .card-header > a, .overview-tasks a, .back-link, .task-card, .task-table li, .workspace-card) {
+:is(.icon-button, .primary-button, .secondary-button, .danger-button, .toolbar-button, .task-view-toggle button, .status-tabs button, .filter-chips button, .tabs button, .task-add, .task-title-button, .sidebar-nav a, .workspace-switcher-trigger, .workspace-switcher-item, .workspace-account-trigger, .workspace-account-signout, .breadcrumb-repository, .card-header > a, .overview-tasks a, .back-link, .task-card, .task-table li, .workspace-card, .merge-changes summary, a.chip) {
   transition: color 150ms, background-color 150ms, border-color 150ms, box-shadow 150ms, filter 150ms, opacity 150ms, scale 120ms var(--ease-out);
 }
 .danger-button:hover:not(:disabled) { filter: brightness(1.12); }
+.merge-changes summary:hover { color: var(--accent-text); }
+a.chip:hover { border-color: currentColor; }
+a.chip:active, .merge-changes summary:active { opacity: .75; }
 .task-card[data-dragging] { opacity: .5; }
 
 /* Dropdowns and the filter bar stay mounted, so they fade both ways. Closing is faster than opening. */
@@ -813,9 +833,9 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .workspace-dialog, .workspace-dialog::backdrop { transition: opacity 200ms var(--ease-out), translate 200ms var(--ease-out), scale 200ms var(--ease-out); }
 /* Clip, unlike hidden, keeps the panel sticky while it slides in from past the page edge. */
 .tasks-panel.has-detail { overflow-x: clip; }
-:is(.task-detail, .member-name-pop) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out); }
+:is(.task-detail, .member-name-pop, .merge-state) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out); }
 @starting-style {
-  .workspace-dialog[open], .workspace-dialog[open]::backdrop, .task-detail, .member-name-pop { opacity: 0; }
+  .workspace-dialog[open], .workspace-dialog[open]::backdrop, .task-detail, .member-name-pop, .merge-state { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -824,6 +844,7 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
   @starting-style {
     :is(.workspace-switcher-panel, .workspace-account-panel):not([hidden]) { translate: 0 -4px; scale: .97; }
     .task-filters:not([hidden]), .member-name-pop { translate: 0 -4px; }
+    .merge-state { translate: 0 4px; }
     .task-detail { translate: 12px 0; }
     .workspace-dialog[open] { translate: 0 8px; scale: .97; }
     .workspace-dialog.nav-drawer[open] { translate: -100% 0; scale: none; }

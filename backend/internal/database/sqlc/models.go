@@ -54,6 +54,24 @@ type Branch struct {
 	ErrorCode          pgtype.Text
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	DeletedAt          pgtype.Timestamptz
+}
+
+type BranchAction struct {
+	ID                 uuid.UUID
+	WorkspaceID        uuid.UUID
+	BranchID           uuid.UUID
+	PullRequestID      pgtype.UUID
+	Kind               string
+	Status             string
+	ExpectedSha        pgtype.Text
+	Method             pgtype.Text
+	IdempotencyKey     uuid.UUID
+	RequestFingerprint []byte
+	ErrorCode          pgtype.Text
+	RequestedBy        uuid.UUID
+	AttemptedAt        time.Time
+	UpdatedAt          time.Time
 }
 
 type BranchSuggestion struct {
@@ -131,6 +149,22 @@ type OauthState struct {
 	BrowserHash []byte
 	ReturnPath  string
 	ExpiresAt   time.Time
+}
+
+type PullRequest struct {
+	ID                uuid.UUID
+	WorkspaceID       uuid.UUID
+	BranchID          uuid.UUID
+	RepositoryID      uuid.UUID
+	Number            int64
+	State             string
+	HeadSha           string
+	MergeSha          pgtype.Text
+	MergedAt          pgtype.Timestamptz
+	MergedBy          pgtype.UUID
+	ProviderUpdatedAt time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 type Repository struct {

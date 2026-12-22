@@ -105,7 +105,11 @@ func (s *CreationService) Get(ctx context.Context, actor, id uuid.UUID) (Operati
 	if err = s.checkReadContext(ctx, actor, task, proofs); err != nil {
 		return Operation{}, err
 	}
-	return branchView(row, target.Remote.Owner, target.Remote.Name), nil
+	pulls, err := pullRequests(ctx, s.q, row.WorkspaceID, row.ID)
+	if err != nil {
+		return Operation{}, err
+	}
+	return branchView(row, target.Remote.Owner, target.Remote.Name, pulls), nil
 }
 
 func (s *CreationService) observe(ctx context.Context, row sqlc.Branch, code string) (sqlc.Branch, error) {
@@ -180,9 +184,17 @@ func (s *CreationService) List(ctx context.Context, actor uuid.UUID, filter sqlc
 		cursor := rows[len(rows)-1].ID.String()
 		page.NextCursor = &cursor
 	}
+	branchIDs := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		branchIDs = append(branchIDs, row.ID)
+	}
+	pulls, err := pullRequests(ctx, q, filter.WorkspaceID, branchIDs...)
+	if err != nil {
+		return page, err
+	}
 	for _, row := range rows {
 		repo := valid[row.RepositoryID]
-		page.Items = append(page.Items, branchView(row, repo.OwnerName, repo.RepoName))
+		page.Items = append(page.Items, branchView(row, repo.OwnerName, repo.RepoName, pulls))
 	}
 	return page, tx.Commit(ctx)
 }

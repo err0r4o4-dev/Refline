@@ -1,0 +1,238 @@
+// @vitest-environment jsdom
+import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
+import { act,cleanup,fireEvent,render,screen } from '@testing-library/react';
+import { afterEach,beforeAll,beforeEach,expect,it,vi } from 'vitest';
+import type { components } from '@/lib/api-types';
+import type { Profile } from '../auth/api';
+import type { Task } from '../tasks/task-model';
+import type { BranchOperation } from './branch-operation';
+import { MergeDialog } from './merge-dialog';
+
+type View=components['schemas']['MergeView'];
+type Result=components['schemas']['BranchActionResult'];
+type Pull=components['schemas']['PullRequest'];
+
+const head='1'.repeat(40),next='2'.repeat(40);
+const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null};
+const pull:Pull={number:7,state:'open',head_sha:head,html_url:'https://github.com/acme/api/pull/7',merged_at:null,merged_by:null};
+const merged:Pull={...pull,state:'merged',merged_at:'2026-12-21T00:00:00Z',merged_by:'user'};
+const changes={commits:[{sha:head,title:'<b>Add</b> login',author:'alice'}],files:[{path:'src/login.ts',status:'added',additions:3,deletions:1}],total_commits:1,total_files:1,files_truncated:false};
+const none:View={branch,action:null,head_sha:head,mergeability:'none',methods:[],changes};
+const open:View={branch:{...branch,pull_request:pull},action:null,head_sha:head,mergeability:'clean',methods:['squash','rebase'],changes};
+const result=(kind:'open_pr'|'merge',status:'succeeded'|'failed'|'unknown',pullRequest:Pull|null,error_code:string|null=null):Result=>({action:{id:'action',kind,status,error_code},branch:{...branch,pull_request:pullRequest}});
+const task={id:'task',display_id:'REF-024',title:'Fix login',status:'review'} as unknown as Task;
+const profile={user:{id:'user'},csrf_token:'csrf'} as Profile;
+
+type Reply={status?:number;body:unknown}|Error;
+let views:Reply[],posts:Reply[];
+const fetcher=vi.fn<typeof fetch>();
+const callbacks={onProfile:vi.fn(),onDone:vi.fn(),onChanged:vi.fn(async()=>{}),onDismiss:vi.fn()};
+
+beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
+beforeEach(()=>{
+  vi.clearAllMocks();views=[];posts=[];
+  // The last view repeats, so a test lists only the views that differ.
+  fetcher.mockImplementation(async(_,options)=>{
+    const reply=options?.method==='POST'?posts.shift():views.length>1?views.shift():views[0];
+    if(!reply)throw new Error('unexpected request');
+    if(reply instanceof Error)throw reply;
+    return Response.json(reply.body,{status:reply.status??200});
+  });
+  vi.stubGlobal('fetch',fetcher);
+});
+afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();});
+
+const calls=(method:string)=>fetcher.mock.calls.filter(([,options])=>options?.method===method);
+const keyOf=(call:Parameters<typeof fetch>)=>new Headers(call[1]?.headers).get('Idempotency-Key');
+const button=(name:string|RegExp)=>screen.getByRole<HTMLButtonElement>('button',{name});
+async function show(view:Reply|View,props:Partial<Parameters<typeof MergeDialog>[0]>={}) {
+  views.unshift(view instanceof Error||'body' in view?view as Reply:{body:view});
+  render(<QueryClientProvider client={new QueryClient()}><MergeDialog branch={branch} task={task} remaining={0} canWrite profile={profile} {...callbacks} {...props}/></QueryClientProvider>);
+  for(let i=0;i<50&&screen.queryByText('Loading changes…');i++)await act(async()=>{await new Promise(resolve=>setTimeout(resolve,0));});
+}
+async function click(name:string|RegExp,times=1) {
+  const target=button(name);
+  await act(async()=>{for(let i=0;i<times;i++)fireEvent.click(target);await new Promise(resolve=>setTimeout(resolve,0));});
+}
+
+it('has nothing to open without commits',async()=>{
+  await show({...none,changes:{...changes,commits:[],files:[],total_commits:0,total_files:0}});
+  expect(screen.getByText('This branch has no commits that main does not already have.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Open pull request'})).toBeNull();
+});
+
+it('opens a pull request with an editable title and shows commit text literally',async()=>{
+  await show(none);
+  expect(screen.getByText('<b>Add</b> login')).toBeTruthy();
+  const title=screen.getByLabelText<HTMLInputElement>('Pull request title');
+  expect(title.value).toBe('REF-024 Fix login');
+  fireEvent.change(title,{target:{value:'  '}});
+  expect(button('Open pull request').disabled).toBe(true);
+  fireEvent.change(title,{target:{value:'REF-024 Login'}});
+  posts=[{status:201,body:result('open_pr','succeeded',pull)}];views=[{body:open}];
+  await click('Open pull request',2);
+  expect(calls('POST')).toHaveLength(1);
+  expect(calls('POST')[0][0]).toBe('/api/v1/branches/branch/pull-request');
+  expect(calls('POST')[0][1]?.body).toBe('{"title":"REF-024 Login"}');
+  expect(callbacks.onChanged).toHaveBeenCalled();
+  expect(button('Merge into main').disabled).toBe(false);
+});
+
+it('polls while GitHub checks for conflicts and stops after 20 seconds',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show({...open,mergeability:'checking'});
+  expect(button('Merge into main').disabled).toBe(true);
+  const advance=async(ms:number)=>{for(let i=0;i<ms/1000;i++)await act(async()=>{vi.advanceTimersByTime(1000);await new Promise(resolve=>setTimeout(resolve,0));});};
+  await advance(4000);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(fetcher.mock.calls[1][0]).toBe('/api/v1/branches/branch/merge?changes=false');
+  await advance(20000);
+  const stopped=fetcher.mock.calls.length;
+  await advance(10000);
+  expect(fetcher.mock.calls.length).toBe(stopped);
+  views=[{body:{...open,changes:null}}];
+  await click('Check again');
+  await advance(2000);
+  expect(button('Merge into main').disabled).toBe(false);
+});
+
+it('explains how to resolve conflicts',async()=>{
+  await show({...open,mergeability:'conflict'});
+  expect(button('Merge into main').disabled).toBe(true);
+  expect(screen.getByRole('link',{name:'Resolve on GitHub'}).getAttribute('href')).toBe('https://github.com/acme/api/pull/7');
+  expect(document.querySelector('.branch-command')?.textContent).toBe('git fetch origin\ngit switch fix/024-login\ngit merge origin/main');
+});
+
+it('offers no commands or links with unsafe values',async()=>{
+  const unsafe={...branch,base_branch:'main;rm',pull_request:{...pull,html_url:'https://github.com.evil.test/x'}};
+  await show({...open,branch:unsafe,mergeability:'conflict'},{branch:unsafe});
+  expect(document.querySelector('.branch-command')).toBeNull();
+  expect(screen.queryByRole('link')).toBeNull();
+});
+
+it('merges the reviewed head with an allowed method and offers Done',async()=>{
+  await show(open,{remaining:2});
+  const method=screen.getByLabelText<HTMLSelectElement>('Merge method');
+  expect([...method.options].map(option=>option.value)).toEqual(['squash','rebase']);
+  expect(method.value).toBe('squash');
+  posts=[{body:result('merge','succeeded',merged)}];
+  await click('Merge into main',2);
+  expect(calls('POST')).toHaveLength(1);
+  expect(JSON.parse(String(calls('POST')[0][1]?.body))).toEqual({method:'squash',head_sha:head});
+  expect(screen.getByText('Merged into main.')).toBeTruthy();
+  expect(screen.getByText('2 other branches of this task are not merged yet.')).toBeTruthy();
+  expect(callbacks.onDone).not.toHaveBeenCalled();
+  await click('Move task to Done');
+  expect(callbacks.onDone).toHaveBeenCalledOnce();
+});
+
+it('does not offer Done for a finished task',async()=>{
+  await show({...open,branch:{...branch,pull_request:merged},mergeability:'none',methods:[],changes:null},{task:{...task,status:'done'}});
+  expect(screen.getByText('Merged into main.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Move task to Done'})).toBeNull();
+});
+
+it('reloads changes after new commits and needs another click',async()=>{
+  await show(open);
+  posts=[{status:409,body:{code:'head_changed',message:'The branch has new commits'}}];
+  views=[{body:{...open,head_sha:next,changes:{...changes,commits:[{sha:next,title:'Second',author:'bob'}]}}}];
+  await click('Merge into main');
+  expect(screen.getByText('Second')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('new commits');
+  expect(calls('POST')).toHaveLength(1);
+  posts=[{body:result('merge','succeeded',merged)}];
+  await click('Merge into main');
+  expect(JSON.parse(String(calls('POST')[1][1]?.body)).head_sha).toBe(next);
+  expect(keyOf(calls('POST')[1])).not.toBe(keyOf(calls('POST')[0]));
+});
+
+it('repeats the same request after a network error',async()=>{
+  await show(open);
+  posts=[new TypeError('Failed to fetch'),{body:result('merge','succeeded',merged)}];
+  await click('Merge into main');
+  expect(screen.getByRole('alert')).toBeTruthy();
+  await click('Merge into main');
+  expect(keyOf(calls('POST')[1])).toBe(keyOf(calls('POST')[0]));
+  expect(screen.getByText('Merged into main.')).toBeTruthy();
+});
+
+it('never calls an unconfirmed result merged',async()=>{
+  await show(open);
+  posts=[{status:202,body:result('merge','unknown',pull,'github_outcome_unknown')}];
+  await click('Merge into main');
+  expect(screen.getByRole('status').textContent).toContain('not confirmed');
+  expect(document.body.textContent).not.toContain('Merged into main');
+  expect(screen.queryByRole('button',{name:'Merge into main'})).toBeNull();
+  views=[{body:{...open,branch:{...branch,pull_request:merged},action:result('merge','succeeded',merged).action,mergeability:'none',methods:[],changes:null}}];
+  await click('Check status');
+  expect(screen.getByText('Merged into main.')).toBeTruthy();
+});
+
+it('explains an attempt that was not applied and then makes a new one',async()=>{
+  await show(open);
+  posts=[{status:202,body:result('merge','unknown',pull,'github_outcome_unknown')},{body:result('merge','succeeded',merged)}];
+  await click('Merge into main');
+  views=[{body:{...open,action:result('merge','failed',pull,'not_applied').action}}];
+  await click('Check status');
+  expect(screen.getByRole('alert').textContent).toContain('did not apply the earlier attempt');
+  await click('Merge into main');
+  expect(keyOf(calls('POST')[1])).not.toBe(keyOf(calls('POST')[0]));
+});
+
+it('uses a new key to open again after the pull request was closed',async()=>{
+  await show(none);
+  posts=[{status:201,body:result('open_pr','succeeded',pull)},{status:201,body:result('open_pr','succeeded',pull)}];
+  views=[{body:{...open,mergeability:'conflict'}}];
+  await click('Open pull request');
+  views=[{body:{...none,branch:{...branch,pull_request:{...pull,state:'closed'}}}}];
+  await click('Check again');
+  await click('Open pull request');
+  expect(keyOf(calls('POST')[1])).not.toBe(keyOf(calls('POST')[0]));
+});
+
+it('sends a retargeted pull request back to GitHub',async()=>{
+  await show({...none,branch:{...branch,pull_request:{...pull,state:'closed'}},mergeability:'retargeted',changes:null});
+  expect(screen.getByRole('status').textContent).toContain('no longer targets main');
+  expect(screen.getByRole('link',{name:'View pull request'})).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Open pull request'})).toBeNull();
+});
+
+it('explains a missing base branch and missing merge methods',async()=>{
+  await show({...none,mergeability:'base_missing',changes:null});
+  expect(screen.getByRole('status').textContent).toContain('main no longer exists');
+  expect(screen.queryByRole('button',{name:'Open pull request'})).toBeNull();
+  cleanup();views=[];
+  await show({...open,methods:[]});
+  expect(screen.getByText('This repository does not allow any merge method that Refline supports.')).toBeTruthy();
+});
+
+it('mentions the App permission when GitHub denies a change',async()=>{
+  await show(open);
+  posts=[{body:result('merge','failed',pull,'github_denied')}];
+  await click('Merge into main');
+  expect(screen.getByRole('alert').textContent).toContain('GitHub App');
+});
+
+it('explains a refusal by GitHub and allows a new attempt',async()=>{
+  await show(open);
+  posts=[{body:result('merge','failed',pull,'merge_blocked')},{body:result('merge','succeeded',merged)}];
+  await click('Merge into main');
+  expect(screen.getByRole('alert').textContent).toContain('rules of this repository');
+  await click('Merge into main');
+  expect(keyOf(calls('POST')[1])).not.toBe(keyOf(calls('POST')[0]));
+});
+
+it('explains a missing App permission',async()=>{
+  await show({status:409,body:{code:'github_permission_required',message:'denied'}});
+  expect(screen.getByRole('alert').textContent).toContain('owner of the GitHub App installation');
+});
+
+it('shows a viewer the changes without actions',async()=>{
+  await show(open,{canWrite:false});
+  expect(screen.getByText('src/login.ts')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Merge into main'})).toBeNull();
+  cleanup();views=[];
+  await show(none,{canWrite:false});
+  expect(screen.queryByLabelText('Pull request title')).toBeNull();
+  expect(screen.queryByRole('button',{name:'Open pull request'})).toBeNull();
+});

@@ -100,6 +100,18 @@ Sessions use a fixed seven-day absolute lifetime and a 24-hour idle timeout, wit
 
 Use bounded provider requests. Persist operation state across restart. Retry only when safe and reconcile unknown outcomes before replay. A durable worker is a future implementation choice within Go if needed. The MVP does not require Redis, microservices or a code-execution sandbox.
 
+## Pull requests and merging
+
+Planned for Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) holds the full behavior.
+
+- Refline merges only through a pull request from a branch it created into that branch's recorded base.
+- Opening, merging and deleting each follow the branch creation pattern: check access, reserve a durable action, call GitHub once, then record the confirmed result. A branch can have only one pending or unknown action.
+- A merge request carries the head SHA the user reviewed, so GitHub rejects it if the branch has moved.
+- An unknown result is reconciled by reading GitHub. A repeated merge cannot apply twice.
+- Signed `pull_request` events update merges made on GitHub. Opening the merge view corrects a missed event.
+- Notifications use a PostgreSQL outbox. The backend has no background worker, so retries run during later webhook deliveries and merge requests.
+- The GitHub App needs Pull requests write, Contents write, Checks read and Commit statuses read, plus the `pull_request` and `check_suite` events. None of these is verified against a live App.
+
 ## Naming policy
 
 Default template `{type}/{task_number}-{slug}`. A workspace may configure a template using only these placeholders, each at most once, separated by permitted literal characters. Require `{task_number}` and `{slug}`, and preserve a predictable machine-safe output. Default display padding is three digits minimum. Type values are feature, fix, hotfix, refactor, docs, test and chore.

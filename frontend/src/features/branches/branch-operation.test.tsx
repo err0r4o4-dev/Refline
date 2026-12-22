@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup,render,screen } from '@testing-library/react';
-import { afterEach,expect,it } from 'vitest';
+import { cleanup,fireEvent,render,screen } from '@testing-library/react';
+import { afterEach,expect,it,vi } from 'vitest';
 import { BranchOperationCard,switchCommand,type BranchOperation } from './branch-operation';
 
 afterEach(cleanup);
-const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z'};
+const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null};
 
 it('shows repository context and checkout guidance for a confirmed creation',()=>{
   render(<BranchOperationCard branch={branch}/>);
@@ -24,4 +24,21 @@ it('provides no checkout command for pending, failed, conflicting or unknown ope
   expect(switchCommand({...branch,remote_sha:null})).toBeNull();
   render(<BranchOperationCard branch={{...branch,html_url:'javascript:alert(1)'}}/>);
   expect(screen.queryByRole('link',{name:'Open on GitHub'})).toBeNull();
+});
+
+it('links the pull request and opens the merge dialog until the branch is merged',()=>{
+  const pull={number:7,state:'open' as const,head_sha:'sha',html_url:'https://github.com/acme/api/pull/7',merged_at:null,merged_by:null};
+  const onMerge=vi.fn();
+  const {rerender}=render(<BranchOperationCard branch={{...branch,pull_request:pull}} canWrite onMerge={onMerge}/>);
+  expect(screen.getByRole('link',{name:'#7 Open'}).getAttribute('href')).toBe('https://github.com/acme/api/pull/7');
+  fireEvent.click(screen.getByRole('button',{name:'Merge'}));
+  expect(onMerge).toHaveBeenCalledOnce();
+  rerender(<BranchOperationCard branch={{...branch,pull_request:pull}} onMerge={onMerge}/>);
+  expect(screen.getByRole('button',{name:'View changes'})).toBeTruthy();
+  rerender(<BranchOperationCard branch={{...branch,pull_request:{...pull,state:'merged',html_url:'javascript:alert(1)'}}} canWrite onMerge={onMerge}/>);
+  expect(screen.getByText('#7 Merged')).toBeTruthy();
+  expect(screen.queryByRole('link',{name:'#7 Merged'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Merge'})).toBeNull();
+  rerender(<BranchOperationCard branch={{...branch,status:'failed'}} canWrite onMerge={onMerge}/>);
+  expect(screen.queryByRole('button',{name:'Merge'})).toBeNull();
 });

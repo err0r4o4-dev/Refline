@@ -152,6 +152,27 @@ function browser() {
   assert.equal(replay.id,created.id);
   const linked=(await dev.request('GET',`${taskPath}/branches`,200)).result;
   assert.equal(linked.items.length,2);
+  assert.equal(created.pull_request,null);
+  const mergePath=`/branches/${created.id}/merge`,openPath=`/branches/${created.id}/pull-request`;
+  const before=(await viewer.request('GET',mergePath,200)).result;
+  assert.equal(before.mergeability,'none');assert.equal(before.changes.total_commits,1);
+  await viewer.request('POST',openPath,403,{body:{title:'Login'},key:randomUUID()});
+  await dev.request('POST',openPath,400,{body:{title:' '},key:randomUUID()});
+  const openKey=randomUUID();
+  const opened=(await dev.request('POST',openPath,201,{body:{title:'REF-001 Fix login'},key:openKey})).result;
+  assert.equal(opened.branch.pull_request.state,'open');
+  await dev.request('POST',openPath,200,{body:{title:'REF-001 Fix login'},key:openKey});
+  const reviewed=(await dev.request('GET',mergePath,200)).result;
+  assert.equal(reviewed.mergeability,'clean');assert.deepEqual(reviewed.methods,['merge','squash']);
+  assert.equal((await dev.request('GET',`${mergePath}?changes=false`,200)).result.changes,null);
+  await viewer.request('POST',mergePath,403,{body:{method:'merge',head_sha:reviewed.head_sha},key:randomUUID()});
+  const moved=(await dev.request('POST',mergePath,409,{body:{method:'merge',head_sha:'f'.repeat(40)},key:randomUUID()})).result;
+  assert.equal(moved.code,'head_changed');
+  const mergeKey=randomUUID(),mergeBody={method:'squash',head_sha:reviewed.head_sha};
+  const merged=(await dev.request('POST',mergePath,200,{body:mergeBody,key:mergeKey})).result;
+  assert.equal(merged.action.status,'succeeded');assert.equal(merged.branch.pull_request.state,'merged');
+  assert.equal(merged.branch.pull_request.merged_by,devProfile.user.id);
+  assert.equal((await dev.request('POST',mergePath,200,{body:mergeBody,key:mergeKey})).result.action.id,merged.action.id);
   await owner.request('GET',`${base}/branches?status=created`,200);
   await owner.request('GET',`${base}/activity?resource_type=branch`,200);
   // A second workspace is returned to manual membership so the browser can opt it into GitHub management.
@@ -169,7 +190,7 @@ function browser() {
   const optInPreview=(await owner.request('POST',`/workspaces/${optIn.id}/github-management`,200,{body:{apply:false}})).result;
   assert.equal(optInPreview.applied,false);
   assert.ok(optInPreview.removed.some(item=>item.username==='outsider'),'Preview must name the member GitHub does not know');
-  await runDomainBrowser({origin,profile,workspaceId:space.id,repositoryId:repo.id,optInWorkspaceId:optIn.id,screenshotDir:process.env.REFLINE_E2E_SCREENSHOTS});
+  await runDomainBrowser({origin,profile,workspaceId:space.id,repositoryId:repo.id,optInWorkspaceId:optIn.id,fixtureOrigin:legacyOrigin,screenshotDir:process.env.REFLINE_E2E_SCREENSHOTS});
   await dev.request('DELETE',`${taskPath}?version=${updated.version}`,204);
   await owner.request('DELETE',`${base}/members/${viewerProfile.user.id}`,403);
   await dev.request('DELETE',base,403);

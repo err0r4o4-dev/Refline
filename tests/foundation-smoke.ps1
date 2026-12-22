@@ -52,7 +52,7 @@ $frontendOrigin = "http://127.0.0.1:$FrontendPort"
 $apiOrigin = "http://127.0.0.1:$ApiPort"
 
 $fixtureVariables = 'REFLINE_TEST_DB', 'POSTGRES_PASSWORD', 'DATABASE_URL', 'REFLINE_TEST_DATABASE_URL', 'REFLINE_AUTH_TEST_DATABASE_URL', 'REFLINE_GITHUB_TEST_DATABASE_URL', 'REFLINE_TASK_TEST_DATABASE_URL',
-    'REFLINE_GITHUB_MANAGEMENT_TEST_DATABASE_URL', 'REFLINE_GITHUB_CACHE_TEST_DATABASE_URL',
+    'REFLINE_GITHUB_MANAGEMENT_TEST_DATABASE_URL', 'REFLINE_GITHUB_CACHE_TEST_DATABASE_URL', 'REFLINE_GITHUB_PULL_REQUEST_STORAGE_TEST_DATABASE_URL', 'REFLINE_GITHUB_MERGE_TEST_DATABASE_URL',
     'APP_ORIGIN', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'SESSION_SECRET', 'GITHUB_CALLBACK_URL', 'GITHUB_APP_SLUG', 'GITHUB_WEBHOOK_SECRET', 'TOKEN_ENCRYPTION_KEY',
     'REFLINE_SMOKE_FRONTEND_PORT', 'REFLINE_SMOKE_API_PORT', 'REFLINE_TEST_DATABASE_PORT'
 $callerEnvironment = @{}
@@ -158,18 +158,24 @@ try {
     $taskDb = "refline_test_task_$runId"
     $managementDb = "refline_test_github_management_$runId"
     $cacheDb = "refline_test_github_cache_$runId"
+    $pullRequestDb = "refline_test_github_pull_request_$runId"
+    $mergeDb = "refline_test_github_merge_$runId"
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $fixtureDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $authDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $githubDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $taskDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $managementDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $cacheDb
+    Invoke-Docker @composeArgs exec -T postgres createdb -U refline $pullRequestDb
+    Invoke-Docker @composeArgs exec -T postgres createdb -U refline $mergeDb
     $env:REFLINE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${fixtureDb}?sslmode=disable"
     $env:REFLINE_AUTH_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${authDb}?sslmode=disable"
     $env:REFLINE_GITHUB_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${githubDb}?sslmode=disable"
     $env:REFLINE_TASK_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${taskDb}?sslmode=disable"
     $env:REFLINE_GITHUB_MANAGEMENT_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${managementDb}?sslmode=disable"
     $env:REFLINE_GITHUB_CACHE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${cacheDb}?sslmode=disable"
+    $env:REFLINE_GITHUB_PULL_REQUEST_STORAGE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${pullRequestDb}?sslmode=disable"
+    $env:REFLINE_GITHUB_MERGE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${mergeDb}?sslmode=disable"
 
     Push-Location (Join-Path $repoRoot 'backend')
     try {

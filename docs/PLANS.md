@@ -140,6 +140,18 @@
 
 **Acceptance** — Refline meets MVP release criteria and has a tested recovery path before public use.
 
+## Phase 10 — Merge through pull requests
+
+Planned. Follow the [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md). Each step has its own implementation plan and is verified before the next one begins.
+
+1. Merge: [implementation plan](superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
+2. CI results.
+3. Merges made outside Refline.
+4. Branch deletion.
+5. Discord and Slack notifications.
+
+**Acceptance** — requirements R13 to R17 in the [PRD](PRD.md) pass with fake providers, and an authorized independent review is complete before production use.
+
 ## Review focus
 
 | Risk | Owning phase and test |

@@ -16,19 +16,28 @@ export type BranchCreate=components['schemas']['BranchCreate'];
 const statusKeys:Record<BranchOperation['status'],MessageKey>={pending:'branchStatus.pending',created:'branchStatus.created',failed:'branchStatus.failed',conflict:'branchStatus.conflict',unknown:'branchStatus.unknown'};
 const safeName=/^[a-z0-9]+(?:[-_]+[a-z0-9]+)*(?:\/[a-z0-9]+(?:[-_]+[a-z0-9]+)*)*$/;
 
+const pullKeys:Record<NonNullable<BranchOperation['pull_request']>['state'],MessageKey>={open:'pullStatus.open',merged:'pullStatus.merged',closed:'pullStatus.closed'};
+
+// Names that are safe to paste into a shell command.
+export function isSafeName(name:string) {return name.length<=128&&safeName.test(name)&&name!=='head'&&!name.startsWith('refs/');}
+
 export function switchCommand(branch:BranchOperation) {
   const name=branch.branch_name;
-  if(branch.status!=='created'||!branch.remote_sha||name.length>128||!safeName.test(name)||name==='head'||name.startsWith('refs/'))return null;
+  if(branch.status!=='created'||!branch.remote_sha||!isSafeName(name))return null;
   return `git fetch origin\ngit switch ${name}`;
 }
 
-function githubLink(branch:BranchOperation) {
-  if(!switchCommand(branch)||!branch.html_url)return null;
-  try {const url=new URL(branch.html_url);return url.origin==='https://github.com'&&!url.username&&!url.password?url:null;}
+export function mergeable(branch:BranchOperation) {return branch.status==='created'&&!branch.deleted_at&&branch.pull_request?.state!=='merged';}
+
+export function githubURL(value?:string|null) {
+  if(!value)return null;
+  try {const url=new URL(value);return url.origin==='https://github.com'&&!url.username&&!url.password?url:null;}
   catch {return null;}
 }
 
-export function BranchOperationCard({branch,repository,creator,onRefresh}:{branch:BranchOperation;repository?:string;creator?:string;onRefresh?:()=>Promise<void>}) {
+function githubLink(branch:BranchOperation) {return switchCommand(branch)?githubURL(branch.html_url):null;}
+
+export function BranchOperationCard({branch,repository,creator,canWrite=false,onRefresh,onMerge}:{branch:BranchOperation;repository?:string;creator?:string;canWrite?:boolean;onRefresh?:()=>Promise<void>;onMerge?:()=>void}) {
   const t=useT();
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
@@ -37,6 +46,10 @@ export function BranchOperationCard({branch,repository,creator,onRefresh}:{branc
   const link=githubLink(branch);
   const context=repository??link?.pathname.split('/').slice(1,3).join('/')??t('repo.unavailable');
   const command=switchCommand(branch);
+  const pull=branch.pull_request;
+  const pullLink=githubURL(pull?.html_url);
+  const pullLabel=pull&&`#${pull.number} ${t(pullKeys[pull.state])}`;
+  const pullTone=pull?.state==='merged'?'success':pull?.state==='open'?'accent':undefined;
   const unresolved=branch.status==='pending'||branch.status==='unknown';
   async function refresh(){
     if(!onRefresh||pending.current)return;
@@ -50,7 +63,7 @@ export function BranchOperationCard({branch,repository,creator,onRefresh}:{branc
     catch{setNotice(t('branchOp.copyManual'));}
   }
   return <article className="branch-operation">
-    <div className="branch-operation-heading"><span className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></span><span className="chip" data-tone={branch.status==='created'?'success':unresolved?'accent':undefined}>{t(statusKeys[branch.status])}</span></div>
+    <div className="branch-operation-heading"><span className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></span><span className="chip" data-tone={branch.status==='created'?'success':unresolved?'accent':undefined}>{t(statusKeys[branch.status])}</span>{pull&&(pullLink?<a className="chip" data-tone={pullTone} href={pullLink.href} target="_blank" rel="noreferrer">{pullLabel}</a>:<span className="chip" data-tone={pullTone}>{pullLabel}</span>)}</div>
     <p className="item-meta">{t('branchOp.meta',{context,base:branch.base_branch})}{creator&&` · ${t('branchOp.createdBy',{name:creator})}`}</p>
     {branch.status==='unknown'&&<p role="status" className="item-meta">{branch.error_code==='ref_present_unconfirmed'?t('branchOp.refPresent'):branch.error_code==='ref_absent_unconfirmed'?t('branchOp.refAbsent'):t('branchOp.unconfirmed')}</p>}
     {branch.status==='pending'&&<p role="status" className="item-meta">{t('branchOp.pending')}</p>}
@@ -58,6 +71,7 @@ export function BranchOperationCard({branch,repository,creator,onRefresh}:{branc
     {branch.status==='failed'&&<p className="form-error">{t('branchOp.failed')}</p>}
     {command&&<><p className="item-meta">{t('branchOp.runLocal')}</p><pre className="branch-command"><code>{command}</code></pre></>}
     <div className="branch-operation-actions">
+      {onMerge&&mergeable(branch)&&<button type="button" className={canWrite?'primary-button':'secondary-button'} onClick={onMerge}><Icon name="branch"/>{t(canWrite?'branchOp.merge':'branchOp.viewChanges')}</button>}
       {unresolved&&onRefresh&&<button type="button" className="secondary-button" disabled={busy} onClick={refresh}>{busy?t('branchOp.checking'):t('branchOp.check')}</button>}
       {command&&<button type="button" className="secondary-button" onClick={copy}><Icon name="copy"/>{t('branchOp.copyCommand')}</button>}
       {link&&<a className="secondary-button" href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/>{t('branches.openOnGithub')}</a>}
@@ -66,7 +80,7 @@ export function BranchOperationCard({branch,repository,creator,onRefresh}:{branc
   </article>;
 }
 
-export function BranchOperations({path,queryKey,workspaceId,userId,repositories,emptyMessage}:{path:string;queryKey:readonly unknown[];workspaceId:string;userId:string;repositories:Repository[];emptyMessage?:string}) {
+export function BranchOperations({path,queryKey,workspaceId,userId,repositories,emptyMessage,canWrite,onMerge}:{path:string;canWrite?:boolean;onMerge?:(branch:BranchOperation,remaining:number)=>void;queryKey:readonly unknown[];workspaceId:string;userId:string;repositories:Repository[];emptyMessage?:string}) {
   const t=useT();
   const list=usePages<BranchOperation>(queryKey,path);
   const members=usePages<Member>(['members',userId,workspaceId],`workspaces/${workspaceId}/members`);
@@ -74,7 +88,7 @@ export function BranchOperations({path,queryKey,workspaceId,userId,repositories,
     {list.isPending&&<LoadingState inline label={t('branchOp.loading')}/>}
     <RequestError error={list.error} onRetry={list.refetch}/>
     {list.isSuccess&&!list.items.length&&!list.hasNextPage&&<p className="item-meta">{emptyMessage??t('branchOp.empty')}</p>}
-    {list.items.map(branch=>{const repo=repositories.find(item=>item.id===branch.repository_id);return <BranchOperationCard key={branch.id} branch={branch} repository={repo?`${repo.owner_name}/${repo.repo_name}`:undefined} creator={members.items.find(item=>item.user.id===branch.created_by)?.user.username??t('branchOp.formerMember')} onRefresh={async()=>{await api<BranchOperation>(`branches/${branch.id}`);await list.refetch();}}/>;})}
+    {list.items.map(branch=>{const repo=repositories.find(item=>item.id===branch.repository_id);return <BranchOperationCard key={branch.id} branch={branch} repository={repo?`${repo.owner_name}/${repo.repo_name}`:undefined} creator={members.items.find(item=>item.user.id===branch.created_by)?.user.username??t('branchOp.formerMember')} canWrite={canWrite} onMerge={onMerge&&(()=>onMerge(branch,list.items.filter(item=>item.id!==branch.id&&mergeable(item)).length))} onRefresh={async()=>{await api<BranchOperation>(`branches/${branch.id}`);await list.refetch();}}/>;})}
     <LoadMore query={list}/>
   </div>;
 }

@@ -95,10 +95,9 @@ func decodeCreate(w http.ResponseWriter, r *http.Request) (CreateInput, error) {
 }
 
 func (s *CreationService) createHTTP(w http.ResponseWriter, r *http.Request, actor, task uuid.UUID) (int, any, error) {
-	header := r.Header.Get("Idempotency-Key")
-	key, err := uuid.Parse(header)
-	if err != nil || key == uuid.Nil || key.String() != header {
-		return 0, nil, apperr.ErrInvalid
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return 0, nil, err
 	}
 	input, err := decodeCreate(w, r)
 	if err != nil {

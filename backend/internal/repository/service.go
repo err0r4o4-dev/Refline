@@ -390,6 +390,7 @@ func scanInstallation(ctx context.Context, provider Provider, token string, inst
 
 // LookupInstalled checks both the stable repository identity and current App installation access.
 func LookupInstalled(ctx context.Context, provider Provider, token string, installation, githubID int64, owner, name string) (Remote, error) {
+	provider = memoized(provider)
 	remote, err := Lookup(ctx, provider, token, githubID, owner, name)
 	if err != nil {
 		return Remote{}, err

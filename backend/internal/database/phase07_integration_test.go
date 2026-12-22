@@ -102,7 +102,15 @@ func testBranchCreation(f fixture04, service *branch.CreationService, refs *fixt
 	if refs.calls != 0 || f.count("SELECT count(*) FROM branches") != 0 {
 		f.t.Fatal("denied branch request left an attempt")
 	}
+	accessCalls := func() (total int) {
+		f.github.set(func() { total = f.github.listed + f.github.scanned + f.github.looked })
+		return total
+	}
+	before := accessCalls()
 	created := decode[branch.Operation](f.t, member.call("POST", path, body, 201, "Idempotency-Key", key))
+	if calls := accessCalls() - before; calls != 6 {
+		f.t.Fatalf("branch creation made %d access calls, want one lookup and one recheck of 3 calls each", calls)
+	}
 	if created.Status != "created" || created.RemoteSHA == nil || *created.RemoteSHA != refSHA || created.HTMLURL == nil {
 		f.t.Fatal("created branch missing confirmed evidence")
 	}

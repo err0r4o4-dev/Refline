@@ -1,0 +1,200 @@
+package github
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"strings"
+	"sync"
+
+	gh "github.com/google/go-github/v93/github"
+	"refline/backend/internal/apperr"
+	"refline/backend/internal/repository"
+)
+
+func validSHA(sha string) bool {
+	_, err := hex.DecodeString(sha)
+	return err == nil && len(sha) == 40 && sha == strings.ToLower(sha)
+}
+
+func pullRequest(item *gh.PullRequest) (repository.PullRequest, error) {
+	result := repository.PullRequest{Number: int64(item.GetNumber()), Open: item.GetState() == "open", Merged: item.GetMerged(), Mergeable: item.Mergeable,
+		HeadSHA: item.GetHead().GetSHA(), HeadBranch: item.GetHead().GetRef(), BaseBranch: item.GetBase().GetRef(), HeadRepositoryID: item.GetHead().GetRepo().GetID(),
+		UpdatedAt: item.GetUpdatedAt().Time, Commits: item.GetCommits(), Files: item.GetChangedFiles()}
+	if result.Merged {
+		// Before a merge this field holds GitHub's temporary test commit.
+		result.MergeSHA, result.MergedAt, result.MergedBy = item.GetMergeCommitSHA(), item.GetMergedAt().Time, item.GetMergedBy().GetID()
+		if !validSHA(result.MergeSHA) || result.MergedAt.IsZero() {
+			return repository.PullRequest{}, apperr.ProviderUnavailable
+		}
+	}
+	if result.Number <= 0 || !validSHA(result.HeadSHA) || result.HeadBranch == "" || result.BaseBranch == "" || result.UpdatedAt.IsZero() {
+		return repository.PullRequest{}, apperr.ProviderUnavailable
+	}
+	return result, nil
+}
+
+func (a *API) PullRequest(ctx context.Context, token, owner, repo string, number int64) (repository.PullRequest, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return repository.PullRequest{}, err
+	}
+	item, _, err := client.PullRequests.Get(ctx, owner, repo, int(number))
+	if err != nil {
+		return repository.PullRequest{}, failure(err)
+	}
+	return pullRequest(item)
+}
+
+// FindOpenPullRequest returns the open pull request for exactly this head and base. GitHub allows at most one.
+func (a *API) FindOpenPullRequest(ctx context.Context, token, owner, repo, head, base string) (repository.PullRequest, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return repository.PullRequest{}, err
+	}
+	items, _, err := client.PullRequests.List(ctx, owner, repo, &gh.PullRequestListOptions{State: "open", Head: owner + ":" + head, Base: base, ListOptions: gh.ListOptions{PerPage: 10}})
+	if err != nil {
+		return repository.PullRequest{}, failure(err)
+	}
+	for _, item := range items {
+		if item.GetHead().GetRef() == head && item.GetBase().GetRef() == base && item.GetState() == "open" {
+			return pullRequest(item)
+		}
+	}
+	return repository.PullRequest{}, apperr.ProviderNotFound
+}
+
+// CreatePullRequest treats a malformed success as uncertain.
+func (a *API) CreatePullRequest(ctx context.Context, token, owner, repo, head, base, title string) (repository.PullRequest, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return repository.PullRequest{}, err
+	}
+	item, _, err := client.PullRequests.Create(ctx, owner, repo, gh.CreatePullRequest{Title: &title, Head: head, Base: base})
+	if err != nil {
+		return repository.PullRequest{}, failure(err)
+	}
+	result, err := pullRequest(item)
+	if err != nil || !result.Open || result.HeadBranch != head || result.BaseBranch != base {
+		return repository.PullRequest{}, apperr.ProviderUnavailable
+	}
+	return result, nil
+}
+
+// MergePullRequest merges only if the head still is headSHA. A malformed success is uncertain.
+func (a *API) MergePullRequest(ctx context.Context, token, owner, repo string, number int64, method, headSHA string) (string, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return "", err
+	}
+	result, _, err := client.PullRequests.Merge(ctx, owner, repo, int(number), "", &gh.PullRequestOptions{SHA: headSHA, MergeMethod: method})
+	if err != nil {
+		var response *gh.ErrorResponse
+		if errors.As(err, &response) && response.Response != nil {
+			switch response.Response.StatusCode {
+			case http.StatusMethodNotAllowed:
+				return "", apperr.ProviderBlocked
+			case http.StatusConflict:
+				return "", apperr.ProviderStale
+			}
+		}
+		return "", failure(err)
+	}
+	if !result.GetMerged() || !validSHA(result.GetSHA()) {
+		return "", apperr.ProviderUnavailable
+	}
+	return result.GetSHA(), nil
+}
+
+func commits(items []*gh.RepositoryCommit) []repository.Commit {
+	result := make([]repository.Commit, 0, min(len(items), repository.MaxChanges))
+	for _, item := range items[:min(len(items), repository.MaxChanges)] {
+		title, _, _ := strings.Cut(item.GetCommit().GetMessage(), "\n")
+		if runes := []rune(title); len(runes) > 200 {
+			title = string(runes[:200])
+		}
+		author := item.GetAuthor().GetLogin()
+		if author == "" {
+			author = item.GetCommit().GetAuthor().GetName()
+		}
+		result = append(result, repository.Commit{SHA: item.GetSHA(), Title: title, Author: author})
+	}
+	return result
+}
+
+func files(items []*gh.CommitFile) []repository.ChangedFile {
+	result := make([]repository.ChangedFile, 0, min(len(items), repository.MaxChanges))
+	for _, item := range items[:min(len(items), repository.MaxChanges)] {
+		result = append(result, repository.ChangedFile{Path: item.GetFilename(), Status: item.GetStatus(), Additions: item.GetAdditions(), Deletions: item.GetDeletions()})
+	}
+	return result
+}
+
+// Compare lists what a pull request from head into base would contain.
+func (a *API) Compare(ctx context.Context, token, owner, repo, base, head string) (repository.Changes, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return repository.Changes{}, err
+	}
+	result, _, err := client.Repositories.CompareCommits(ctx, owner, repo, base, head, &gh.ListOptions{PerPage: repository.MaxChanges, Page: 1})
+	if err != nil {
+		return repository.Changes{}, failure(err)
+	}
+	return repository.Changes{Commits: commits(result.Commits), Files: files(result.Files), TotalCommits: result.GetTotalCommits(), TotalFiles: len(result.Files), FilesTruncated: len(result.Files) > repository.MaxChanges}, nil
+}
+
+// PullRequestChanges returns the first commits and files. The pull request itself holds the totals.
+func (a *API) PullRequestChanges(ctx context.Context, token, owner, repo string, number int64) (repository.Changes, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return repository.Changes{}, err
+	}
+	var result repository.Changes
+	var commitErr, fileErr error
+	var group sync.WaitGroup
+	group.Go(func() {
+		var items []*gh.RepositoryCommit
+		items, _, commitErr = client.PullRequests.ListCommits(ctx, owner, repo, int(number), &gh.ListOptions{PerPage: repository.MaxChanges})
+		result.Commits, result.TotalCommits = commits(items), len(items)
+	})
+	group.Go(func() {
+		var items []*gh.CommitFile
+		items, _, fileErr = client.PullRequests.ListFiles(ctx, owner, repo, int(number), &gh.ListOptions{PerPage: repository.MaxChanges})
+		result.Files, result.TotalFiles = files(items), len(items)
+	})
+	group.Wait()
+	if err := errors.Join(commitErr, fileErr); err != nil {
+		if commitErr != nil {
+			return repository.Changes{}, failure(commitErr)
+		}
+		return repository.Changes{}, failure(fileErr)
+	}
+	return result, nil
+}
+
+// MergeMethods returns the methods that the repository allows.
+func (a *API) MergeMethods(ctx context.Context, token, owner, repo string) ([]string, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return nil, err
+	}
+	item, _, err := client.Repositories.Get(ctx, owner, repo)
+	if err != nil {
+		return nil, failure(err)
+	}
+	if item.AllowMergeCommit == nil && item.AllowSquashMerge == nil && item.AllowRebaseMerge == nil {
+		// GitHub did not disclose the settings. It still refuses a method that is not allowed.
+		return []string{"merge", "squash", "rebase"}, nil
+	}
+	methods := []string{}
+	for _, method := range []struct {
+		name    string
+		allowed bool
+	}{{"merge", item.GetAllowMergeCommit()}, {"squash", item.GetAllowSquashMerge()}, {"rebase", item.GetAllowRebaseMerge()}} {
+		if method.allowed {
+			methods = append(methods, method.name)
+		}
+	}
+	return methods, nil
+}

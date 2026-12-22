@@ -1,0 +1,136 @@
+package branch
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"refline/backend/internal/apperr"
+	"refline/backend/internal/auth"
+	"refline/backend/internal/middleware"
+)
+
+// Register adds the pull request routes. Opening and merging share one limit across API instances.
+func (s *MergeService) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
+	reads, writes := &middleware.UserLimit{Max: 120}, &middleware.UserLimit{Max: 30}
+	handle := func(limit *middleware.UserLimit, fn func(http.ResponseWriter, *http.Request, uuid.UUID, uuid.UUID) (int, any, error)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			actor := auth.ProfileFromContext(r.Context()).User.ID
+			err := error(nil)
+			if !limit.Allow(actor) {
+				err = middleware.ErrRateLimited
+			} else if r.Method == http.MethodPost {
+				err = s.sharedLimit.Check(r.Context(), "branch_merge", actor, 30)
+			}
+			if errors.Is(err, middleware.ErrRateLimited) {
+				middleware.Error(w, 429, "rate_limited", "Try again later")
+				return
+			}
+			if err != nil {
+				apperr.Write(s.logger, w, "branch_merge_limit", err)
+				return
+			}
+			id, err := middleware.ParseID(chi.URLParam(r, "branch_id"))
+			if err != nil {
+				apperr.Write(s.logger, w, "branch_merge", apperr.ErrInvalid)
+				return
+			}
+			status, result, err := fn(w, r, actor, id)
+			if err != nil {
+				apperr.Write(s.logger, w, "branch_merge", err)
+				return
+			}
+			middleware.JSON(w, status, result)
+		}
+	}
+	r.Group(func(p chi.Router) {
+		p.Use(middleware.Timeout(11*time.Second), authenticate)
+		p.Get("/api/v1/branches/{branch_id}/merge", handle(reads, s.viewHTTP))
+		p.Post("/api/v1/branches/{branch_id}/pull-request", handle(writes, s.openHTTP))
+		p.Post("/api/v1/branches/{branch_id}/merge", handle(writes, s.mergeHTTP))
+	})
+}
+
+func idempotencyKey(r *http.Request) (uuid.UUID, error) {
+	header := r.Header.Get("Idempotency-Key")
+	key, err := uuid.Parse(header)
+	if err != nil || key == uuid.Nil || key.String() != header {
+		return uuid.Nil, apperr.ErrInvalid
+	}
+	return key, nil
+}
+
+// decodeText reads an object that has exactly the given text fields.
+func decodeText(w http.ResponseWriter, r *http.Request, fields map[string]*string) error {
+	var body map[string]json.RawMessage
+	if middleware.DecodeJSON(w, r, &body) != nil || len(body) != len(fields) {
+		return apperr.ErrInvalid
+	}
+	for name, target := range fields {
+		var text *string
+		if json.Unmarshal(body[name], &text) != nil || text == nil {
+			return apperr.ErrInvalid
+		}
+		*target = *text
+	}
+	return nil
+}
+
+func (s *MergeService) viewHTTP(_ http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
+	changes, query := true, r.URL.Query()
+	if query.Has("changes") {
+		switch query.Get("changes") {
+		case "true":
+		case "false":
+			changes = false
+		default:
+			return 0, nil, apperr.ErrInvalid
+		}
+	}
+	view, err := s.View(r.Context(), actor, id, changes)
+	return 200, view, err
+}
+
+// actionStatus is 202 while the outcome at GitHub is not confirmed.
+func actionStatus(result ActionResult, confirmed int) int {
+	switch result.Action.Status {
+	case "pending", "unknown":
+		return 202
+	case "succeeded":
+		return confirmed
+	}
+	return 200
+}
+
+func (s *MergeService) openHTTP(w http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	var title string
+	if err := decodeText(w, r, map[string]*string{"title": &title}); err != nil {
+		return 0, nil, err
+	}
+	result, fresh, err := s.Open(r.Context(), actor, id, key, title)
+	confirmed := 200
+	if fresh {
+		confirmed = 201
+	}
+	return actionStatus(result, confirmed), result, err
+}
+
+func (s *MergeService) mergeHTTP(w http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	var method, head string
+	if err := decodeText(w, r, map[string]*string{"method": &method, "head_sha": &head}); err != nil {
+		return 0, nil, err
+	}
+	result, _, err := s.Merge(r.Context(), actor, id, key, method, head)
+	return actionStatus(result, 200), result, err
+}

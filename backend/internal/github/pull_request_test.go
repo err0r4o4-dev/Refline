@@ -1,0 +1,195 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"refline/backend/internal/apperr"
+	"refline/backend/internal/branch"
+)
+
+var _ branch.PullRequestProvider = (*API)(nil)
+
+const headSHA = "0123456789abcdef0123456789abcdef01234567"
+
+func pullJSON(change string) string {
+	body := map[string]any{"number": 7, "state": "open", "merged": false, "mergeable": nil, "updated_at": "2026-12-23T00:00:00Z", "merge_commit_sha": strings.Repeat("a", 40),
+		"commits": 2, "changed_files": 3, "head": map[string]any{"ref": "feature/x", "sha": headSHA, "repo": map[string]any{"id": 101}}, "base": map[string]any{"ref": "main"}}
+	if change != "" {
+		if err := json.Unmarshal([]byte(change), &body); err != nil {
+			panic(err)
+		}
+	}
+	encoded, _ := json.Marshal(body)
+	return string(encoded)
+}
+
+func reply(t *testing.T, method, path string, status int, body string, check func(*http.Request)) *API {
+	t.Helper()
+	return apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != method || r.URL.Path != path {
+			t.Errorf("request = %s %s, want %s %s", r.Method, r.URL.Path, method, path)
+		}
+		if check != nil {
+			check(r)
+		}
+		w.WriteHeader(status)
+		io.WriteString(w, body)
+	})
+}
+
+func TestPullRequestRead(t *testing.T) {
+	ctx := context.Background()
+	pull, err := reply(t, "GET", "/repos/acme/api/pulls/7", 200, pullJSON(""), nil).PullRequest(ctx, "token", "acme", "api", 7)
+	if err != nil || !pull.Open || pull.Merged || pull.Mergeable != nil || pull.HeadSHA != headSHA || pull.HeadBranch != "feature/x" || pull.BaseBranch != "main" ||
+		pull.HeadRepositoryID != 101 || pull.Commits != 2 || pull.Files != 3 || pull.UpdatedAt.IsZero() {
+		t.Fatalf("pull = %+v, %v", pull, err)
+	}
+	if pull.MergeSHA != "" {
+		t.Fatal("GitHub's test merge commit was reported as a merge")
+	}
+	merged, err := reply(t, "GET", "/repos/acme/api/pulls/7", 200, pullJSON(`{"state":"closed","merged":true,"merged_at":"2026-12-23T01:00:00Z","merged_by":{"id":42}}`), nil).PullRequest(ctx, "token", "acme", "api", 7)
+	if err != nil || merged.Open || !merged.Merged || merged.MergedBy != 42 || merged.MergeSHA != strings.Repeat("a", 40) || merged.MergedAt.IsZero() {
+		t.Fatalf("merged = %+v, %v", merged, err)
+	}
+	for _, change := range []string{`{"head":{"ref":"feature/x","sha":"bad"}}`, `{"number":0}`, `{"merged":true}`, `{"updated_at":null}`} {
+		if _, err := reply(t, "GET", "/repos/acme/api/pulls/7", 200, pullJSON(change), nil).PullRequest(ctx, "token", "acme", "api", 7); !errors.Is(err, apperr.ProviderUnavailable) {
+			t.Errorf("malformed %s = %v", change, err)
+		}
+	}
+}
+
+func TestFindOpenPullRequest(t *testing.T) {
+	check := func(r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("head") != "acme:feature/x" || q.Get("base") != "main" || q.Get("state") != "open" {
+			t.Errorf("query = %s", r.URL.RawQuery)
+		}
+	}
+	find := func(body string) error {
+		pull, err := reply(t, "GET", "/repos/acme/api/pulls", 200, body, check).FindOpenPullRequest(context.Background(), "token", "acme", "api", "feature/x", "main")
+		if err == nil && pull.Number != 7 {
+			t.Errorf("pull = %+v", pull)
+		}
+		return err
+	}
+	if err := find("[" + pullJSON("") + "]"); err != nil {
+		t.Fatal(err)
+	}
+	if err := find("[]"); !errors.Is(err, apperr.ProviderNotFound) {
+		t.Fatal(err)
+	}
+	// GitHub ignores a head filter it does not understand, so another branch must not be adopted.
+	if err := find("[" + pullJSON(`{"head":{"ref":"feature/other","sha":"`+headSHA+`"}}`) + "]"); !errors.Is(err, apperr.ProviderNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestCreatePullRequest(t *testing.T) {
+	create := func(status int, body string) error {
+		_, err := reply(t, "POST", "/repos/acme/api/pulls", status, body, func(r *http.Request) {
+			var sent map[string]any
+			json.NewDecoder(r.Body).Decode(&sent)
+			if len(sent) != 3 || sent["title"] != "REF-001 Login" || sent["head"] != "feature/x" || sent["base"] != "main" {
+				t.Errorf("body = %v", sent)
+			}
+		}).CreatePullRequest(context.Background(), "token", "acme", "api", "feature/x", "main", "REF-001 Login")
+		return err
+	}
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   error
+	}{
+		{201, pullJSON(""), nil},
+		{201, pullJSON(`{"base":{"ref":"other"}}`), apperr.ProviderUnavailable},
+		{201, `{}`, apperr.ProviderUnavailable},
+		{422, `{}`, apperr.ProviderRejected},
+		{403, `{}`, apperr.ProviderDenied},
+	} {
+		if err := create(tc.status, tc.body); !errors.Is(err, tc.want) {
+			t.Errorf("%d %s = %v, want %v", tc.status, tc.body, err, tc.want)
+		}
+	}
+}
+
+func TestMergePullRequest(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   error
+	}{
+		{200, `{"merged":true,"sha":"` + headSHA + `"}`, nil},
+		{200, `{"merged":false,"sha":"` + headSHA + `"}`, apperr.ProviderUnavailable},
+		{200, `{"merged":true,"sha":"short"}`, apperr.ProviderUnavailable},
+		{405, `{"message":"private-detail"}`, apperr.ProviderBlocked},
+		{409, `{}`, apperr.ProviderStale},
+		{403, `{}`, apperr.ProviderDenied},
+		{502, `{}`, apperr.ProviderUnavailable},
+	} {
+		sha, err := reply(t, "PUT", "/repos/acme/api/pulls/7/merge", tc.status, tc.body, func(r *http.Request) {
+			var sent map[string]any
+			json.NewDecoder(r.Body).Decode(&sent)
+			if sent["sha"] != headSHA || sent["merge_method"] != "squash" {
+				t.Errorf("body = %v", sent)
+			}
+		}).MergePullRequest(context.Background(), "token", "acme", "api", 7, "squash", headSHA)
+		if !errors.Is(err, tc.want) || (tc.want == nil && sha != headSHA) {
+			t.Errorf("%d = %q, %v, want %v", tc.status, sha, err, tc.want)
+		}
+		if refused := apperr.Refused(err); err != nil && refused != (tc.status >= 400 && tc.status < 500) {
+			t.Errorf("%d refused = %t", tc.status, refused)
+		}
+	}
+	if _, err := reply(t, "GET", "/repos/acme/api", 409, `{}`, nil).Repository(context.Background(), "token", "acme", "api"); !errors.Is(err, apperr.ProviderRejected) {
+		t.Fatalf("409 outside a merge = %v", err)
+	}
+}
+
+func TestPullRequestChanges(t *testing.T) {
+	commit := `{"sha":"` + headSHA + `","commit":{"message":"` + strings.Repeat("ก", 250) + `\n\nbody","author":{"name":"Alice"}},"author":{"login":"alice"}}`
+	files := make([]string, 300)
+	for i := range files {
+		files[i] = fmt.Sprintf(`{"filename":"f%d","status":"modified","additions":1,"deletions":2}`, i)
+	}
+	compared, err := reply(t, "GET", "/repos/acme/api/compare/main...feature/x", 200, `{"total_commits":120,"commits":[`+commit+`],"files":[`+strings.Join(files, ",")+`]}`, nil).
+		Compare(context.Background(), "token", "acme", "api", "main", "feature/x")
+	if err != nil || compared.TotalCommits != 120 || len(compared.Commits) != 1 || len(compared.Files) != 100 || compared.TotalFiles != 300 || !compared.FilesTruncated {
+		t.Fatalf("compare = %d commits, %d files, %v", len(compared.Commits), len(compared.Files), err)
+	}
+	if got := compared.Commits[0]; []rune(got.Title)[0] != 'ก' || len([]rune(got.Title)) != 200 || got.Author != "alice" {
+		t.Fatalf("commit = %+v", got)
+	}
+	api := apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("per_page") != "100" {
+			t.Errorf("query = %s", r.URL.RawQuery)
+		}
+		if strings.HasSuffix(r.URL.Path, "/commits") {
+			io.WriteString(w, "["+commit+"]")
+		} else {
+			io.WriteString(w, "["+files[0]+"]")
+		}
+	})
+	listed, err := api.PullRequestChanges(context.Background(), "token", "acme", "api", 7)
+	if err != nil || len(listed.Commits) != 1 || len(listed.Files) != 1 || listed.Files[0].Path != "f0" || listed.Files[0].Deletions != 2 {
+		t.Fatalf("changes = %+v, %v", listed, err)
+	}
+}
+
+func TestMergeMethods(t *testing.T) {
+	methods, err := reply(t, "GET", "/repos/acme/api", 200, `{"allow_rebase_merge":true,"allow_merge_commit":true,"allow_squash_merge":false}`, nil).MergeMethods(context.Background(), "token", "acme", "api")
+	if err != nil || !slices.Equal(methods, []string{"merge", "rebase"}) {
+		t.Fatalf("methods = %v, %v", methods, err)
+	}
+	methods, err = reply(t, "GET", "/repos/acme/api", 200, `{"id":101}`, nil).MergeMethods(context.Background(), "token", "acme", "api")
+	if err != nil || !slices.Equal(methods, []string{"merge", "squash", "rebase"}) {
+		t.Fatalf("methods without settings = %v, %v", methods, err)
+	}
+}

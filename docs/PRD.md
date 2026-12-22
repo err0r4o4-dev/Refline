@@ -32,6 +32,18 @@ The role matrix and GitHub access requirements are defined in [Security](SECURIT
 | R11 | Themes and responsive UX | Light, Dark and System themes apply to all surfaces. Input actions open modals; desktop task details use the reference right panel. |
 | R12 | Settings | Authorized users manage workspace details and allowed naming convention. Personal profile can change theme preference. |
 
+### Phase 10 requirements
+
+Approved on 2026-12-23 and not implemented yet. See the [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md).
+
+| ID | Requirement | Acceptance criteria |
+| --- | --- | --- |
+| R13 | Merge | A member with push access opens a pull request for a branch created by Refline, reviews its commits, files and conflicts, chooses an allowed merge method and confirms the merge. Refline reports a merge only after GitHub confirms it, then offers to move the task to Done. |
+| R14 | CI results | The merge dialog shows failed, running, passed, missing or unavailable checks. A failure warns without blocking, unless GitHub blocks the merge. |
+| R15 | Merges outside Refline | A pull request merged on GitHub for a tracked branch updates its status in Refline. |
+| R16 | Branch deletion | A member with push access can delete a merged branch after confirmation. Deletion is refused if the branch has newer commits, is the default branch or is the base of an open pull request. |
+| R17 | Notifications | Owner/Admin can send selected events to one Discord and one Slack channel. All events are off by default, and a delivery failure never affects a merge. |
+
 ## Tasks
 
 | Field | Definition |
@@ -92,7 +104,7 @@ Popup forms are the standard for all create/edit actions. Use centered dialogs o
 
 ## Excluded from MVP
 
-AI code generation, commit message generation, automated commit, push commands, automated push, pull request management and AI code review are outside the agreed scope. Realtime collaboration, comments, sprint management, calendar and analytics are future candidates.
+AI code generation, commit message generation, automated commit, push commands, automated push, pull request review and AI code review are outside the agreed scope. Opening and merging pull requests for branches created by Refline was added in Phase 10. Automatic merging, merge queues and resolving conflicts inside Refline remain excluded. Realtime collaboration, comments, sprint management, calendar and analytics are future candidates.
 
 ## MVP release acceptance
 

@@ -1,0 +1,47 @@
+-- name: ReserveBranchAction :one
+INSERT INTO branch_actions (id, workspace_id, branch_id, pull_request_id, kind, expected_sha, method, idempotency_key, request_fingerprint, requested_by)
+VALUES (sqlc.arg(id), sqlc.arg(workspace_id), sqlc.arg(branch_id), sqlc.narg(pull_request_id), sqlc.arg(kind), sqlc.narg(expected_sha), sqlc.narg(method), sqlc.arg(idempotency_key), sqlc.arg(request_fingerprint), sqlc.arg(requested_by))
+ON CONFLICT DO NOTHING RETURNING *;
+
+-- name: GetBranchActionByKey :one
+SELECT * FROM branch_actions WHERE workspace_id = $1 AND idempotency_key = $2;
+
+-- name: LatestBranchAction :one
+SELECT * FROM branch_actions WHERE workspace_id = $1 AND branch_id = $2 ORDER BY id DESC LIMIT 1;
+
+-- name: UnresolvedBranchAction :one
+-- A pending action younger than a minute can still be running. "expired" allows treating an absent result as not applied.
+SELECT sqlc.embed(a), (a.attempted_at < now() - interval '60 seconds')::boolean AS expired FROM branch_actions a
+WHERE a.workspace_id = $1 AND a.branch_id = $2
+AND (a.status = 'unknown' OR (a.status = 'pending' AND a.attempted_at < now() - interval '60 seconds'));
+
+-- name: FinishBranchAction :one
+UPDATE branch_actions SET status = sqlc.arg(status), error_code = sqlc.narg(error_code),
+    pull_request_id = COALESCE(sqlc.narg(pull_request_id), pull_request_id), updated_at = now()
+WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) AND status IN ('pending', 'unknown')
+RETURNING *;
+
+-- name: UpsertPullRequest :one
+-- A merged row is final and late reports are ignored. No row is returned for an ignored report.
+INSERT INTO pull_requests (id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at)
+VALUES (sqlc.arg(id), sqlc.arg(workspace_id), sqlc.arg(branch_id), sqlc.arg(repository_id), sqlc.arg(number), sqlc.arg(state), sqlc.arg(head_sha), sqlc.narg(merge_sha), sqlc.narg(merged_at), sqlc.narg(merged_by), sqlc.arg(provider_updated_at))
+ON CONFLICT (repository_id, number) DO UPDATE SET state = excluded.state, head_sha = excluded.head_sha, merge_sha = excluded.merge_sha,
+    merged_at = excluded.merged_at, merged_by = excluded.merged_by, provider_updated_at = excluded.provider_updated_at, updated_at = now()
+WHERE pull_requests.branch_id = excluded.branch_id AND pull_requests.state <> 'merged'
+AND (excluded.state = 'merged' OR excluded.provider_updated_at >= pull_requests.provider_updated_at)
+RETURNING *;
+
+-- name: GetPullRequestByNumber :one
+SELECT * FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND number = $3;
+
+-- name: CurrentPullRequests :many
+SELECT DISTINCT ON (branch_id) * FROM pull_requests
+WHERE workspace_id = sqlc.arg(workspace_id) AND branch_id = ANY(sqlc.arg(branch_ids)::uuid[])
+ORDER BY branch_id, (state = 'open') DESC, number DESC;
+
+-- name: FindMemberIDByGitHubID :one
+SELECT u.id FROM users u JOIN workspace_members m ON m.user_id = u.id
+WHERE m.workspace_id = $1 AND u.github_id = $2 AND m.removed_at IS NULL;
+
+-- name: GetPullRequest :one
+SELECT * FROM pull_requests WHERE workspace_id = $1 AND id = $2;

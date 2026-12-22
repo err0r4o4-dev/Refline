@@ -162,13 +162,25 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	branch.NewService(pool, repositories, &fixtureNamingProvider{}, "LLM-Model", 4, logger).Register(router, membership)
 	refs := domainBranchRefs{&fixtureBranchRefs{refs: map[string]string{}, loseResponse: true}}
 	branch.NewCreationService(pool, repositories, refs, logger).WithSharedLimit(sharedLimit).Register(router, membership)
+	clean := true
+	pulls := &fixturePullRequests{fixtureBranchRefs: refs.fixtureBranchRefs, pulls: map[int64]*repository.PullRequest{}, ahead: 1, mergeable: &clean, methods: []string{"merge", "squash"}}
+	branch.NewMergeService(pool, repositories, pulls, logger).WithSharedLimit(sharedLimit).Register(router, membership)
 	activity.NewService(pool, repositories, logger).Register(router, membership)
 	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).Register(router)
 	server := httptest.NewServer(router)
 	defer server.Close()
 	// Loopback-only fixture hook. A workspace can no longer be created without GitHub, so this restores the
 	// pre-opt-in state of a connected workspace: manual membership plus one member GitHub does not know.
+	// The second hook sets what GitHub reports about conflicts.
 	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/mergeable" {
+			mergeable := r.URL.Query().Get("value") == "true"
+			pulls.lock.Lock()
+			pulls.mergeable = &mergeable
+			pulls.lock.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		workspaceID, err := uuid.Parse(r.URL.Query().Get("workspace"))
 		extra, extraErr := uuid.Parse(r.URL.Query().Get("member"))
 		if r.Method != http.MethodPost || r.URL.Path != "/legacy-workspace" || err != nil || extraErr != nil {
@@ -200,5 +212,8 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	defer refs.mu.Unlock()
 	if refs.calls != 4 {
 		t.Fatalf("provider create calls = %d, want 4", refs.calls)
+	}
+	if pulls.creates != 2 || pulls.merges != 2 {
+		t.Fatalf("provider pull request calls = %d created, %d merged, want 2 each", pulls.creates, pulls.merges)
 	}
 }

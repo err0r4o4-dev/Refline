@@ -16,7 +16,7 @@ export type Activity = components['schemas']['Activity'];
 export type PanelProps = {workspaceId:string;githubManaged?:boolean;role:Workspace['role'];profile:Profile;onProfile:(profile:Profile)=>void};
 
 export class APIError extends Error {
-  constructor(public readonly status:number,message:string) { super(message); }
+  constructor(public readonly status:number,message:string,public readonly code='') { super(message); }
 }
 
 export async function api<T>(path:string,options?:{method?:string;body?:unknown;csrf?:string;idempotencyKey?:string}):Promise<T> {
@@ -27,11 +27,11 @@ export async function api<T>(path:string,options?:{method?:string;body?:unknown;
   const response=await fetch(`/api/v1/${path}`,{method:options?.method??'GET',headers,body:options?.body===undefined?undefined:JSON.stringify(options.body),credentials:'same-origin',cache:'no-store'});
   if (!response.ok) {
     const fallback='Something went wrong. Please try again.';
-    let message=fallback;
+    let message=fallback,code='';
     if (response.headers.get('content-type')?.includes('application/json')) {
-      try { const body:unknown=await response.json();if (typeof body==='object' && body!==null && 'message' in body && typeof body.message==='string') message=body.message; } catch { }
+      try { const body:unknown=await response.json();if (typeof body==='object' && body!==null) { if ('message' in body && typeof body.message==='string') message=body.message; if ('code' in body && typeof body.code==='string') code=body.code; } } catch { }
     }
-    throw new APIError(response.status,message);
+    throw new APIError(response.status,message,code);
   }
   if (response.status===204) return undefined as T;
   return await response.json() as T;

@@ -102,6 +102,7 @@ func run(logger *slog.Logger) error {
 	}
 	branch.NewService(pool, repositories, namingProvider, aiConfig.Model, aiConfig.DailyLimit, logger).WithGlobalLimit(aiConfig.GlobalDailyLimit).Register(router, requireMembership)
 	branch.NewCreationService(pool, repositories, api, logger).WithSharedLimit(sharedLimit).Register(router, requireMembership)
+	branch.NewMergeService(pool, repositories, api, logger).WithSharedLimit(sharedLimit).Register(router, requireMembership)
 	member.NewService(pool, api, authService, logger).WithSharedLimit(sharedLimit).Register(router, requireMembership)
 	activity.NewService(pool, repositories, logger).Register(router, requireMembership)
 	webhook.NewHandler(pool, appConfig.WebhookSecret, logger).Register(router)

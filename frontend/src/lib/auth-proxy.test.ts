@@ -158,3 +158,17 @@ it('forwards GitHub management POST only',async()=>{
   expect((await forwardBrowserAPI(new Request(url,{method:'GET'}),segments,origin,fetcher)).status).toBeGreaterThanOrEqual(400);
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it('forwards the merge view and both pull request changes',async()=>{
+  const id='019abc00-0000-7000-8000-000000000002';
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response('{}',{status:200,headers:{'content-type':'application/json'}}));
+  const send=async(method:string,action:string)=>(await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/branches/${id}/${action}`,{method,headers:{'idempotency-key':id},...(method==='GET'?{}:{body:'{}'})}),['branches',id,action.split('?')[0]],origin,fetcher)).status;
+  expect(await send('GET','merge?changes=false')).toBe(200);
+  expect(String(fetcher.mock.calls[0][0])).toBe(`${origin}/api/v1/branches/${id}/merge?changes=false`);
+  expect(await send('POST','merge')).toBe(200);
+  expect(new Headers(fetcher.mock.calls[1][1]?.headers).get('idempotency-key')).toBe(id);
+  expect(await send('POST','pull-request')).toBe(200);
+  expect(await send('GET','pull-request')).toBe(405);
+  expect(await send('DELETE','merge')).toBe(405);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
