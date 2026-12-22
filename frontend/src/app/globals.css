@@ -498,9 +498,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .loading-spinner { animation: loading-spin 2.4s linear infinite; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .icon-button, .primary-button, .secondary-button, .toolbar-button, .sidebar-nav a, .task-card { transition: background-color 150ms, border-color 150ms; }
-}
 
 /* Cards, rows and chips shared by the workspace screens */
 .panel-card { min-width: 0; padding: var(--inset); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow-wrap: anywhere; }
@@ -757,7 +754,7 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .workspace-list-bar .task-view-toggle { flex-wrap: nowrap; }
 .workspace-list-bar .task-view-toggle button { padding: 3px 8px; }
 .workspace-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--gap); }
-.workspace-card { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: var(--inset); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow-wrap: anywhere; transition: border-color 150ms; }
+.workspace-card { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: var(--inset); border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow-wrap: anywhere; }
 .workspace-card:hover { border-color: var(--control-border); }
 .workspace-card:has(h3 a:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .workspace-card h3 { font-weight: 600; line-height: 1.35; }
@@ -795,3 +792,40 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .input-action { position: relative; display: flex; align-items: center; }
 .input-action input { width: 100%; padding-right: 108px; }
 .input-action button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); min-height: 0; height: calc(100% - 8px); padding: 0 10px; }
+
+/* Micro-interactions. Color and opacity feedback always runs; movement only without a reduced-motion preference.
+   Uses the separate scale and translate properties so it never overrides an element's own transform. */
+:root { --ease-out: cubic-bezier(.23, 1, .32, 1); }
+:is(.icon-button, .primary-button, .secondary-button, .danger-button, .toolbar-button, .task-view-toggle button, .status-tabs button, .filter-chips button, .tabs button, .task-add, .task-title-button, .sidebar-nav a, .workspace-switcher-trigger, .workspace-switcher-item, .workspace-account-trigger, .workspace-account-signout, .breadcrumb-repository, .card-header > a, .overview-tasks a, .back-link, .task-card, .task-table li, .workspace-card) {
+  transition: color 150ms, background-color 150ms, border-color 150ms, box-shadow 150ms, filter 150ms, opacity 150ms, scale 120ms var(--ease-out);
+}
+.danger-button:hover:not(:disabled) { filter: brightness(1.12); }
+.task-card[data-dragging] { opacity: .5; }
+
+/* Dropdowns and the filter bar stay mounted, so they fade both ways. Closing is faster than opening. */
+:is(.workspace-switcher-panel, .workspace-account-panel, .task-filters) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out), scale 160ms var(--ease-out); }
+:is(.workspace-switcher-panel, .workspace-account-panel) { transform-origin: top; }
+.workspace-account-panel { transform-origin: top right; }
+:is(.workspace-switcher-panel, .workspace-account-panel)[hidden] { opacity: 0; pointer-events: none; transition-duration: 100ms; transition-property: opacity, translate, scale, display; transition-behavior: allow-discrete; }
+@starting-style { :is(.workspace-switcher-panel, .workspace-account-panel, .task-filters):not([hidden]) { opacity: 0; } }
+
+/* Mounted on open and unmounted on close, so these only animate in. */
+.workspace-dialog, .workspace-dialog::backdrop { transition: opacity 200ms var(--ease-out), translate 200ms var(--ease-out), scale 200ms var(--ease-out); }
+/* Clip, unlike hidden, keeps the panel sticky while it slides in from past the page edge. */
+.tasks-panel.has-detail { overflow-x: clip; }
+:is(.task-detail, .member-name-pop) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out); }
+@starting-style {
+  .workspace-dialog[open], .workspace-dialog[open]::backdrop, .task-detail, .member-name-pop { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.icon-button, .primary-button, .secondary-button, .danger-button, .toolbar-button:not(:has(select)), .task-view-toggle button, .status-tabs button, .filter-chips button, .workspace-switcher-trigger, .workspace-account-trigger):active:not(:disabled, [aria-disabled='true']) { scale: .97; }
+  :is(.workspace-switcher-panel, .workspace-account-panel)[hidden] { translate: 0 -4px; scale: .97; }
+  @starting-style {
+    :is(.workspace-switcher-panel, .workspace-account-panel):not([hidden]) { translate: 0 -4px; scale: .97; }
+    .task-filters:not([hidden]), .member-name-pop { translate: 0 -4px; }
+    .task-detail { translate: 12px 0; }
+    .workspace-dialog[open] { translate: 0 8px; scale: .97; }
+    .workspace-dialog.nav-drawer[open] { translate: -100% 0; scale: none; }
+  }
+}
