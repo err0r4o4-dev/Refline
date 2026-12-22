@@ -114,7 +114,7 @@ Planned for Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pu
 
 ## Naming policy
 
-Default template `{type}/{task_number}-{slug}`. A workspace may configure a template using only these placeholders, each at most once, separated by permitted literal characters. Require `{task_number}` and `{slug}`, and preserve a predictable machine-safe output. Default display padding is three digits minimum. Type values are feature, fix, hotfix, refactor, docs, test and chore.
+Default template `{type}/{slug}`, for example `fix/login`. A workspace may configure a template using only these placeholders, each at most once, separated by permitted literal characters. Require `{slug}` and at least one of `{type}` and `{task_number}`. The task number is sent to the naming provider only when the template contains it. Names without a number can collide, and branch creation rejects a name that is already reserved. Preserve a predictable machine-safe output. Task number padding is three digits minimum. Type values are feature, fix, hotfix, refactor, docs, test and chore.
 
 Proposed MVP validation supports lowercase ASCII target branch names built from alphanumeric segments, hyphens, underscores and slash separators. Require a leading alphanumeric character, prevent empty segments, leading/trailing separators, reserved refs, and provider-invalid names. Apply the Git ref validation and repository policy in addition to this conservative grammar. Limit to 128 characters. Existing base branch names are selected from the authorized repository and are validated separately as Git refs.
 

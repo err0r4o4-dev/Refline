@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation,useQueryClient } from '@tanstack/react-query';
-import { useDeferredValue,useState,useSyncExternalStore } from 'react';
+import { useDeferredValue,useState,useSyncExternalStore,type MouseEvent } from 'react';
 import { AvatarGroup } from '@/components/avatar';
 import { ConfirmDialog,Dialog } from '@/components/dialog';
 import { Icon,type IconName } from '@/components/icon';
@@ -98,8 +98,13 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
   function taskRepo(task:Task){const found=repositories.items.find(item=>item.id===task.repository_id);return found?`${found.owner_name}/${found.repo_name}`:t('branchDlg.repository');}
   function people(task:Task){return task.assignee_ids.map(id=>{const user=members.items.find(item=>item.user.id===id)?.user;return {id,name:user?.username??t('task.assignee'),imageUrl:user?.avatar_url};});}
   function closeDetail(id:string){setSelected(null);setExpanded(false);document.getElementById(`task-${id}`)?.focus();}
+  // The title button stays the keyboard and screen reader target; this only widens the pointer area.
+  function openFromCard(event:MouseEvent<HTMLElement>,id:string){
+    if((event.target as Element).closest('button,select')||window.getSelection()?.isCollapsed===false)return;
+    setSelected(id);
+  }
   function statusSelect(task:Task,name:string){return <select aria-label={name} value={task.status} disabled={move.isPending} onChange={event=>moveTask(task,event.target.value as Status)}>{statuses.map(value=><option key={value} value={value}>{t(taskStatusKeys[value])}</option>)}</select>;}
-  function card(task:Task){return <article key={task.id} className="task-card" data-task-type={task.task_type??undefined} data-selected={task.id===selected||undefined} data-dragging={task.id===dragged||undefined} draggable={editable(task)&&!move.isPending} onDragStart={event=>{event.dataTransfer.setData('text/plain',task.id);event.dataTransfer.effectAllowed='move';setDragged(task.id);}} onDragEnd={()=>setDragged(null)} onDragOver={event=>{if(dragged){event.preventDefault();event.stopPropagation();}}} onDrop={event=>{event.preventDefault();event.stopPropagation();drop(task.status,task);}}>
+  function card(task:Task){return <article key={task.id} className="task-card" data-task-type={task.task_type??undefined} data-selected={task.id===selected||undefined} data-dragging={task.id===dragged||undefined} draggable={editable(task)&&!move.isPending} onClick={event=>openFromCard(event,task.id)} onDragStart={event=>{event.dataTransfer.setData('text/plain',task.id);event.dataTransfer.effectAllowed='move';setDragged(task.id);}} onDragEnd={()=>setDragged(null)} onDragOver={event=>{if(dragged){event.preventDefault();event.stopPropagation();}}} onDrop={event=>{event.preventDefault();event.stopPropagation();drop(task.status,task);}}>
     <div className="task-card-meta"><span>{task.display_id}</span><PriorityBadge priority={task.priority}/></div>
     <button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={t('tasks.openLabel',{id:task.display_id,title:task.title})} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>
     {task.task_type&&<TaskTypeBadge type={task.task_type}/>}
@@ -110,7 +115,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;branchTemplate:string;
       {task.assignee_ids.length?<AvatarGroup people={people(task)} max={3} label={t('tasks.assignees')}/>:<span>{t('task.unassigned')}</span>}
     </div>
   </article>;}
-  function row(task:Task){return <li key={task.id} className="task-card task-row" data-selected={task.id===selected||undefined} data-done={task.status==='done'||undefined}>
+  function row(task:Task){return <li key={task.id} className="task-card task-row" data-selected={task.id===selected||undefined} data-done={task.status==='done'||undefined} onClick={event=>openFromCard(event,task.id)}>
     <span className="item-meta">{task.display_id}</span>
     <div className="row-title"><button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={t('tasks.openLabel',{id:task.display_id,title:task.title})} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>{task.task_type&&<TaskTypeBadge type={task.task_type}/>}<span className="item-meta">{repositoryNotice(task)??taskRepo(task)}</span></div>
     <span className="task-status-control chip"><StatusIcon status={task.status}/>{editable(task)?statusSelect(task,t('tasks.statusOf',{id:task.display_id})):t(taskStatusKeys[task.status])}</span>

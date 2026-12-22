@@ -40,6 +40,29 @@ func TestSuggestOpenAIProtocol(t *testing.T) {
 	}
 }
 
+func TestSuggestSendsTaskNumberOnlyWhenTemplateUsesIt(t *testing.T) {
+	for template, want := range map[string]bool{"{type}/{slug}": false, "{type}/{task_number}-{slug}": true} {
+		adapter := NewClient("https://router.example/v1", "fixture-key", "LLM-Model", time.Second)
+		adapter.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+			var body struct{ Messages []struct{ Content string } }
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			var data map[string]any
+			if err := json.Unmarshal([]byte(body.Messages[1].Content), &data); err != nil {
+				t.Fatal(err)
+			}
+			if _, sent := data["task_number"]; sent != want {
+				t.Errorf("template %q: task number sent=%v, want %v", template, sent, want)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"branch_name\":\"fix/login\"}"},"finish_reason":"stop"}]}`))}, nil
+		})
+		if _, err := adapter.Suggest(context.Background(), Input{Title: "Fix login", TaskNumber: 24, Type: "fix", Template: template}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestSuggestRejectsInvalidResponses(t *testing.T) {
 	for _, body := range []string{`{}`, `{"choices":[{"message":{"content":"not json"}}]}`, `{"choices":[{"message":{"content":"{\"branch_name\":\"fix/024-login\",\"extra\":true}"},"finish_reason":"stop"}]}`} {
 		adapter := NewClient("https://router.example/v1", "fixture-key", "LLM-Model", time.Second)

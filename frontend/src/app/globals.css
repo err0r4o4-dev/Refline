@@ -394,7 +394,9 @@ body {
 .task-card[data-task-type] { border-inline-start: 3px solid var(--task-type-color); }
 .task-type-badge { display: inline-flex; align-items: center; gap: 5px; width: fit-content; max-width: 100%; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--task-type-color) 15%, var(--surface)); color: var(--text); font-size: .82rem; font-weight: 550; }
 .task-type-badge::before { content: ''; width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--task-type-color); }
-.task-card[draggable='true'] { cursor: grab; }
+.task-card { cursor: pointer; }
+.task-card:hover .task-title-button { color: var(--accent-text); }
+.task-card:active:not(:has(select:active)) { background: var(--surface-muted); }
 .task-card-meta, .task-card-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; color: var(--text-muted); font-size: .86rem; }
 .task-card-footer { margin-top: auto; }
 .task-card-footer .avatar-group { margin-left: auto; }
@@ -821,6 +823,7 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 a.chip:hover { border-color: currentColor; }
 a.chip:active, .merge-changes summary:active { opacity: .75; }
 .task-card[data-dragging] { opacity: .5; }
+.task-row:active:not(:has(select:active)) { opacity: .75; }
 
 /* Dropdowns and the filter bar stay mounted, so they fade both ways. Closing is faster than opening. */
 :is(.workspace-switcher-panel, .workspace-account-panel, .task-filters) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out), scale 160ms var(--ease-out); }

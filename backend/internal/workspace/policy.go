@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	DefaultTemplate = "{type}/{task_number}-{slug}"
+	DefaultTemplate = "{type}/{slug}"
 	// Leaves room for the type, task number and slug within the 128-character branch name limit.
 	maxTemplateLiterals = 64
 )
@@ -58,7 +58,8 @@ func manageableRole(role string, allowAdmin bool) bool {
 }
 
 func validateTemplate(template string) error {
-	if len(template) > 128 || strings.Count(template, "{task_number}") != 1 || strings.Count(template, "{slug}") != 1 || strings.Count(template, "{type}") > 1 {
+	types, numbers := strings.Count(template, "{type}"), strings.Count(template, "{task_number}")
+	if len(template) > 128 || strings.Count(template, "{slug}") != 1 || types > 1 || numbers > 1 || types+numbers == 0 {
 		return errors.New("invalid naming template placeholders")
 	}
 	literals := placeholder.Split(template, -1)
