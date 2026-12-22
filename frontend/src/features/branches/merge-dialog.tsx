@@ -21,6 +21,11 @@ type Method=components['schemas']['BranchMerge']['method'];
 type Change={path:'pull-request';body:components['schemas']['PullRequestCreate']}|{path:'merge';body:components['schemas']['BranchMerge']};
 
 const methodKeys:Record<Method,MessageKey>={merge:'merge.method.merge',squash:'merge.method.squash',rebase:'merge.method.rebase'};
+// Conventional Commits has no hotfix type and shortens feature. The other task types already match.
+function pullRequestTitle({task_type:type,display_id,title}:Task) {
+  const prefix=type==='feature'?'feat: ':type==='hotfix'?'fix: ':type?`${type}: `:'';
+  return `${prefix}${display_id} ${title}`.slice(0,256);
+}
 const pollInterval=2000,pollLimit=20000;
 
 // Stable API codes are explained in the current language. Anything else keeps the server's message.
@@ -38,7 +43,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const path=`branches/${branch.id}/merge`;
   const queryKey=['branch-merge',profile.user.id,branch.id];
   const query=useQuery({queryKey,queryFn:()=>api<MergeView>(path),gcTime:0,staleTime:Infinity,retry:false});
-  const [title,setTitle]=useState(`${task.display_id} ${task.title}`.slice(0,256));
+  const [title,setTitle]=useState(()=>pullRequestTitle(task));
   const [chosen,setChosen]=useState<Method|null>(null);
   const [busy,setBusy]=useState<Change['path']|null>(null);
   const [notice,setNotice]=useState<MessageKey|null>(null);

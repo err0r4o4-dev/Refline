@@ -78,6 +78,20 @@ it('opens a pull request with an editable title and shows commit text literally'
   expect(button('Merge into main').disabled).toBe(false);
 });
 
+it.each([
+  ['feature','feat: REF-024 Fix login'],
+  ['fix','fix: REF-024 Fix login'],
+  ['hotfix','fix: REF-024 Fix login'],
+  ['refactor','refactor: REF-024 Fix login'],
+  ['docs','docs: REF-024 Fix login'],
+  ['test','test: REF-024 Fix login'],
+  ['chore','chore: REF-024 Fix login'],
+  [null,'REF-024 Fix login'],
+] as const)('starts the pull request title from task type %s',async(task_type,expected)=>{
+  await show(none,{task:{...task,task_type}});
+  expect(screen.getByLabelText<HTMLInputElement>('Pull request title').value).toBe(expected);
+});
+
 it('polls while GitHub checks for conflicts and stops after 20 seconds',async()=>{
   vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
   await show({...open,mergeability:'checking'});

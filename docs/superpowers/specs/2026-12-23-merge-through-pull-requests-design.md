@@ -76,7 +76,7 @@ Method           (o) Merge commit  ( ) Squash
 
 Rules for this flow:
 
-- The pull request title defaults to the task key and title and stays editable, because a pull request on a public repository exposes it. The task description is never sent. **(proposed)**
+- The pull request title defaults to `<type>: <task key> <task title>`, for example `feat: REF-024 Add Google login`, and stays editable. `feature` becomes `feat`, `hotfix` becomes `fix`, and an unclassified task has no prefix. The title is reviewed before sending, because a pull request on a public repository exposes it. The task description is never sent. **(proposed)**
 - If other branches of the task are not merged, the Done offer says how many remain. **(proposed)**
 - Moving to Done uses the existing task update endpoint with its version check.
 - Dialogs replace each other. They do not nest.
