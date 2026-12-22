@@ -2,7 +2,7 @@
 import { act,cleanup,fireEvent,render,screen } from '@testing-library/react';
 import { afterEach,beforeAll,beforeEach,expect,it,vi } from 'vitest';
 import { BranchNameDialog } from './branch-name-dialog';
-import type { Repository } from '../auth/api';
+import { APIError,type Repository } from '../auth/api';
 import type { Task } from '../tasks/task-model';
 import { usePages } from '@/lib/use-pages';
 import type { components } from '@/lib/api-types';
@@ -97,4 +97,36 @@ it('creates directly and keeps the same key after a failed request',async()=>{
   expect(onCreate.mock.calls[0]).toEqual(onCreate.mock.calls[1]);
   expect(onCreate.mock.calls[0][0]).toEqual({repository_id:'repo',base_branch:'main',branch_name:'fix/024-login'});
   expect(screen.queryByRole('button',{name:'Copy switch command'})).toBeNull();
+});
+
+it('lowercases typed names and keeps the caret in place',()=>{
+  render(<BranchNameDialog task={task} template="{type}/{slug}" repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
+  const input=screen.getByLabelText<HTMLInputElement>('Branch name');
+  fireEvent.change(input,{target:{value:'fix/Login-page',selectionStart:5,selectionEnd:5}});
+  expect(input.value).toBe('fix/login-page');
+  expect(input.selectionStart).toBe(5);
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(false);
+});
+
+const reserved=()=>Promise.reject(new APIError(409,'This branch name already has a recorded operation','branch_reserved'));
+const conflicting=()=>Promise.resolve({id:'operation',status:'conflict',repository_id:'repo',branch_name:'fix/login',base_branch:'main',html_url:null} as components['schemas']['Branch']);
+it.each([['used before in Refline',reserved,/already been used in Refline/],['present on GitHub',conflicting,/already exists on GitHub/]])('returns to the name field when the name is %s',async(_,outcome,text)=>{
+  const onCreate=vi.fn(outcome);
+  render(<BranchNameDialog task={task} template="{type}/{slug}" repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={onCreate} onRefresh={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/login'}});
+  fireEvent.click(screen.getByRole('button',{name:'Create branch'}));
+  const alert=await screen.findByText(text);
+  const input=screen.getByLabelText<HTMLInputElement>('Branch name');
+  expect(input.value).toBe('fix/login');
+  expect(input.getAttribute('aria-invalid')).toBe('true');
+  expect(input.getAttribute('aria-describedby')).toBe(alert.id);
+  expect(document.activeElement).toBe(input);
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(true);
+  fireEvent.change(input,{target:{value:'fix/login-2'}});
+  expect(screen.queryByText(text)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Create branch'}));
+  await screen.findByText(text);
+  expect(onCreate.mock.calls).toHaveLength(2);
+  const keys=(onCreate.mock.calls as unknown as [unknown,string][]).map(call=>call[1]);
+  expect(keys[0]).not.toBe(keys[1]);
 });

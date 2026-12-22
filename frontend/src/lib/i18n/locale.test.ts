@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { expect,it } from 'vitest';
 import { en } from './messages/en';
 import { th } from './messages/th';
-import { defaultLocale,parseLocale,translate } from './locale';
+import { defaultLocale,msg,parseLocale,translate,translator } from './locale';
 
 it.each([['th','th'],['en','en'],['fr',defaultLocale],[undefined,defaultLocale],['constructor',defaultLocale],['TH',defaultLocale]])('parses %s as %s',(value,expected)=>{
   expect(parseLocale(value)).toBe(expected);
@@ -30,4 +31,15 @@ it('formats dates and relative times in Thai without switching to the Buddhist c
   const item={id:'1',created_at:now.toISOString()} as never;
   expect(groupByDay([item],now,'th')[0].label).toBe(th['activity.today']);
   expect(groupByDay([item],now)[0].label).toBe(en['activity.today']);
+});
+
+it('shows AI naming failures from the API in the current language',()=>{
+  const source=readFileSync(new URL('../../../../backend/internal/branch/http.go',import.meta.url),'utf8');
+  for(const key of ['branchDlg.error.aiLimit','branchDlg.error.aiUnavailable','branchDlg.error.aiInvalid'] as const){
+    // The API sends English text with codes it shares with other failures, so the English entry must match it exactly.
+    expect(source).toContain(`"${en[key]}"`);
+    expect(msg(translator('th'),en[key])).toBe(th[key]);
+    expect(msg(translator('en'),en[key])).toBe(en[key]);
+  }
+  expect(msg(translator('th'),'Unlisted message')).toBe('Unlisted message');
 });

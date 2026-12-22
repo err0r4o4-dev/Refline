@@ -28,10 +28,13 @@ export function isMessageKey(value:string):value is MessageKey { return Object.h
 
 // Validation and thrown errors carry a message key so they can be shown in the current language.
 // The generic API fallback text is mapped too, because the API client has no access to the language.
+// AI naming failures share their API codes with other failures, so they are recognized by their exact English text.
+const apiTexts:MessageKey[]=['error.generic','branchDlg.error.aiLimit','branchDlg.error.aiUnavailable','branchDlg.error.aiInvalid'];
+
 export function msg(t:Translate,message?:string|null):string {
   if(!message)return '';
-  if(message===en['error.generic'])return t('error.generic');
-  return isMessageKey(message)?t(message):message;
+  const key=apiTexts.find(item=>en[item]===message)??message;
+  return isMessageKey(key)?t(key):key;
 }
 
 export function translator(locale:Locale):Translate {

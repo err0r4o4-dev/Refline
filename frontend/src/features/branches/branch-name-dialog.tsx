@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef,useState } from 'react';
+import { useRef,useState,type ChangeEvent } from 'react';
 import { Dialog } from '@/components/dialog';
 import { Icon } from '@/components/icon';
 import { LoadingState } from '@/components/loading-state';
@@ -8,8 +8,9 @@ import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
 import { useT } from '@/lib/i18n/provider';
+import type { MessageKey } from '@/lib/i18n/messages/en';
 import { usePages } from '@/lib/use-pages';
-import type { Repository } from '../auth/api';
+import { APIError,type Repository } from '../auth/api';
 import type { Options } from '../tasks/task-dialog';
 import { type Task } from '../tasks/task-model';
 import { BranchOperationCard,type BranchCreate,type BranchOperation } from './branch-operation';
@@ -35,6 +36,7 @@ export function BranchNameDialog({task,template,repositories,userId,busy,error,o
   const [creationError,setCreationError]=useState<Error|null>(null);
   const [creating,setCreating]=useState(false);
   const [attempted,setAttempted]=useState(false);
+  const [taken,setTaken]=useState<{repository:string;name:string;message:MessageKey}|null>(null);
   const pending=useRef(false);
   const choices=repositories.items.filter(repo=>repo.state==='active');
   const selected=choices.find(repo=>repo.id===repository);
@@ -42,6 +44,7 @@ export function BranchNameDialog({task,template,repositories,userId,busy,error,o
   const base=baseChoice??selected?.default_branch??'';
   const baseAvailable=!!selected&&!branches.isPending&&!branches.error&&branches.items.some(branch=>branch.name===base);
   const valid=validName(name);
+  const nameTaken=taken?.repository===repository&&taken.name===name?taken.message:null;
   async function generate(){
     if(!selected||!baseAvailable||pending.current)return;
     pending.current=true;
@@ -55,12 +58,24 @@ export function BranchNameDialog({task,template,repositories,userId,busy,error,o
   async function confirm(current:{input:BranchCreate;key:string;repository:string}) {
     if(pending.current||operation)return;
     pending.current=true;setCreating(true);setAttempted(true);setCreationError(null);
-    try{setOperation(await onCreate(current.input,current.key));}
-    catch(err){setCreationError(err instanceof Error?err:new Error('branchDlg.confirmFailed'));}
+    // A used name can never succeed, so go back to the field instead of offering to retry the same request.
+    const reject=(message:MessageKey)=>{setTaken({repository:current.input.repository_id,name:current.input.branch_name,message});setReview(null);};
+    try{
+      const result=await onCreate(current.input,current.key);
+      if(result.status==='conflict')reject('branchDlg.nameExists');
+      else setOperation(result);
+    }
+    catch(err){if(err instanceof APIError&&err.code==='branch_reserved')reject('branchDlg.nameReserved');else setCreationError(err instanceof Error?err:new Error('branchDlg.confirmFailed'));}
     finally{pending.current=false;setCreating(false);}
   }
+  function changeName(event:ChangeEvent<HTMLInputElement>){
+    const input=event.target,caret=input.selectionStart,next=input.value.toLowerCase();
+    // Writing the value moves the caret to the end, so put it back for edits in the middle of the name.
+    if(next!==input.value){input.value=next;input.setSelectionRange(caret,caret);}
+    setName(next);setNotice('');
+  }
   function create(){
-    if(!selected||!baseAvailable||!valid||pending.current)return;
+    if(!selected||!baseAvailable||!valid||nameTaken||pending.current)return;
     const suggestionMatches=suggestion?.repository_id===selected.id&&suggestion.base_branch===base&&suggestion.branch_name===name;
     const next={input:{repository_id:selected.id,base_branch:base,branch_name:name,...(suggestionMatches?{suggestion_id:suggestion.id}:{})},key:crypto.randomUUID(),repository:`${selected.owner_name}/${selected.repo_name}`};
     setReview(next);void confirm(next);
@@ -95,10 +110,11 @@ export function BranchNameDialog({task,template,repositories,userId,busy,error,o
     <RequestError error={error}/>
     <label htmlFor="branch-name">{t('branchDlg.name')}</label>
     <div className="input-action">
-      <input id="branch-name" value={name} maxLength={128} disabled={busy} onChange={event=>{setName(event.target.value);setNotice('');}} aria-invalid={!!name&&!valid} spellCheck={false} autoComplete="off"/>
+      <input id="branch-name" value={name} maxLength={128} disabled={busy} autoFocus={!!taken} onChange={changeName} aria-invalid={(!!name&&!valid)||!!nameTaken} aria-describedby={nameTaken?'branch-name-error':undefined} spellCheck={false} autoComplete="off"/>
       <button type="button" className="secondary-button" disabled={busy||!baseAvailable} onClick={generate}>{busy?t('branchDlg.generating'):<>{t('branchDlg.generate')}<Icon name="sparkles"/></>}</button>
     </div>
+    {nameTaken&&<p id="branch-name-error" role="alert" className="form-error field-error">{t(nameTaken)}</p>}
     <p role="status" className="item-meta">{notice}</p>
-    <div className="dialog-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onDismiss}>{t('common.close')}</button><button type="button" className="primary-button" disabled={busy||!valid||!baseAvailable} onClick={create}>{t('branchDlg.create')}</button></div>
+    <div className="dialog-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onDismiss}>{t('common.close')}</button><button type="button" className="primary-button" disabled={busy||!valid||!!nameTaken||!baseAvailable} onClick={create}>{t('branchDlg.create')}</button></div>
   </Dialog>;
 }

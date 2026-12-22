@@ -836,9 +836,9 @@ a.chip:active, .merge-changes summary:active { opacity: .75; }
 .workspace-dialog, .workspace-dialog::backdrop { transition: opacity 200ms var(--ease-out), translate 200ms var(--ease-out), scale 200ms var(--ease-out); }
 /* Clip, unlike hidden, keeps the panel sticky while it slides in from past the page edge. */
 .tasks-panel.has-detail { overflow-x: clip; }
-:is(.task-detail, .member-name-pop, .merge-state) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out); }
+:is(.task-detail, .member-name-pop, .merge-state, .field-error) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out); }
 @starting-style {
-  .workspace-dialog[open], .workspace-dialog[open]::backdrop, .task-detail, .member-name-pop, .merge-state { opacity: 0; }
+  .workspace-dialog[open], .workspace-dialog[open]::backdrop, .task-detail, .member-name-pop, .merge-state, .field-error { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -846,7 +846,7 @@ a.chip:active, .merge-changes summary:active { opacity: .75; }
   :is(.workspace-switcher-panel, .workspace-account-panel)[hidden] { translate: 0 -4px; scale: .97; }
   @starting-style {
     :is(.workspace-switcher-panel, .workspace-account-panel):not([hidden]) { translate: 0 -4px; scale: .97; }
-    .task-filters:not([hidden]), .member-name-pop { translate: 0 -4px; }
+    .task-filters:not([hidden]), .member-name-pop, .field-error { translate: 0 -4px; }
     .merge-state { translate: 0 4px; }
     .task-detail { translate: 12px 0; }
     .workspace-dialog[open] { translate: 0 8px; scale: .97; }
