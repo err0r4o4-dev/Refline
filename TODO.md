@@ -98,6 +98,49 @@ Phase 08 local verification and independent review are recorded in [PHASE_08_REV
 
 See [PLANS.md](docs/PLANS.md) for the implementation sequence.
 
+## Phase 10 — Merge through pull requests
+
+Planned scope, no implementation yet. Opening and merging pull requests is currently excluded in [PRD.md](docs/PRD.md), so the design and PRD update come first.
+
+### Design and prerequisites
+
+- [ ] Write and approve the design document
+- [ ] Update PRD, architecture, database, security and OpenAPI documents (code review stays out of scope)
+- [ ] Verify live GitHub branch creation and App Contents write permission (open since Phase 07)
+- [ ] Add the GitHub App permissions for pull requests and CI results, and have existing installation owners approve them
+
+### Step 1 — Merge
+
+- [ ] Open a pull request from a task branch to its base branch
+- [ ] Show commits and changed files before confirmation
+- [ ] Show conflicts before merging, with a link to resolve them on GitHub
+- [ ] Choose merge commit, squash or rebase from the methods the repository allows
+- [ ] Merge after explicit confirmation, with permission checks, duplicate-click protection and uncertain-outcome recovery
+- [ ] Record merges in Activity and offer to move the task to Done
+
+### Step 2 — CI results
+
+- [ ] Show passed, failed and running checks before merging; warn on failure and respect GitHub branch protection
+
+### Step 3 — Merges made outside Refline
+
+- [ ] Receive pull request webhook events and update the branch status
+
+### Step 4 — Branch deletion
+
+- [ ] Delete a merged branch after explicit confirmation, only if Refline created it, it is not a base branch and it has no commits added after the merge
+
+### Step 5 — Discord and Slack notifications
+
+- [ ] Let Owner/Admin add a Discord or Slack webhook URL in Settings, stored encrypted and masked, with a test button
+- [ ] Notify on selected events (merged, conflict, CI failed), off by default, with limited retries that never block a merge
+- [ ] Reject webhook destinations other than Discord and Slack
+
+### Validation
+
+- [ ] Unit, integration, contract and browser tests with fake providers for each step
+- [ ] Authorized independent review of permissions, merge, deletion and webhook URL handling before production use
+
 ## Cloud migration tracking
 
 - [ ] Cloud account free plans, model availability, data policy and synthetic AI live smoke verified
@@ -109,3 +152,7 @@ See [PLANS.md](docs/PLANS.md) for the implementation sequence.
 - [ ] Independent security review and approval before production deployment
 
 See [Cloud deployment setup](docs/CLOUD_DEPLOYMENT.md).
+
+## Bug and API performance audit
+
+The 2026-12-23 findings and their open work are recorded in [AUDIT_2026-12-23.md](docs/AUDIT_2026-12-23.md#open-work).
