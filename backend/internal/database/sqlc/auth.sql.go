@@ -194,11 +194,13 @@ func (q *Queries) RevokeSession(ctx context.Context, tokenHash []byte) error {
 
 const touchSession = `-- name: TouchSession :one
 WITH active AS (
-    UPDATE sessions SET last_seen_at = GREATEST(last_seen_at, statement_timestamp())
-    WHERE token_hash = $1 AND revoked_at IS NULL
-      AND expires_at > statement_timestamp()
-      AND last_seen_at > statement_timestamp() - INTERVAL '24 hours'
-    RETURNING user_id, expires_at, last_seen_at
+    SELECT s.id, s.user_id, s.expires_at, s.last_seen_at FROM sessions s
+    WHERE s.token_hash = $1 AND s.revoked_at IS NULL
+      AND s.expires_at > statement_timestamp()
+      AND s.last_seen_at > statement_timestamp() - INTERVAL '24 hours'
+), touched AS (
+    UPDATE sessions SET last_seen_at = GREATEST(sessions.last_seen_at, statement_timestamp()) FROM active
+    WHERE sessions.id = active.id AND active.last_seen_at < statement_timestamp() - INTERVAL '1 minute'
 )
 SELECT users.id, users.github_id, users.username, users.avatar_url, users.theme, active.expires_at, active.last_seen_at
 FROM active JOIN users ON users.id = active.user_id
@@ -214,6 +216,8 @@ type TouchSessionRow struct {
 	LastSeenAt time.Time
 }
 
+// Activity is written at most once a minute, so ordinary requests only read the session. An idle session can therefore
+// expire up to one minute early, never late.
 func (q *Queries) TouchSession(ctx context.Context, tokenHash []byte) (TouchSessionRow, error) {
 	row := q.db.QueryRow(ctx, touchSession, tokenHash)
 	var i TouchSessionRow
@@ -313,4 +317,52 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 		&i.HasSignedIn,
 	)
 	return i, err
+}
+
+const upsertUsers = `-- name: UpsertUsers :many
+INSERT INTO users (id, github_id, username, avatar_url)
+SELECT r.id, r.github_id, r.username, NULLIF(r.avatar_url, '')
+FROM (SELECT unnest($1::uuid[]) AS id, unnest($2::bigint[]) AS github_id,
+    unnest($3::text[]) AS username, unnest($4::text[]) AS avatar_url) r
+ORDER BY r.github_id
+ON CONFLICT (github_id) DO UPDATE SET username = EXCLUDED.username, avatar_url = EXCLUDED.avatar_url, updated_at = now()
+RETURNING id, github_id
+`
+
+type UpsertUsersParams struct {
+	Ids        []uuid.UUID
+	GithubIds  []int64
+	Usernames  []string
+	AvatarUrls []string
+}
+
+type UpsertUsersRow struct {
+	ID       uuid.UUID
+	GithubID int64
+}
+
+// Rows are written in github_id order. Concurrent rosters that share people then lock them in one order and cannot deadlock.
+func (q *Queries) UpsertUsers(ctx context.Context, arg UpsertUsersParams) ([]UpsertUsersRow, error) {
+	rows, err := q.db.Query(ctx, upsertUsers,
+		arg.Ids,
+		arg.GithubIds,
+		arg.Usernames,
+		arg.AvatarUrls,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UpsertUsersRow
+	for rows.Next() {
+		var i UpsertUsersRow
+		if err := rows.Scan(&i.ID, &i.GithubID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

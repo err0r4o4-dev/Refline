@@ -35,6 +35,9 @@ const (
 // ErrStateChanged means the repository changed state while GitHub responded. A retry sees the new state.
 var ErrStateChanged = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository state changed. Refresh and try again"}
 
+// errNoChange ends changeRepositories early because the change is already in place.
+var errNoChange = errors.New("no change")
+
 var errNotConnected = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not connected"}
 var errRepositoryBound = &apperr.Conflict{Code: "workspace_repository_bound", Message: "This workspace is already bound to a repository. Create a separate workspace for another repository."}
 
@@ -72,6 +75,10 @@ type Service struct {
 	logger   *slog.Logger
 	limit    middleware.UserLimit
 	fresh    *freshness
+	// actors and rosters keep parallel requests from repeating the same reconciliation or member synchronization.
+	actors  keyLock
+	rosters keyLock
+	authors authorCache
 }
 
 func NewService(pool *pgxpool.Pool, provider Provider, tokens TokenSource, slug string, logger *slog.Logger) *Service {
@@ -391,13 +398,17 @@ func scanInstallation(ctx context.Context, provider Provider, token string, inst
 // LookupInstalled checks both the stable repository identity and current App installation access.
 func LookupInstalled(ctx context.Context, provider Provider, token string, installation, githubID int64, owner, name string) (Remote, error) {
 	provider = memoized(provider)
-	remote, err := Lookup(ctx, provider, token, githubID, owner, name)
-	if err != nil {
-		return Remote{}, err
+	var remote, installed Remote
+	var remoteErr, installedErr error
+	var reads sync.WaitGroup
+	reads.Go(func() { remote, remoteErr = Lookup(ctx, provider, token, githubID, owner, name) })
+	reads.Go(func() { installed, installedErr = LookupInstallation(ctx, provider, token, installation, githubID) })
+	reads.Wait()
+	if remoteErr != nil {
+		return Remote{}, remoteErr
 	}
-	installed, err := LookupInstallation(ctx, provider, token, installation, githubID)
-	if err != nil {
-		return Remote{}, err
+	if installedErr != nil {
+		return Remote{}, installedErr
 	}
 	installed.Permission = min(installed.Permission, remote.Permission)
 	return installed, nil
@@ -426,61 +437,39 @@ func (s *Service) Connect(ctx context.Context, actor, workspace uuid.UUID, insta
 	if err != nil {
 		return Repository{}, err
 	}
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return Repository{}, err
-	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
-	q := s.queries.WithTx(tx)
-	if _, err := q.LockWorkspace(ctx, workspace); errors.Is(err, pgx.ErrNoRows) {
-		return Repository{}, apperr.ErrNotFound
-	} else if err != nil {
-		return Repository{}, err
-	}
-	// The role can change while GitHub responds.
-	if err := requireManager(ctx, q, actor, workspace); err != nil {
-		return Repository{}, err
-	}
-	if err := checkRepositoryBinding(ctx, q, workspace, githubID); err != nil {
-		return Repository{}, err
-	}
-	managed, err := q.IsGitHubManaged(ctx, workspace)
-	if err != nil {
-		return Repository{}, err
-	}
-	if managed && remote.Permission < Admin {
-		return Repository{}, apperr.ErrForbidden
-	}
-	if _, err := q.GetUsableRepositoryID(ctx, sqlc.GetUsableRepositoryIDParams{WorkspaceID: workspace, GithubRepoID: githubID}); err == nil {
-		return Repository{}, &apperr.Conflict{Code: "already_connected", Message: "Repository is already connected"}
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return Repository{}, err
-	}
-	installationID, err = q.UpsertInstallation(ctx, sqlc.UpsertInstallationParams{ID: installationID, WorkspaceID: workspace, GithubInstallationID: installation})
-	if err != nil {
-		return Repository{}, err
-	}
-	row, err := q.UpsertRepository(ctx, sqlc.UpsertRepositoryParams{ID: repositoryID, WorkspaceID: workspace, InstallationID: installationID, GithubRepoID: githubID,
-		OwnerName: remote.Owner, RepoName: remote.Name, DefaultBranch: pgtype.Text{String: remote.DefaultBranch, Valid: remote.DefaultBranch != ""}})
-	if err != nil {
+	var row sqlc.Repository
+	connect := func(q *sqlc.Queries) (managed bool, err error) {
+		if err := checkRepositoryBinding(ctx, q, workspace, githubID); err != nil {
+			return false, err
+		}
+		if managed, err = q.IsGitHubManaged(ctx, workspace); err != nil {
+			return false, err
+		}
+		if managed && remote.Permission < Admin {
+			return false, apperr.ErrForbidden
+		}
+		if _, err := q.GetUsableRepositoryID(ctx, sqlc.GetUsableRepositoryIDParams{WorkspaceID: workspace, GithubRepoID: githubID}); err == nil {
+			return false, &apperr.Conflict{Code: "already_connected", Message: "Repository is already connected"}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return false, err
+		}
+		storedInstallation, err := q.UpsertInstallation(ctx, sqlc.UpsertInstallationParams{ID: installationID, WorkspaceID: workspace, GithubInstallationID: installation})
+		if err != nil {
+			return false, err
+		}
+		row, err = q.UpsertRepository(ctx, sqlc.UpsertRepositoryParams{ID: repositoryID, WorkspaceID: workspace, InstallationID: storedInstallation, GithubRepoID: githubID,
+			OwnerName: remote.Owner, RepoName: remote.Name, DefaultBranch: pgtype.Text{String: remote.DefaultBranch, Valid: remote.DefaultBranch != ""}})
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23514" && pgErr.ConstraintName == "workspace_repository_binding" {
-			return Repository{}, errRepositoryBound
+			return false, errRepositoryBound
 		}
+		return managed, err
+	}
+	if err := s.changeRepositories(ctx, actor, workspace, token, connect, func(q *sqlc.Queries) error {
+		return record(ctx, q, actor, workspace, row.ID, "repository.connected", remote)
+	}); err != nil {
 		return Repository{}, err
 	}
-	if managed {
-		if err := s.syncConnectedRoster(ctx, q, workspace, token); err != nil {
-			return Repository{}, err
-		}
-	}
-	if err := record(ctx, q, actor, workspace, row.ID, "repository.connected", remote); err != nil {
-		return Repository{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Repository{}, err
-	}
-	s.fresh.forgetWorkspace(workspace)
 	return merge(row.ID, workspace, row.State, remote), nil
 }
 
@@ -778,51 +767,35 @@ func (s *Service) Disconnect(ctx context.Context, actor, id uuid.UUID) (Reposito
 		return Repository{}, err
 	}
 	workspace := current.row.WorkspaceID
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return Repository{}, err
-	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
-	q := s.queries.WithTx(tx)
-	if _, err := q.LockWorkspace(ctx, workspace); errors.Is(err, pgx.ErrNoRows) {
-		return Repository{}, apperr.ErrNotFound
-	} else if err != nil {
-		return Repository{}, err
-	}
-	if err := requireManager(ctx, q, actor, workspace); err != nil {
-		return Repository{}, err
-	}
 	result := merge(id, workspace, "disconnected", current.remote)
-	managed, err := q.IsGitHubManaged(ctx, workspace)
-	if err != nil {
-		return Repository{}, err
-	}
-	if managed && current.remote.Permission < Admin {
-		return Repository{}, apperr.ErrForbidden
-	}
-	if _, err := q.DisconnectRepository(ctx, sqlc.DisconnectRepositoryParams{ID: id, WorkspaceID: workspace}); errors.Is(err, pgx.ErrNoRows) {
-		return result, nil
-	} else if err != nil {
-		return Repository{}, err
-	}
-	if managed {
-		// An empty roster would remove every non-owner member, so the last repository cannot be disconnected.
-		if remaining, err := q.ManagedRepositories(ctx, workspace); err != nil {
-			return Repository{}, err
-		} else if len(remaining) == 0 {
-			return Repository{}, &apperr.Conflict{Code: "repository_required", Message: "A GitHub-managed workspace needs at least one connected repository"}
+	disconnect := func(q *sqlc.Queries) (managed bool, err error) {
+		if managed, err = q.IsGitHubManaged(ctx, workspace); err != nil {
+			return false, err
 		}
-		if err := s.syncConnectedRoster(ctx, q, workspace, current.token); err != nil {
-			return Repository{}, err
+		if managed && current.remote.Permission < Admin {
+			return false, apperr.ErrForbidden
 		}
+		if _, err := q.DisconnectRepository(ctx, sqlc.DisconnectRepositoryParams{ID: id, WorkspaceID: workspace}); errors.Is(err, pgx.ErrNoRows) {
+			return false, errNoChange
+		} else if err != nil {
+			return false, err
+		}
+		if managed {
+			// An empty roster would remove every non-owner member, so the last repository cannot be disconnected.
+			if remaining, err := q.ManagedRepositories(ctx, workspace); err != nil {
+				return false, err
+			} else if len(remaining) == 0 {
+				return false, &apperr.Conflict{Code: "repository_required", Message: "A GitHub-managed workspace needs at least one connected repository"}
+			}
+		}
+		return managed, nil
 	}
-	if err := record(ctx, q, actor, workspace, id, "repository.disconnected", current.remote); err != nil {
+	err = s.changeRepositories(ctx, actor, workspace, current.token, disconnect, func(q *sqlc.Queries) error {
+		return record(ctx, q, actor, workspace, id, "repository.disconnected", current.remote)
+	})
+	if err != nil && !errors.Is(err, errNoChange) {
 		return Repository{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return Repository{}, err
-	}
-	s.fresh.forgetWorkspace(workspace)
 	return result, nil
 }
 
@@ -833,6 +806,7 @@ func (s *Service) Branches(ctx context.Context, actor, id uuid.UUID, limit int, 
 	if err != nil || at.installation != 0 {
 		return Page[RemoteBranch]{}, apperr.ErrInvalid
 	}
+	ctx = WithLookupMemo(ctx) // authorize already read the installation for a managed workspace
 	current, err := s.authorize(ctx, actor, id, false)
 	if err != nil {
 		return Page[RemoteBranch]{}, err
@@ -840,14 +814,14 @@ func (s *Service) Branches(ctx context.Context, actor, id uuid.UUID, limit int, 
 	if current.row.State != "active" {
 		return Page[RemoteBranch]{}, errNotConnected
 	}
-	remote, err := LookupInstallation(ctx, s.provider, current.token, current.row.GithubInstallationID, current.row.GithubRepoID)
+	remote, err := LookupInstallation(ctx, memoized(s.provider), current.token, current.row.GithubInstallationID, current.row.GithubRepoID)
 	if err != nil {
 		return Page[RemoteBranch]{}, err
 	}
 	query = strings.ToLower(query)
 	page := Page[RemoteBranch]{Items: []RemoteBranch{}}
 	finish := func() (Page[RemoteBranch], error) {
-		s.attachAuthors(ctx, current.token, remote.Owner, remote.Name, page.Items)
+		s.attachAuthors(ctx, current.token, remote, page.Items)
 		row, err := s.memberRepository(ctx, actor, id, false)
 		if err != nil {
 			return Page[RemoteBranch]{}, err
@@ -887,22 +861,43 @@ func (s *Service) Branches(ctx context.Context, actor, id uuid.UUID, limit int, 
 }
 
 // attachAuthors adds the latest commit author to each branch. It is best effort and never fails the listing.
-func (s *Service) attachAuthors(ctx context.Context, token, owner, name string, items []RemoteBranch) {
+// Branches often share a commit and commits do not change, so each one is read once.
+func (s *Service) attachAuthors(ctx context.Context, token string, remote Remote, items []RemoteBranch) {
 	lookup, ok := s.provider.(CommitAuthors)
 	if !ok {
 		return
 	}
+	found := map[string]*CommitAuthor{}
+	var missing []string
+	for _, item := range items {
+		if _, seen := found[item.SHA]; seen {
+			continue
+		}
+		author, cached := s.authors.get(authorKey{remote.ID, item.SHA})
+		found[item.SHA] = author
+		if !cached {
+			missing = append(missing, item.SHA)
+		}
+	}
+	var mutex sync.Mutex
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, 8)
-	for i := range items {
-		wg.Add(1)
+	slots := make(chan struct{}, parallel)
+	for _, sha := range missing {
 		slots <- struct{}{}
-		go func() {
-			defer func() { <-slots; wg.Done() }()
-			if author, err := lookup.CommitAuthor(ctx, token, owner, name, items[i].SHA); err == nil {
-				items[i].Author = author
+		wg.Go(func() {
+			defer func() { <-slots }()
+			author, err := lookup.CommitAuthor(ctx, token, remote.Owner, remote.Name, sha)
+			if err != nil {
+				return
 			}
-		}()
+			s.authors.put(authorKey{remote.ID, sha}, author)
+			mutex.Lock()
+			defer mutex.Unlock()
+			found[sha] = author
+		})
 	}
 	wg.Wait()
+	for i := range items {
+		items[i].Author = found[items[i].SHA]
+	}
 }

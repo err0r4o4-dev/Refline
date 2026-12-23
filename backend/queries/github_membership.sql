@@ -11,6 +11,24 @@ WHERE w.archived_at IS NULL AND (sqlc.arg(discover)::boolean OR EXISTS (
     SELECT 1 FROM workspace_members m WHERE m.workspace_id = g.workspace_id AND m.user_id = sqlc.arg(actor_id)
 )) ORDER BY g.workspace_id;
 
+-- name: ReachableManagedWorkspaces :many
+-- A workspace concerns the actor when they are an active member or can use an installation that serves its repositories.
+SELECT g.workspace_id FROM github_managed_workspaces g
+WHERE g.workspace_id = ANY(sqlc.arg(workspace_ids)::uuid[]) AND (EXISTS (
+    SELECT 1 FROM workspace_members m WHERE m.workspace_id = g.workspace_id AND m.user_id = sqlc.arg(actor_id) AND m.removed_at IS NULL
+) OR EXISTS (
+    SELECT 1 FROM github_installations i JOIN repositories r ON r.workspace_id = i.workspace_id AND r.installation_id = i.id
+    WHERE i.workspace_id = g.workspace_id AND i.state = 'active' AND r.state = 'active'
+      AND i.github_installation_id = ANY(sqlc.arg(installation_ids)::bigint[])
+));
+
+-- name: WorkspaceOfResource :one
+SELECT workspace_id FROM tasks WHERE tasks.id = sqlc.arg(id)
+UNION ALL SELECT workspace_id FROM repositories WHERE repositories.id = sqlc.arg(id)
+UNION ALL SELECT workspace_id FROM branches WHERE branches.id = sqlc.arg(id)
+UNION ALL SELECT workspace_id FROM invitations WHERE invitations.id = sqlc.arg(id)
+LIMIT 1;
+
 -- name: ManagedRepositories :many
 SELECT r.id, r.github_repo_id, r.owner_name, r.repo_name, i.github_installation_id
 FROM repositories r JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
@@ -20,6 +38,14 @@ ORDER BY r.id;
 -- name: UpsertGitHubMember :exec
 INSERT INTO workspace_members (workspace_id, user_id, role)
 VALUES ($1, $2, $3)
+ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = EXCLUDED.role, removed_at = NULL
+WHERE workspace_members.role <> 'owner';
+
+-- name: UpsertGitHubMembers :exec
+INSERT INTO workspace_members (workspace_id, user_id, role)
+SELECT sqlc.arg(workspace_id), r.user_id, r.role
+FROM (SELECT unnest(sqlc.arg(user_ids)::uuid[]) AS user_id, unnest(sqlc.arg(roles)::text[]) AS role) r
+ORDER BY r.user_id
 ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = EXCLUDED.role, removed_at = NULL
 WHERE workspace_members.role <> 'owner';
 
@@ -71,7 +97,7 @@ ORDER BY r.workspace_id;
 
 -- name: GetRosterState :one
 -- roster_recent compares against the database clock, so instances with different clocks agree on how old a sync is.
-SELECT membership_epoch, roster_synced_epoch,
+SELECT membership_epoch, roster_synced_epoch, roster_synced_at,
     (roster_synced_at IS NOT NULL AND roster_synced_at > now() - make_interval(secs => sqlc.arg(max_age_seconds)::float8)) AS roster_recent
 FROM github_managed_workspaces WHERE workspace_id = sqlc.arg(workspace_id);
 

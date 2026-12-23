@@ -307,13 +307,13 @@ func (q *Queries) ListTaskAssignees(ctx context.Context, arg ListTaskAssigneesPa
 const listTasks = `-- name: ListTasks :many
 SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type FROM tasks t WHERE t.workspace_id = $1 AND t.archived_at IS NULL
 AND t.repository_id = ANY($2::uuid[])
-AND ($3::uuid IS NULL OR t.id > $3::uuid)
+AND ($3::uuid IS NULL OR t.id < $3::uuid)
 AND ($4::uuid IS NULL OR t.repository_id = $4::uuid)
 AND ($5::text IS NULL OR t.status = $5::text)
 AND ($6::text IS NULL OR t.priority = $6::text)
 AND ($7::text IS NULL OR strpos(lower(t.title), lower($7::text)) > 0)
 AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.workspace_id = t.workspace_id AND a.task_id = t.id AND a.user_id = $8::uuid))
-ORDER BY t.id LIMIT $9
+ORDER BY t.id DESC LIMIT $9
 `
 
 type ListTasksParams struct {
@@ -328,6 +328,7 @@ type ListTasksParams struct {
 	PageLimit             int32
 }
 
+// Newest first: UUID v7 identifiers follow creation time.
 func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, error) {
 	rows, err := q.db.Query(ctx, listTasks,
 		arg.WorkspaceID,

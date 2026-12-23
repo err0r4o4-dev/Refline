@@ -4,6 +4,16 @@ VALUES ($1, $2, $3, $4)
 ON CONFLICT (github_id) DO UPDATE SET username = EXCLUDED.username, avatar_url = EXCLUDED.avatar_url, updated_at = now()
 RETURNING *;
 
+-- name: UpsertUsers :many
+-- Rows are written in github_id order. Concurrent rosters that share people then lock them in one order and cannot deadlock.
+INSERT INTO users (id, github_id, username, avatar_url)
+SELECT r.id, r.github_id, r.username, NULLIF(r.avatar_url, '')
+FROM (SELECT unnest(sqlc.arg(ids)::uuid[]) AS id, unnest(sqlc.arg(github_ids)::bigint[]) AS github_id,
+    unnest(sqlc.arg(usernames)::text[]) AS username, unnest(sqlc.arg(avatar_urls)::text[]) AS avatar_url) r
+ORDER BY r.github_id
+ON CONFLICT (github_id) DO UPDATE SET username = EXCLUDED.username, avatar_url = EXCLUDED.avatar_url, updated_at = now()
+RETURNING id, github_id;
+
 -- name: InsertSession :exec
 INSERT INTO sessions (id, user_id, token_hash, created_at, last_seen_at, expires_at)
 VALUES (sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(token_hash), sqlc.arg(created_at), sqlc.arg(created_at), sqlc.arg(expires_at));
@@ -13,12 +23,16 @@ UPDATE sessions SET revoked_at = statement_timestamp()
 WHERE token_hash = $1 AND revoked_at IS NULL;
 
 -- name: TouchSession :one
+-- Activity is written at most once a minute, so ordinary requests only read the session. An idle session can therefore
+-- expire up to one minute early, never late.
 WITH active AS (
-    UPDATE sessions SET last_seen_at = GREATEST(last_seen_at, statement_timestamp())
-    WHERE token_hash = $1 AND revoked_at IS NULL
-      AND expires_at > statement_timestamp()
-      AND last_seen_at > statement_timestamp() - INTERVAL '24 hours'
-    RETURNING user_id, expires_at, last_seen_at
+    SELECT s.id, s.user_id, s.expires_at, s.last_seen_at FROM sessions s
+    WHERE s.token_hash = $1 AND s.revoked_at IS NULL
+      AND s.expires_at > statement_timestamp()
+      AND s.last_seen_at > statement_timestamp() - INTERVAL '24 hours'
+), touched AS (
+    UPDATE sessions SET last_seen_at = GREATEST(sessions.last_seen_at, statement_timestamp()) FROM active
+    WHERE sessions.id = active.id AND active.last_seen_at < statement_timestamp() - INTERVAL '1 minute'
 )
 SELECT users.id, users.github_id, users.username, users.avatar_url, users.theme, active.expires_at, active.last_seen_at
 FROM active JOIN users ON users.id = active.user_id;
