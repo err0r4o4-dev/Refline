@@ -31,6 +31,8 @@ function pullRequestTitle({task_type:type,display_id,title}:Task) {
 const pollInterval=2000,pollLimit=20000;
 // Each full reading costs several GitHub calls, so it is slower.
 const followInterval=10000;
+// GitHub registers CI some time after a push or a new pull request, so an early empty result is not final.
+const startLimit=2*60000;
 
 function failure(code:string|null) {return explain(new APIError(409,'merge.error.github_rejected',code??''));}
 
@@ -46,6 +48,9 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const [notice,setNotice]=useState<MessageKey|null>(null);
   const [error,setError]=useState<Error|null>(null);
   const [stalled,setStalled]=useState(false);
+  const [opened,setOpened]=useState(false);
+  // The head for which waiting for CI has ended.
+  const [settledHead,setSettledHead]=useState<string|null>(null);
   const [pollError,setPollError]=useState<Error|null>(null);
   const pending=useRef(false);
   // A request without an answer may have been applied, so repeating it must reuse its key.
@@ -66,6 +71,8 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const link=githubURL(pull?.html_url);
   const checks=state==='open'?view?.checks:null;
   const checksDenied=checks?.state==='unavailable'&&checks.denied;
+  const head=view?.head_sha??null;
+  const starting=!!checks&&(checks.state==='none'||(checks.state==='unavailable'&&!checks.denied))&&settledHead!==head;
   const local=switchCommand(current);
 
   // Reading the view can discover a change made on GitHub, so the lists behind the dialog need it too.
@@ -81,7 +88,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const key=queryKey.join('/');
   // Everything that can change on GitHub updates by itself. Only the short conflict calculation is read quickly.
   const quick=checking&&!stalled;
-  const polling=!busy&&(checking||(state==='open'&&view?.mergeability==='conflict')||checks?.state==='running');
+  const polling=!busy&&(checking||(state==='open'&&view?.mergeability==='conflict')||checks?.state==='running'||starting);
   useEffect(()=>{
     if(!polling)return;
     let active=true,running=false;
@@ -106,10 +113,14 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
           await client.invalidateQueries({queryKey:key.split('/')});
         }
       }catch(reason){if(active){setPollError(explain(reason));setStalled(true);}}
-      finally{running=false;}
+      finally{
+        running=false;
+        // Checked after the reading, so a tab that was hidden for long still gets a current result.
+        if(active&&!quick&&starting&&Date.now()-started>=startLimit)setSettledHead(head);
+      }
     },quick?pollInterval:followInterval);
     return ()=>{active=false;clearInterval(timer);};
-  },[polling,quick,path,key,client]);
+  },[polling,quick,starting,head,path,key,client]);
 
   async function reload(){
     setError(null);setPollError(null);setNotice(null);setStalled(false);
@@ -135,7 +146,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
       await onChanged();
       if(change.path==='merge'&&action.status==='succeeded')client.setQueryData<MergeView>(queryKey,old=>old&&{...old,branch:result.branch,action,mergeability:'none',methods:[],changes:null,checks:null});
       else if(action.status==='unknown'||action.status==='pending')client.setQueryData<MergeView>(queryKey,old=>old&&{...old,branch:result.branch,action});
-      else{setStalled(false);await query.refetch();}
+      else{if(change.path==='pull-request'&&action.status==='succeeded')setOpened(true);setStalled(false);await query.refetch();}
     }catch(reason){
       // The API answers 4xx before it starts an attempt, so the next click is a new one.
       if(reason instanceof APIError&&reason.status<500){
@@ -173,7 +184,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         {local&&isSafeName(base)&&<><p className="item-meta">{t('merge.conflictLocal')}</p><pre className="branch-command"><code>{`${local}\ngit merge origin/${base}`}</code></pre></>}
       </div>}
       {view.changes&&view.changes.total_commits>0&&<Changes changes={view.changes}/>}
-      {checks&&<CheckResults checks={checks} canMerge={canWrite&&view.mergeability==='clean'&&!!view.methods.length}/>}
+      {checks&&<CheckResults checks={checks} canMerge={canWrite&&view.mergeability==='clean'&&!!view.methods.length} waiting={opened&&starting&&checks.state==='none'}/>}
       {checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
       {canWrite&&state==='none'&&view.mergeability==='none'&&!!view.head_sha&&view.changes?.total_commits!==0&&<form onSubmit={event=>{event.preventDefault();if(title.trim())void submit({path:'pull-request',body:{title:title.trim()}});}}>
         <label htmlFor="pull-request-title">{t('merge.prTitle')}</label>

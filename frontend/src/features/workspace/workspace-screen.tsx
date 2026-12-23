@@ -14,7 +14,7 @@ import { SearchField } from '@/components/search-field';
 import { msg } from '@/lib/i18n/locale';
 import { useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
-import { api,APIError,withCurrentSession,type Candidate,type Profile,type Workspace } from '../auth/api';
+import { api,APIError,signInAgain,withCurrentSession,type Candidate,type Profile,type Workspace } from '../auth/api';
 import { MyInvitations } from '../members/my-invitations';
 import { AccountHeader } from './account-header';
 import { useLastOpened } from './last-opened';
@@ -57,7 +57,7 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
   const expired=[list.error,create.error].some(err=>err instanceof APIError && err.status===401);
   function openDialog(){create.reset();form.reset(defaultValues);setCreating(true);dialog.current?.showModal();}
   function closeDialog(){dialog.current?.close();}
-  if (expired) return <main className="foundation"><section className="foundation-panel"><h1 className="screen-title">{t('workspaces.expired.title')}</h1><p className="foundation-description">{t('workspaces.expired.body')}</p><Link className="primary-button" href="/login">{t('common.signIn')}</Link></section></main>;
+  if (expired) return <main className="foundation"><section className="foundation-panel"><h1 className="screen-title">{t('workspaces.expired.title')}</h1><p className="foundation-description">{t('workspaces.expired.body')}</p><Link className="primary-button" href={signInAgain}>{t('common.signIn')}</Link></section></main>;
   return <main className="workspace-screen">
     <AccountHeader profile={profile} onProfile={setProfile}/>
     <section className="workspace-content" aria-labelledby="workspace-title">

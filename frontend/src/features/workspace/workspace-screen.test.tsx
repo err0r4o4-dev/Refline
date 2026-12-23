@@ -70,7 +70,7 @@ it('offers sign in when the session expires while viewing a workspace',async()=>
   const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({items:[workspace],next_cursor:null})).mockResolvedValueOnce(Response.json({message:'Authentication required'},{status:401}));
   stubFetch(fetcher);mount();
   fireEvent.click(await screen.findByRole('button',{name:`View details of ${workspace.name}`}));
-  expect((await screen.findByRole('link',{name:'Sign in'})).getAttribute('href')).toBe('/login');
+  expect((await screen.findByRole('link',{name:'Sign in'})).getAttribute('href')).toBe('/login?reauthorize=1');
   expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
 });
 
@@ -230,4 +230,9 @@ it('does not claim a last visit when none is stored',async()=>{
   route({'GET workspaces':listed});mount();
   expect(await screen.findByRole('region',{name:'Featured workspace'})).toBeTruthy();
   expect(screen.queryByText(/Last opened/)).toBeNull();
+});
+
+it('leads to a new GitHub authorization when the workspace list needs it',async()=>{
+  stubFetch(async()=>Response.json({code:'github_authorization_required',message:'Sign in with GitHub again to continue'},{status:401}));mount();
+  expect((await screen.findByRole('link',{name:'Sign in'})).getAttribute('href')).toBe('/login?reauthorize=1');
 });

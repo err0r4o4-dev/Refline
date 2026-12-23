@@ -8,7 +8,7 @@ import { LoadingState } from '@/components/loading-state';
 import { msg } from '@/lib/i18n/locale';
 import { useT } from '@/lib/i18n/provider';
 import { roleKeys } from '../members/labels';
-import { api,APIError,withCurrentSession,type Profile,type WorkspacePage } from '../auth/api';
+import { api,APIError,signInAgain,withCurrentSession,type Profile,type WorkspacePage } from '../auth/api';
 import { useWorkspaceSettings } from './use-workspace-settings';
 
 export function WorkspaceDetails({id,profile,onProfile,onClose,onArchived}:{id:string;profile:Profile;onProfile:(profile:Profile)=>void;onClose:()=>void;onArchived:()=>void}) {
@@ -34,7 +34,7 @@ export function WorkspaceDetails({id,profile,onProfile,onClose,onArchived}:{id:s
   return <><dialog ref={dialog} className="workspace-dialog" aria-labelledby="details-title" onClose={onClose} onCancel={event=>{if(update.isPending||archive.isPending)event.preventDefault();}}>
     <h2 id="details-title">{t('details.title')}</h2>
     {detail.isPending && <LoadingState inline label={t('workspace.loading')}/>}
-    {expired && <div role="alert"><p className="form-error">{t('details.expired')}</p><Link className="primary-button" href="/login">{t('common.signIn')}</Link></div>}
+    {expired && <div role="alert"><p className="form-error">{t('details.expired')}</p><Link className="primary-button" href={signInAgain}>{t('common.signIn')}</Link></div>}
     {detail.error && !expired && <div role="alert"><p className="form-error">{msg(t,detail.error.message)}</p><button className="secondary-button" onClick={()=>detail.refetch()}>{t('common.retry')}</button></div>}
     {detail.data && !expired && <form onSubmit={submit}>
       <p className="workspace-meta">{t(roleKeys[detail.data.role])} · {detail.data.slug} · {detail.data.task_prefix}</p>
