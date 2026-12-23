@@ -23,6 +23,7 @@ import (
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/auth"
 	"refline/backend/internal/database/sqlc"
+	"refline/backend/internal/keylock"
 	"refline/backend/internal/middleware"
 )
 
@@ -76,8 +77,8 @@ type Service struct {
 	limit    middleware.UserLimit
 	fresh    *freshness
 	// actors and rosters keep parallel requests from repeating the same reconciliation or member synchronization.
-	actors  keyLock
-	rosters keyLock
+	actors  keylock.Lock
+	rosters keylock.Lock
 	authors authorCache
 }
 

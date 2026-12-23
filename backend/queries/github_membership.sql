@@ -23,10 +23,18 @@ WHERE g.workspace_id = ANY(sqlc.arg(workspace_ids)::uuid[]) AND (EXISTS (
 ));
 
 -- name: WorkspaceOfResource :one
-SELECT workspace_id FROM tasks WHERE tasks.id = sqlc.arg(id)
-UNION ALL SELECT workspace_id FROM repositories WHERE repositories.id = sqlc.arg(id)
-UNION ALL SELECT workspace_id FROM branches WHERE branches.id = sqlc.arg(id)
-UNION ALL SELECT workspace_id FROM invitations WHERE invitations.id = sqlc.arg(id)
+-- Returns a workspace only to its active members and to the person an invitation is for.
+SELECT r.workspace_id FROM (
+    SELECT t.workspace_id FROM tasks t WHERE t.id = sqlc.arg(id)
+    UNION ALL SELECT p.workspace_id FROM repositories p WHERE p.id = sqlc.arg(id)
+    UNION ALL SELECT b.workspace_id FROM branches b WHERE b.id = sqlc.arg(id)
+    UNION ALL SELECT i.workspace_id FROM invitations i WHERE i.id = sqlc.arg(id)
+) r
+WHERE EXISTS (
+    SELECT 1 FROM workspace_members m WHERE m.workspace_id = r.workspace_id AND m.user_id = sqlc.arg(actor_id) AND m.removed_at IS NULL
+) OR EXISTS (
+    SELECT 1 FROM invitations v JOIN users u ON u.github_id = v.github_user_id WHERE v.id = sqlc.arg(id) AND u.id = sqlc.arg(actor_id)
+)
 LIMIT 1;
 
 -- name: ManagedRepositories :many

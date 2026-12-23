@@ -232,7 +232,7 @@ func (s *Service) SyncMembers(ctx context.Context, actor, workspaceID uuid.UUID,
 		return false, err
 	}
 	// A second manager who waited here finds the first manager's import current and does not repeat it.
-	unlock, err := s.rosters.lock(ctx, workspaceID)
+	unlock, err := s.rosters.Lock(ctx, workspaceID)
 	if err != nil {
 		return false, err
 	}
@@ -253,24 +253,20 @@ var errMembershipMoved = errors.New("membership changed during a GitHub read")
 
 // importRoster reads the roster without holding a database connection. It writes only when the state it started from is unchanged.
 func (s *Service) importRoster(ctx context.Context, actor, workspaceID uuid.UUID, token string, onlyIfStale bool) (skipped bool, err error) {
-	// The epoch is read before any GitHub call. A webhook that bumps it during the import leaves the roster stale.
-	state, current, err := rosterCurrent(ctx, s.queries, workspaceID)
+	// The epoch is read before any GitHub call. A webhook that bumps it during the import makes the roster outdated.
+	before, current, err := readRosterBasis(ctx, s.queries, workspaceID)
 	if err != nil {
 		return false, err
 	}
 	if onlyIfStale && current {
 		return true, nil
 	}
-	before, err := readRosterBasis(ctx, s.queries, workspaceID)
-	if err != nil {
-		return false, err
-	}
 	roster, err := s.connectedRoster(ctx, before.repositories, token)
 	if err != nil {
 		return false, err
 	}
 	err = s.changeWorkspace(ctx, actor, workspaceID, func(q *sqlc.Queries) error {
-		latest, current, err := rosterCurrent(ctx, q, workspaceID)
+		now, current, err := readRosterBasis(ctx, q, workspaceID)
 		if err != nil {
 			return err
 		}
@@ -278,20 +274,16 @@ func (s *Service) importRoster(ctx context.Context, actor, workspaceID uuid.UUID
 			skipped = true
 			return nil
 		}
-		now, err := readRosterBasis(ctx, q, workspaceID)
-		if err != nil {
-			return err
-		}
 		if !slices.Equal(before.repositories, now.repositories) {
 			return ErrStateChanged
 		}
-		if !before.equal(now) || latest.RosterSyncedAt != state.RosterSyncedAt {
+		if !before.equal(now) {
 			return errMembershipMoved
 		}
 		if err := syncRoster(ctx, q, workspaceID, roster); err != nil {
 			return err
 		}
-		return q.MarkRosterSynced(ctx, sqlc.MarkRosterSyncedParams{WorkspaceID: workspaceID, Epoch: state.MembershipEpoch})
+		return q.MarkRosterSynced(ctx, sqlc.MarkRosterSyncedParams{WorkspaceID: workspaceID, Epoch: before.epoch})
 	})
 	return skipped && err == nil, err
 }
@@ -327,24 +319,31 @@ func (s *Service) changeWorkspace(ctx context.Context, actor, workspaceID uuid.U
 type rosterBasis struct {
 	repositories []sqlc.ManagedRepositoriesRow
 	members      []sqlc.ListActiveMemberStatesRow
+	epoch        int64 // a webhook reports a change on GitHub only here
+	syncedAt     pgtype.Timestamptz
 }
 
-func readRosterBasis(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID) (rosterBasis, error) {
-	repositories, err := q.ManagedRepositories(ctx, workspaceID)
+// readRosterBasis also reports whether the last import is current, as rosterCurrent does.
+func readRosterBasis(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID) (basis rosterBasis, current bool, err error) {
+	state, current, err := rosterCurrent(ctx, q, workspaceID)
 	if err != nil {
-		return rosterBasis{}, err
+		return basis, false, err
 	}
-	members, err := q.ListActiveMemberStates(ctx, workspaceID)
-	return rosterBasis{repositories, members}, err
+	basis.epoch, basis.syncedAt = state.MembershipEpoch, state.RosterSyncedAt
+	if basis.repositories, err = q.ManagedRepositories(ctx, workspaceID); err != nil {
+		return basis, false, err
+	}
+	basis.members, err = q.ListActiveMemberStates(ctx, workspaceID)
+	return basis, current, err
 }
 
 func (b rosterBasis) equal(other rosterBasis) bool {
-	return slices.Equal(b.repositories, other.repositories) && slices.Equal(b.members, other.members)
+	return b.epoch == other.epoch && b.syncedAt == other.syncedAt && slices.Equal(b.repositories, other.repositories) && slices.Equal(b.members, other.members)
 }
 
 // changeRepositories applies a change to the connected repositories and, when GitHub manages the workspace, imports the
 // roster that results from it. The first transaction only shows which repositories remain and is rolled back. The roster
-// is then read without a connection, and the change is applied again on the same basis.
+// is then read without a connection, and the change is applied again on the same basis. A newer basis starts over.
 func (s *Service) changeRepositories(ctx context.Context, actor, workspaceID uuid.UUID, token string, change func(*sqlc.Queries) (managed bool, err error), record func(*sqlc.Queries) error) error {
 	var basis *rosterBasis
 	var roster []Collaborator
@@ -355,7 +354,7 @@ func (s *Service) changeRepositories(ctx context.Context, actor, workspaceID uui
 			return err
 		}
 		if managed {
-			now, err := readRosterBasis(ctx, q, workspaceID)
+			now, _, err := readRosterBasis(ctx, q, workspaceID)
 			if err != nil {
 				return err
 			}
@@ -364,7 +363,7 @@ func (s *Service) changeRepositories(ctx context.Context, actor, workspaceID uui
 				return errPlanned
 			}
 			if !basis.equal(now) {
-				return ErrStateChanged
+				return errMembershipMoved
 			}
 			if err := syncRoster(ctx, q, workspaceID, roster); err != nil {
 				return err
@@ -372,14 +371,20 @@ func (s *Service) changeRepositories(ctx context.Context, actor, workspaceID uui
 		}
 		return record(q)
 	}
-	err := s.changeWorkspace(ctx, actor, workspaceID, attempt)
-	if !errors.Is(err, errPlanned) {
-		return err
+	for range membershipAttempts {
+		basis = nil
+		err := s.changeWorkspace(ctx, actor, workspaceID, attempt)
+		if !errors.Is(err, errPlanned) {
+			return err
+		}
+		if roster, err = s.connectedRoster(ctx, basis.repositories, token); err != nil {
+			return err
+		}
+		if err = s.changeWorkspace(ctx, actor, workspaceID, attempt); !errors.Is(err, errMembershipMoved) {
+			return err
+		}
 	}
-	if roster, err = s.connectedRoster(ctx, basis.repositories, token); err != nil {
-		return err
-	}
-	return s.changeWorkspace(ctx, actor, workspaceID, attempt)
+	return ErrStateChanged
 }
 
 // connectedRoster reads the complete collaborator roster after proving administration access to every given repository.
@@ -442,7 +447,7 @@ func (s *Service) reconcileActor(ctx context.Context, actor uuid.UUID, discover 
 		return nil, err
 	}
 	// Parallel requests of one page load wait here for the first one and then usually find nothing left to do.
-	unlock, err := s.actors.lock(ctx, actor)
+	unlock, err := s.actors.Lock(ctx, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -475,16 +480,20 @@ func (s *Service) reconcileActor(ctx context.Context, actor uuid.UUID, discover 
 	if err != nil {
 		return nil, err
 	}
-	concerned := make(map[uuid.UUID]bool, len(reachable))
+	// Workspaces in one installation share its scan, so every basis is read before the first scan. A basis read later
+	// could already hold a revocation that the scan does not, and the recheck would then accept the older answer.
+	concerned := make(map[uuid.UUID]membershipBasis, len(reachable))
 	for _, id := range reachable {
-		concerned[id] = true
+		if concerned[id], err = readMembershipBasis(ctx, s.queries, actor, id); err != nil {
+			return nil, err
+		}
 	}
 	var failed []unverified
-	scans := WithLookupMemo(ctx) // workspaces in one installation share its scan
+	scans := WithLookupMemo(ctx)
 	for _, item := range due {
 		// Without membership or a matching installation there is nothing to grant or revoke.
-		if concerned[item.ID] {
-			err := s.reconcileWorkspace(scans, actor, item.ID, token, installations)
+		if basis, ok := concerned[item.ID]; ok {
+			err := s.reconcileWorkspace(scans, actor, item.ID, token, installations, basis)
 			if err != nil && (ctx.Err() != nil || errors.Is(err, auth.ErrGitHubAuthorization) || errors.Is(err, apperr.ProviderRateLimited)) {
 				return nil, err // no other workspace can be checked either
 			}
@@ -500,48 +509,59 @@ func (s *Service) reconcileActor(ctx context.Context, actor uuid.UUID, discover 
 
 // membershipBasis is the state that an actor's GitHub permissions apply to.
 type membershipBasis struct {
+	managed      bool   // false when GitHub no longer manages the workspace
 	role         string // empty without an active membership
 	repositories []sqlc.ManagedRepositoriesRow
+	epoch        int64 // a webhook reports a change on GitHub only here
 	syncedAt     pgtype.Timestamptz
 }
 
 func (b membershipBasis) equal(other membershipBasis) bool {
-	return b.role == other.role && b.syncedAt == other.syncedAt && slices.Equal(b.repositories, other.repositories)
+	return b.managed == other.managed && b.role == other.role && b.epoch == other.epoch && b.syncedAt == other.syncedAt && slices.Equal(b.repositories, other.repositories)
 }
 
-// readMembershipBasis reports managed false when the workspace is no longer managed by GitHub.
-func readMembershipBasis(ctx context.Context, q *sqlc.Queries, actor, workspaceID uuid.UUID) (basis membershipBasis, managed bool, err error) {
+func readMembershipBasis(ctx context.Context, q *sqlc.Queries, actor, workspaceID uuid.UUID) (basis membershipBasis, err error) {
 	state, err := q.GetRosterState(ctx, sqlc.GetRosterStateParams{MaxAgeSeconds: MaxRosterAge.Seconds(), WorkspaceID: workspaceID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return basis, false, nil
+		return basis, nil
 	}
 	if err != nil {
-		return basis, false, err
+		return basis, err
 	}
-	basis.syncedAt = state.RosterSyncedAt
+	basis.managed, basis.epoch, basis.syncedAt = true, state.MembershipEpoch, state.RosterSyncedAt
 	basis.role, err = q.GetActiveRole(ctx, sqlc.GetActiveRoleParams{WorkspaceID: workspaceID, UserID: actor})
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return basis, false, err
+		return basis, err
 	}
 	basis.repositories, err = q.ManagedRepositories(ctx, workspaceID)
-	return basis, true, err
+	return basis, err
 }
 
-func (s *Service) reconcileWorkspace(ctx context.Context, actor, workspaceID uuid.UUID, token string, installations []int64) error {
-	for range membershipAttempts {
-		if err := s.reconcileOnce(ctx, actor, workspaceID, token, installations); !errors.Is(err, errMembershipMoved) {
+// reconcileWorkspace checks one workspace. The basis must be older than every GitHub answer that the context remembers.
+func (s *Service) reconcileWorkspace(ctx context.Context, actor, workspaceID uuid.UUID, token string, installations []int64, before membershipBasis) error {
+	for attempt := 1; ; attempt++ {
+		err := s.reconcileOnce(ctx, actor, workspaceID, token, installations, before)
+		if !errors.Is(err, errMembershipMoved) {
 			return err
 		}
-		ForgetLookups(ctx) // the shared scan may be older than the change
+		if attempt == membershipAttempts {
+			return ErrStateChanged
+		}
+		// Start over in the same order: forget the older answers, read the basis, then read GitHub.
+		ForgetLookups(ctx)
+		if before, err = readMembershipBasis(ctx, s.queries, actor, workspaceID); err != nil {
+			return err
+		}
+		if installations, err = s.provider.Installations(ctx, token); err != nil {
+			return err
+		}
 	}
-	return ErrStateChanged
 }
 
 // reconcileOnce scans GitHub without holding a database connection. It writes only when the state it started from is unchanged.
-func (s *Service) reconcileOnce(ctx context.Context, actor, workspaceID uuid.UUID, token string, installations []int64) error {
-	before, managed, err := readMembershipBasis(ctx, s.queries, actor, workspaceID)
-	if err != nil || !managed || before.role == "owner" {
-		return err
+func (s *Service) reconcileOnce(ctx context.Context, actor, workspaceID uuid.UUID, token string, installations []int64, before membershipBasis) error {
+	if !before.managed || before.role == "owner" {
+		return nil
 	}
 	wanted := map[int64][]int64{}
 	for _, ref := range before.repositories {
@@ -560,11 +580,11 @@ func (s *Service) reconcileOnce(ctx context.Context, actor, workspaceID uuid.UUI
 		}
 	}
 	unchanged := func(q *sqlc.Queries) error {
-		now, managed, err := readMembershipBasis(ctx, q, actor, workspaceID)
+		now, err := readMembershipBasis(ctx, q, actor, workspaceID)
 		if err != nil {
 			return err
 		}
-		if !managed || !before.equal(now) {
+		if !before.equal(now) {
 			return errMembershipMoved
 		}
 		return nil
@@ -606,8 +626,9 @@ var withoutWorkspace = map[string]bool{
 	"GET /api/v1/invitations":                        true,
 }
 
-// blocking returns the failure that applies to this request. A request whose workspace cannot be determined is blocked.
-func (s *Service) blocking(r *http.Request, failed []unverified) error {
+// blocking returns the failure that applies to this request. A request whose workspace cannot be determined is blocked,
+// and so is an ID in a workspace of others. Otherwise the response would tell which IDs exist.
+func (s *Service) blocking(r *http.Request, actor uuid.UUID, failed []unverified) error {
 	route := chi.RouteContext(r.Context())
 	if route == nil {
 		return failed[0].err
@@ -622,7 +643,7 @@ func (s *Service) blocking(r *http.Request, failed []unverified) error {
 			if name == "*" || parseErr != nil {
 				continue
 			}
-			if target, err = s.queries.WorkspaceOfResource(r.Context(), id); err == nil {
+			if target, err = s.queries.WorkspaceOfResource(r.Context(), sqlc.WorkspaceOfResourceParams{ActorID: actor, ID: id}); err == nil {
 				break
 			}
 			if !errors.Is(err, pgx.ErrNoRows) {
@@ -645,17 +666,18 @@ func (s *Service) RequireGitHubMembership(authenticate func(http.Handler) http.H
 	return func(next http.Handler) http.Handler {
 		return authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			discover := r.Method == http.MethodGet && r.URL.Path == "/api/v1/workspaces"
-			failed, err := s.reconcileActor(r.Context(), auth.ProfileFromContext(r.Context()).User.ID, discover)
+			actor := auth.ProfileFromContext(r.Context()).User.ID
+			failed, err := s.reconcileActor(r.Context(), actor, discover)
 			if err == nil && len(failed) > 0 {
 				if discover {
 					withheld := make([]uuid.UUID, 0, len(failed))
 					for _, item := range failed {
 						withheld = append(withheld, item.workspace)
 					}
-					s.logger.Warn("workspace list is incomplete", "unverified", len(failed), "error", failed[0].err)
+					s.logger.Warn("workspace list is incomplete", "unverified", len(failed), "error_class", middleware.ErrorClass(failed[0].err))
 					r = r.WithContext(workspace.WithWithheld(r.Context(), withheld))
 				} else {
-					err = s.blocking(r, failed)
+					err = s.blocking(r, actor, failed)
 				}
 			}
 			if err != nil {

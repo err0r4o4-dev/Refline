@@ -104,6 +104,11 @@ func (s *Service) GitHubToken(ctx context.Context, user uuid.UUID) (string, erro
 	if token, ok, err := s.usableToken(row); ok || err != nil {
 		return token, err
 	}
+	unlock, err := s.refreshes.Lock(ctx, user)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	return s.refreshToken(ctx, user)
 }
 

@@ -1,4 +1,4 @@
-package repository
+package keylock
 
 import (
 	"context"
@@ -9,25 +9,25 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestKeyLockSerializesOneKeyOnly(t *testing.T) {
-	var locks keyLock
+func TestLockSerializesOneKeyOnly(t *testing.T) {
+	var locks Lock
 	a, b := uuid.New(), uuid.New()
-	unlock, err := locks.lock(context.Background(), a)
+	unlock, err := locks.Lock(context.Background(), a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := locks.lock(context.Background(), b)
+	other, err := locks.Lock(context.Background(), b)
 	if err != nil {
 		t.Fatal("another key must not wait")
 	}
 	other()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	if _, err := locks.lock(ctx, a); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := locks.Lock(ctx, a); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a waiter must stop with its request: %v", err)
 	}
 	unlock()
-	again, err := locks.lock(context.Background(), a)
+	again, err := locks.Lock(context.Background(), a)
 	if err != nil {
 		t.Fatal(err)
 	}

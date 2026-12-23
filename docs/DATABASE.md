@@ -135,6 +135,6 @@ Migration 00011 introduces fixed-minute request counters keyed by operation and 
 ## Shared rows and connections
 
 - Write several `users` rows in one statement ordered by `github_id`. Concurrent roster imports then lock shared rows in the same order.
-- Do not call GitHub while holding a pooled connection. The refresh of a GitHub user token is the one exception: it holds that user's token row because GitHub accepts a refresh token only once.
+- Do not call GitHub while holding a pooled connection. The refresh of a GitHub user token is the one exception: it holds that user's token row because GitHub accepts a refresh token only once. Other requests of that user on the same server instance wait without a connection.
 - `ListTasks` returns the newest task first and its cursor continues with older tasks.
 - Migration `00014_session_user_index.sql` adds a partial index on live sessions by user.

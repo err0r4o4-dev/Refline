@@ -372,15 +372,28 @@ func (q *Queries) UpsertGitHubMembers(ctx context.Context, arg UpsertGitHubMembe
 }
 
 const workspaceOfResource = `-- name: WorkspaceOfResource :one
-SELECT workspace_id FROM tasks WHERE tasks.id = $1
-UNION ALL SELECT workspace_id FROM repositories WHERE repositories.id = $1
-UNION ALL SELECT workspace_id FROM branches WHERE branches.id = $1
-UNION ALL SELECT workspace_id FROM invitations WHERE invitations.id = $1
+SELECT r.workspace_id FROM (
+    SELECT t.workspace_id FROM tasks t WHERE t.id = $1
+    UNION ALL SELECT p.workspace_id FROM repositories p WHERE p.id = $1
+    UNION ALL SELECT b.workspace_id FROM branches b WHERE b.id = $1
+    UNION ALL SELECT i.workspace_id FROM invitations i WHERE i.id = $1
+) r
+WHERE EXISTS (
+    SELECT 1 FROM workspace_members m WHERE m.workspace_id = r.workspace_id AND m.user_id = $2 AND m.removed_at IS NULL
+) OR EXISTS (
+    SELECT 1 FROM invitations v JOIN users u ON u.github_id = v.github_user_id WHERE v.id = $1 AND u.id = $2
+)
 LIMIT 1
 `
 
-func (q *Queries) WorkspaceOfResource(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, workspaceOfResource, id)
+type WorkspaceOfResourceParams struct {
+	ID      uuid.UUID
+	ActorID uuid.UUID
+}
+
+// Returns a workspace only to its active members and to the person an invitation is for.
+func (q *Queries) WorkspaceOfResource(ctx context.Context, arg WorkspaceOfResourceParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, workspaceOfResource, arg.ID, arg.ActorID)
 	var workspace_id uuid.UUID
 	err := row.Scan(&workspace_id)
 	return workspace_id, err

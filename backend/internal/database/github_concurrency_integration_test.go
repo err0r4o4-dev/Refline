@@ -336,6 +336,10 @@ func TestUnverifiedWorkspaceDoesNotBlockOthersDisposable(t *testing.T) {
 	if o.role(broken, dev.id) != 1 {
 		t.Fatal("a GitHub failure must not remove a member")
 	}
+	// An ID in a workspace of others must look like an ID that does not exist.
+	foreign := o.managed(t, owner, "foreign", "102", "11")
+	foreignRepo := decode[repository.Page[repository.Repository]](t, owner.call("GET", "workspaces/"+foreign.String()+"/repositories", "", 200)).Items[0].ID
+	dev.call("GET", "repositories/"+foreignRepo.String(), "", 502)
 	// A stranger must not learn that an unverified workspace exists.
 	outsider := o.f.login("outsider")
 	o.github.set(func() { o.github.repos[103].access[5] = repository.Pull })
@@ -400,4 +404,194 @@ func TestSessionActivityIsThrottledDisposable(t *testing.T) {
 	}
 	o.f.exec("UPDATE sessions SET created_at=now()-interval '30 hours', expires_at=now()-interval '30 hours'+interval '168 hours', last_seen_at=now()-interval '25 hours' WHERE user_id=$1", owner.id)
 	owner.call("GET", "me", "", 401)
+}
+
+// removeMember ends a membership the way another server instance does.
+func (o observedFixture) removeMember(t *testing.T, space, user uuid.UUID) {
+	t.Helper()
+	if _, err := o.f.pool.Exec(o.ctx, "UPDATE workspace_members SET removed_at=now() WHERE workspace_id=$1 AND user_id=$2", space, user); err != nil {
+		t.Error(err)
+	}
+}
+
+// Workspaces in one installation share a scan. The scan must not be applied to a state that is newer than itself.
+func TestSharedScanNeverRestoresAccessDisposable(t *testing.T) {
+	o := newObservedFixture(t, "REFLINE_GITHUB_SHARED_SCAN_TEST_DATABASE_URL", 0)
+	const devID = 3
+	o.github.set(func() { o.github.repos[102].access[devID] = repository.Pull })
+	owner, dev := o.f.login("owner"), o.f.login("dev")
+	first, second := o.managed(t, owner, "scan-one", "101", "11"), o.managed(t, owner, "scan-two", "102", "11")
+	if o.role(first, dev.id) != 1 || o.role(second, dev.id) != 1 {
+		t.Fatal("precondition: dev is a member of both workspaces")
+	}
+	o.github.set(func() {
+		o.github.onScan = func() {
+			o.github.set(func() { delete(o.github.repos[102].access, devID) })
+			o.removeMember(t, second, dev.id)
+		}
+	})
+	if err := o.service.ReconcileActor(o.ctx, dev.id, false); err != nil {
+		t.Fatal(err)
+	}
+	if o.role(first, dev.id) != 1 || o.role(second, dev.id) != 0 {
+		t.Fatal("a shared scan restored access that was revoked after it was read")
+	}
+
+	// A repository that moves to another installation during the scan keeps its members.
+	o.github.set(func() {
+		o.github.onScan = func() {
+			o.github.set(func() { o.github.repos[101].installation = 12 })
+			if _, err := o.f.pool.Exec(o.ctx, "UPDATE github_installations SET github_installation_id=12 WHERE workspace_id=$1", first); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if err := o.service.ReconcileActor(o.ctx, dev.id, false); err != nil {
+		t.Fatal(err)
+	}
+	if o.role(first, dev.id) != 1 {
+		t.Fatal("a retry with an outdated installation list removed a member")
+	}
+}
+
+// A webhook reports a change through the epoch only. An answer from before it must not grant or raise access.
+func TestEpochBumpDiscardsOlderAnswerDisposable(t *testing.T) {
+	o := newObservedFixture(t, "REFLINE_GITHUB_EPOCH_RECHECK_TEST_DATABASE_URL", 0)
+	const devID = 3
+	owner, dev := o.f.login("owner"), o.f.login("dev")
+	space := o.managed(t, owner, "epoch-recheck", "101", "11")
+	webhook := func(permission repository.Permission) func() {
+		return func() {
+			o.github.set(func() { o.github.repos[101].access[devID] = permission })
+			if _, err := o.f.pool.Exec(o.ctx, "UPDATE github_managed_workspaces SET membership_epoch=membership_epoch+1 WHERE workspace_id=$1", space); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	viewers := func() int {
+		return o.f.count("SELECT count(*) FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 AND removed_at IS NULL AND role='viewer'", space, dev.id)
+	}
+	sync := func() error { _, err := o.service.SyncMembers(o.ctx, owner.id, space, false); return err }
+	reconcile := func() error { return o.service.ReconcileActor(o.ctx, dev.id, false) }
+	for _, run := range []struct {
+		name    string
+		hook    func(func())
+		refresh func() error
+	}{
+		{"reconciliation", func(f func()) { o.github.set(func() { o.github.onScan = f }) }, reconcile},
+		{"member sync", func(f func()) { o.observed.afterRoster = f }, sync},
+	} {
+		o.github.set(func() { o.github.repos[101].access[devID] = repository.Admin })
+		run.hook(webhook(repository.Pull))
+		if err := run.refresh(); err != nil {
+			t.Fatalf("%s: %v", run.name, err)
+		}
+		if viewers() != 1 {
+			t.Fatalf("%s raised a role from an answer older than the webhook", run.name)
+		}
+		o.removeMember(t, space, dev.id)
+		run.hook(webhook(repository.None))
+		if err := run.refresh(); err != nil {
+			t.Fatalf("%s: %v", run.name, err)
+		}
+		if o.role(space, dev.id) != 0 {
+			t.Fatalf("%s granted access from an answer older than the webhook", run.name)
+		}
+		o.github.set(func() { o.github.repos[101].access[devID] = repository.Pull })
+		if err := reconcile(); err != nil || viewers() != 1 {
+			t.Fatalf("precondition: dev is a viewer again: %v", err)
+		}
+	}
+	// A sync that webhooks overtake on every attempt reports a conflict and writes nothing.
+	reads := 0
+	var overtake func()
+	overtake = func() {
+		reads++
+		webhook(repository.Admin)()
+		o.observed.afterRoster = overtake
+	}
+	o.observed.afterRoster = overtake
+	owner.call("POST", "workspaces/"+space.String()+"/members/sync", "", 409)
+	o.observed.afterRoster = nil
+	if reads != 3 || viewers() != 1 {
+		t.Fatalf("an overtaken sync must stop after three reads and change no member: %d reads", reads)
+	}
+}
+
+// Connecting or disconnecting a repository must not apply a roster that is older than a finished member sync.
+func TestRepositoryChangesRespectNewerSyncDisposable(t *testing.T) {
+	o := newObservedFixture(t, "REFLINE_GITHUB_CHANGE_SYNC_TEST_DATABASE_URL", time.Hour)
+	const devID = 3
+	owner, dev := o.f.login("owner"), o.f.login("dev")
+	space := o.managed(t, owner, "change-sync", "101", "11")
+	base := "workspaces/" + space.String()
+	o.f.seedLegacyRepository(space, 102, 11, "acme", "web")
+	o.f.exec("INSERT INTO github_managed_workspaces (workspace_id) VALUES ($1) ON CONFLICT DO NOTHING", space)
+	var web repository.Repository
+	for _, run := range []struct {
+		name   string
+		change func()
+	}{
+		{"connect", func() {
+			web = decode[repository.Repository](t, owner.call("POST", base+"/repositories", `{"github_repo_id":"102","github_installation_id":"11"}`, 201))
+		}},
+		{"disconnect", func() { owner.call("DELETE", "repositories/"+web.ID.String(), "", 200) }},
+	} {
+		o.github.set(func() { o.github.repos[101].access[devID] = repository.Pull })
+		o.removeMember(t, space, dev.id)
+		fired := false
+		o.observed.afterRoster = func() {
+			fired = true
+			o.github.set(func() { delete(o.github.repos[101].access, devID) })
+			if _, err := o.f.pool.Exec(o.ctx, "UPDATE github_managed_workspaces SET roster_synced_at=now() WHERE workspace_id=$1", space); err != nil {
+				t.Error(err)
+			}
+		}
+		run.change()
+		if !fired {
+			t.Fatalf("%s: precondition, the change reads the roster", run.name)
+		}
+		if o.role(space, dev.id) != 0 {
+			t.Fatalf("%s restored access from a roster older than a finished sync", run.name)
+		}
+	}
+}
+
+// Many requests of one user with an expiring token must not fill the connection pool while GitHub renews it.
+func TestTokenRefreshUsesOneConnectionDisposable(t *testing.T) {
+	o := newObservedFixture(t, "REFLINE_GITHUB_TOKEN_REFRESH_TEST_DATABASE_URL", time.Hour)
+	dev := o.f.login("dev")
+	o.f.exec("UPDATE github_user_tokens SET access_expires_at=now()+interval '1 minute' WHERE user_id=$1", dev.id)
+	entered, release := make(chan struct{}, 20), make(chan struct{})
+	o.github.set(func() {
+		o.github.refresh = func() (auth.Token, error) {
+			entered <- struct{}{}
+			<-release
+			o.github.tokens["renewed"] = 3
+			return auth.Token{Access: "renewed", AccessExpiresAt: time.Now().Add(8 * time.Hour), Refresh: "next", RefreshExpiresAt: time.Now().Add(time.Hour * 4000)}, nil
+		}
+	})
+	const requests = 12 // more than the ten pooled connections
+	results := make(chan string, requests)
+	for range requests {
+		go func() {
+			token, err := o.f.auth.GitHubToken(o.ctx, dev.id)
+			if err != nil {
+				token = err.Error()
+			}
+			results <- token
+		}()
+	}
+	<-entered
+	time.Sleep(300 * time.Millisecond) // let the other requests reach their wait
+	held := o.f.pool.Stat().AcquiredConns()
+	close(release)
+	for range requests {
+		if got := <-results; got != "renewed" {
+			t.Fatalf("every request must receive the renewed token: %s", got)
+		}
+	}
+	if held > 1 || len(entered) != 0 {
+		t.Fatalf("one renewal must hold one connection: %d held, %d further renewals", held, len(entered))
+	}
 }
