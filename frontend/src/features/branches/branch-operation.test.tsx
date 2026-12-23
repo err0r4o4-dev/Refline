@@ -62,3 +62,13 @@ it('offers deletion of a merged branch to writers and marks a deleted branch',()
   expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
   expect(screen.queryByRole('link',{name:'Open on GitHub'})).toBeNull();
 });
+
+it('shows failures and the delete action in the danger tone',()=>{
+  const pull={number:7,state:'merged' as const,head_sha:'sha',html_url:'https://github.com/acme/api/pull/7',merged_at:null,merged_by:null};
+  const {rerender}=render(<BranchOperationCard branch={{...branch,pull_request:pull}} canWrite onDelete={vi.fn()}/>);
+  expect(screen.getByRole('button',{name:'Delete branch'}).dataset.tone).toBe('danger');
+  for(const [status,label] of [['failed','Failed'],['conflict','Conflict']] as const){
+    rerender(<BranchOperationCard branch={{...branch,status}}/>);
+    expect(screen.getByText(label).dataset.tone).toBe('danger');
+  }
+});

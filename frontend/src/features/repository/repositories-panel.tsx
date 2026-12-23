@@ -44,7 +44,7 @@ export function RepositoriesPanel(props:PanelProps) {
     <ul className="repository-grid">{shown.map(repository=><li key={repository.id} className="panel-card">
       <div className="repository-heading"><Icon name="github"/><h3><a href={repository.html_url} target="_blank" rel="noreferrer">{repository.repo_name}</a></h3><span className="chip" data-tone={repository.state==='active'?'success':undefined}><i aria-hidden="true"/>{t(stateKeys[repository.state])}</span></div>
       <p className="item-meta">{repository.owner_name}</p>
-      <div className="repository-footer">{repository.default_branch?<span className="chip"><Icon name="branch"/><code>{repository.default_branch}</code></span>:<span/>}{manager&&(!githubManaged||activeCount>1||repository.state!=='active'&&activeCount>0)&&<button type="button" className="secondary-button" aria-label={t('repo.disconnectLabel',{name:`${repository.owner_name}/${repository.repo_name}`})} onClick={()=>{disconnect.reset();setRemoving(repository);}}>{t('repo.disconnect')}</button>}</div>
+      <div className="repository-footer">{repository.default_branch?<span className="chip"><Icon name="branch"/><code>{repository.default_branch}</code></span>:<span/>}{manager&&(!githubManaged||activeCount>1||repository.state!=='active'&&activeCount>0)&&<button type="button" className="secondary-button" data-tone="danger" aria-label={t('repo.disconnectLabel',{name:`${repository.owner_name}/${repository.repo_name}`})} onClick={()=>{disconnect.reset();setRemoving(repository);}}>{t('repo.disconnect')}</button>}</div>
     </li>)}</ul>
     <LoadMore query={list}/>
     {connecting && <ConnectDialog {...props} title={reconnectLabel} onClose={()=>setConnecting(false)}/>}

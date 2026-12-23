@@ -61,7 +61,7 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
     catch{setNotice(t('branchOp.copyManual'));}
   }
   return <article className="branch-operation">
-    <div className="branch-operation-heading"><span className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></span><span className="chip" data-tone={branch.deleted_at?undefined:branch.status==='created'?'success':unresolved?'accent':undefined}>{t(branch.deleted_at?'branchStatus.deleted':statusKeys[branch.status])}</span>{pull&&(pullLink?<a className="chip" data-tone={pullTone} href={pullLink.href} target="_blank" rel="noreferrer">{pullLabel}</a>:<span className="chip" data-tone={pullTone}>{pullLabel}</span>)}</div>
+    <div className="branch-operation-heading"><span className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></span><span className="chip" data-tone={branch.deleted_at?undefined:branch.status==='created'?'success':unresolved?'accent':'danger'}>{t(branch.deleted_at?'branchStatus.deleted':statusKeys[branch.status])}</span>{pull&&(pullLink?<a className="chip" data-tone={pullTone} href={pullLink.href} target="_blank" rel="noreferrer">{pullLabel}</a>:<span className="chip" data-tone={pullTone}>{pullLabel}</span>)}</div>
     <p className="item-meta">{t('branchOp.meta',{context,base:branch.base_branch})}{creator&&` · ${t('branchOp.createdBy',{name:creator})}`}</p>
     {branch.status==='unknown'&&<p role="status" className="item-meta">{branch.error_code==='ref_present_unconfirmed'?t('branchOp.refPresent'):branch.error_code==='ref_absent_unconfirmed'?t('branchOp.refAbsent'):t('branchOp.unconfirmed')}</p>}
     {branch.status==='pending'&&<p role="status" className="item-meta">{t('branchOp.pending')}</p>}
@@ -73,7 +73,7 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
       {onMerge&&mergeable(branch)&&<button type="button" className={canWrite?'primary-button':'secondary-button'} onClick={onMerge}><Icon name="branch"/>{t(canWrite?'branchOp.merge':'branchOp.viewChanges')}</button>}
       {unresolved&&onRefresh&&<button type="button" className="secondary-button" disabled={busy} onClick={refresh}>{busy?t('branchOp.checking'):t('branchOp.check')}</button>}
       {command&&<button type="button" className="secondary-button" onClick={copy}><Icon name="copy"/>{t('branchOp.copyCommand')}</button>}
-      {onDelete&&canWrite&&merged&&!branch.deleted_at&&<button type="button" className="secondary-button" onClick={onDelete}><Icon name="trash"/>{t('deleteBranch.action')}</button>}
+      {onDelete&&canWrite&&merged&&!branch.deleted_at&&<button type="button" className="secondary-button" data-tone="danger" onClick={onDelete}><Icon name="trash"/>{t('deleteBranch.action')}</button>}
       {link&&<a className="secondary-button" href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/>{t('branches.openOnGithub')}</a>}
     </div>
     {notice&&<p role="status" className="item-meta">{notice}</p>}<RequestError error={error}/>

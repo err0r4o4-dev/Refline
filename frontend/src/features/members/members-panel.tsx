@@ -64,7 +64,7 @@ export function MembersPanel(props:PanelProps) {
       <span className="item-meta">{githubManaged?(member.has_signed_in?t('members.signedIn'):t('members.notSignedIn')):t('members.joined',{date:formatDate(member.joined_at,locale)})}</span>
       {manageable(member) && <div className="item-actions">
         <select aria-label={t('members.roleOf',{name:member.user.username})} value={member.role} disabled={changeRole.isPending} onChange={event=>changeRole.mutate({id:member.user.id,next:event.target.value as InvitedRole})}>{roles.map(item=><option key={item} value={item}>{t(roleKeys[item])}</option>)}</select>
-        <button className="secondary-button" aria-label={t('members.removeNamed',{name:member.user.username})} onClick={()=>{remove.reset();setRemoving(member);}}>{t('common.remove')}</button>
+        <button className="secondary-button" data-tone="danger" aria-label={t('members.removeNamed',{name:member.user.username})} onClick={()=>{remove.reset();setRemoving(member);}}>{t('common.remove')}</button>
       </div>}
     </li>)}</ul>
     <LoadMore query={members}/>

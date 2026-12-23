@@ -86,10 +86,18 @@ func (s *Service) Create(ctx context.Context, actor uuid.UUID, input CreateInput
 	if err := q.InsertOwnerMembership(ctx, sqlc.InsertOwnerMembershipParams{WorkspaceID: id, UserID: actor}); err != nil {
 		return Workspace{}, err
 	}
+	if err := RecordCreated(ctx, q, actor, id); err != nil {
+		return Workspace{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Workspace{}, err
 	}
 	return Workspace{row.ID, row.Name, row.Slug, row.TaskPrefix, row.BranchTemplate, "owner", row.CreatedAt.UTC(), false}, nil
+}
+
+// RecordCreated adds the first activity event of a workspace.
+func RecordCreated(ctx context.Context, q *sqlc.Queries, actor, id uuid.UUID) error {
+	return activity.Record(ctx, q, activity.Entry{Workspace: id, Actor: actor, Action: "workspace.created", ResourceType: "workspace", Resource: id, Outcome: "success"})
 }
 
 type withheldKey struct{}
@@ -190,6 +198,16 @@ func (s *Service) Update(ctx context.Context, actor, id uuid.UUID, input UpdateI
 	row, err := q.UpdateAccessibleWorkspace(ctx, sqlc.UpdateAccessibleWorkspaceParams{ActorID: actor, WorkspaceID: id, Name: name, BranchTemplate: template})
 	if err != nil {
 		return Workspace{}, err
+	}
+	// Each setting that really changed gets its own event.
+	for _, change := range []struct{ field, from, to string }{{"name", current.Name, row.Name}, {"branch_template", current.BranchTemplate, row.BranchTemplate}} {
+		if change.from == change.to {
+			continue
+		}
+		if err := activity.Record(ctx, q, activity.Entry{Workspace: id, Actor: actor, Action: "workspace.updated", ResourceType: "workspace", Resource: id, Outcome: "success",
+			Metadata: map[string]string{"field": change.field, "from": change.from, "to": change.to}}); err != nil {
+			return Workspace{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Workspace{}, err

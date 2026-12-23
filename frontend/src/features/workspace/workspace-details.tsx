@@ -45,7 +45,7 @@ export function WorkspaceDetails({id,profile,onProfile,onClose,onArchived}:{id:s
       {editable && <button className="primary-button" disabled={update.isPending||!isDirty} type="submit">{update.isPending?t('common.saving'):t('common.save')}</button>}
     </form>}
     <div className="dialog-actions">
-      {detail.data?.role==='owner'&&!expired&&<button type="button" className="danger-button" disabled={update.isPending||archive.isPending} onClick={()=>{archive.reset();setConfirming(true);}}>{t('details.delete')}</button>}
+      {detail.data?.role==='owner'&&!expired&&<button type="button" className="secondary-button" data-tone="danger" disabled={update.isPending||archive.isPending} onClick={()=>{archive.reset();setConfirming(true);}}>{t('details.delete')}</button>}
       <button className="secondary-button" disabled={update.isPending||archive.isPending} onClick={()=>dialog.current?.close()}>{t('common.close')}</button>
     </div>
   </dialog>

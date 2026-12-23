@@ -152,7 +152,7 @@
 .workspace-account-trigger:hover, .workspace-account-trigger[aria-expanded='true'], .workspace-account-signout:hover { background: var(--surface-muted); }
 .workspace-account-panel { position: absolute; inset-inline-end: 0; top: calc(100% + 8px); z-index: 20; width: min(240px, 100cqw); padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / .12); }
 .workspace-account-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 2px 10px; color: var(--text-muted); font-size: .875rem; font-weight: 550; }
-.workspace-account-signout { width: 100%; margin-top: 8px; border-top: 1px solid var(--border); color: var(--danger); }
+.workspace-account-signout { width: 100%; margin-top: 8px; border-top: 1px solid var(--border); color: var(--text); }
 .workspace-account-signout:disabled { cursor: not-allowed; opacity: .65; }
 .workspace-content { max-width: var(--workspace-content-width); margin: 0 auto; padding: var(--edge) var(--edge) 24px; }
 .workspace-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; min-height: var(--control); margin-bottom: var(--stack); }
@@ -280,6 +280,9 @@ body {
 .primary-button, .secondary-button { gap: 6px; }
 .primary-button:hover:not(:disabled) { filter: brightness(1.07); }
 .secondary-button:hover:not(:disabled) { background: var(--surface-muted); }
+/* Opens a destructive action. The solid danger button is reserved for confirming it. */
+.secondary-button[data-tone='danger'] { border-color: color-mix(in srgb, var(--danger) 55%, var(--surface)); color: var(--danger); }
+.secondary-button[data-tone='danger']:hover:not(:disabled) { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
 .count { border-radius: 6px; padding: 0 6px; font-size: .82rem; font-weight: 550; color: var(--text-muted); background: var(--surface-muted); }
 .avatar { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: 0 0 auto; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--text) 12%, transparent); background: var(--surface-muted); color: var(--text); font-size: .72rem; font-weight: 650; }
 .avatar img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
@@ -431,7 +434,7 @@ body {
 .task-description + .task-repository { margin-top: 10px; }
 .detail-note { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-muted); font-size: .93rem; }
 .detail-properties { display: grid; gap: 2px; margin-top: 14px; }
-.detail-properties > div { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.55fr); align-items: center; gap: 8px; min-height: var(--control); }
+.detail-properties > div { display: grid; grid-template-columns: minmax(112px, 35%) minmax(0, 1fr); align-items: center; gap: 8px; min-height: var(--control); }
 .detail-properties dt, .detail-properties dd { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .detail-properties dt { color: var(--text-muted); }
 .detail-properties dd > span:last-child { min-width: 0; }
@@ -519,7 +522,7 @@ body {
 .chip[data-tone='accent'] { border-color: color-mix(in srgb, var(--accent) 55%, var(--surface)); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--accent-text); }
 .chip[data-tone='success'] { color: var(--done); }
 .chip[data-tone='success'] > i { background: var(--done); }
-.chip[data-outcome='failure'] { color: var(--danger); }
+.chip[data-tone='danger'], .chip[data-outcome='failure'] { color: var(--danger); }
 .chip[data-outcome='pending'] { color: var(--warning); }
 code { font-family: var(--mono); }
 .hub-page { container-type: inline-size; }
@@ -859,9 +862,9 @@ a.chip:active, .merge-changes summary:active { opacity: .75; }
 .workspace-dialog, .workspace-dialog::backdrop { transition: opacity 200ms var(--ease-out), translate 200ms var(--ease-out), scale 200ms var(--ease-out); }
 /* Clip, unlike hidden, keeps the panel sticky while it slides in from past the page edge. */
 .tasks-panel.has-detail { overflow-x: clip; }
-:is(.task-detail, .member-name-pop, .merge-state, .merge-approval, .merge-checks, .field-error) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out); }
+:is(.task-detail, .member-name-pop, .merge-state, .merge-approval, .merge-checks, .field-error, .discard-guard) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out); }
 @starting-style {
-  .workspace-dialog[open], .workspace-dialog[open]::backdrop, .task-detail, .member-name-pop, .merge-state, .merge-approval, .merge-checks, .field-error { opacity: 0; }
+  .workspace-dialog[open], .workspace-dialog[open]::backdrop, .task-detail, .member-name-pop, .merge-state, .merge-approval, .merge-checks, .field-error, .discard-guard { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -870,7 +873,7 @@ a.chip:active, .merge-changes summary:active { opacity: .75; }
   @starting-style {
     :is(.workspace-switcher-panel, .workspace-account-panel):not([hidden]) { translate: 0 -4px; scale: .97; }
     .task-filters:not([hidden]), .member-name-pop, .field-error { translate: 0 -4px; }
-    .merge-state, .merge-approval, .merge-checks { translate: 0 4px; }
+    .merge-state, .merge-approval, .merge-checks, .discard-guard { translate: 0 4px; }
     .task-detail { translate: 12px 0; }
     .workspace-dialog[open] { translate: 0 8px; scale: .97; }
     .workspace-dialog.nav-drawer[open] { translate: -100% 0; scale: none; }

@@ -187,6 +187,9 @@ func (s *Service) CreateManaged(ctx context.Context, actor uuid.UUID, input work
 	if err := syncRoster(ctx, q, workspaceID, roster); err != nil {
 		return workspace.Workspace{}, err
 	}
+	if err := workspace.RecordCreated(ctx, q, actor, workspaceID); err != nil {
+		return workspace.Workspace{}, err
+	}
 	if err := record(ctx, q, actor, workspaceID, repo.ID, "repository.connected", remote); err != nil {
 		return workspace.Workspace{}, err
 	}

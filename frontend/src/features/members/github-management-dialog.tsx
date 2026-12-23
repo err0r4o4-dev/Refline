@@ -40,7 +40,7 @@ export function GitHubManagementDialog({workspaceId,profile,onProfile,onClose}:P
       {!!preview.changed.length&&<section className="management-changes" aria-label={t('ghm.changed.label')}><h3>{t('ghm.changed.title',{count:preview.changed.length})}</h3><ul>{preview.changed.map(item=><li key={item.user_id}>{item.username} · {roleName(item.role)} → {roleName(item.new_role??item.role)}</li>)}</ul></section>}
       <div className="dialog-actions">
         <button type="button" className="secondary-button" disabled={busy} autoFocus onClick={onClose}>{t('common.cancel')}</button>
-        <button type="button" className="primary-button" disabled={busy} onClick={()=>request.mutate(true)}>{busy?t('common.working'):t('ghm.enable')}</button>
+        <button type="button" className={preview.removed.length?'danger-button':'primary-button'} disabled={busy} onClick={()=>request.mutate(true)}>{busy?t('common.working'):t('ghm.enable')}</button>
       </div>
     </>}
   </Dialog>;

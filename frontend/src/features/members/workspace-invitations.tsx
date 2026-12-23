@@ -41,7 +41,7 @@ export function WorkspaceInvitations({workspaceId,role,profile,onProfile}:PanelP
     <ul className="item-list">{list.items.map(item=><li key={item.id}>
       <div><strong>{item.github_username}</strong><p className="item-meta">{t(roleKeys[item.role])} · {t(statusKeys[item.status])}{item.status==='pending' && <> · {t('invites.expires',{date:formatDate(item.expires_at,locale)})}</>}</p>
         <ul className="access-list">{item.repositories.map(repository=><li key={repository.repository_id}>{name(repository.repository_id)} · {repository.requested_permission==='push'?t('invites.write'):t('invites.read')} · {t(accessKeys[repository.state])}</li>)}</ul></div>
-      {allowed(item) && <button className="secondary-button" aria-label={t(item.status==='pending'?'invites.revokeLabel':'invites.retryLabel',{name:item.github_username})} onClick={()=>{revoke.reset();setRevoking(item);}}>{item.status==='pending'?t('invites.revoke'):t('invites.retryWithdrawal')}</button>}
+      {allowed(item) && <button className="secondary-button" data-tone="danger" aria-label={t(item.status==='pending'?'invites.revokeLabel':'invites.retryLabel',{name:item.github_username})} onClick={()=>{revoke.reset();setRevoking(item);}}>{item.status==='pending'?t('invites.revoke'):t('invites.retryWithdrawal')}</button>}
     </li>)}</ul>
     <LoadMore query={list}/>
     {revoking && <ConfirmDialog title={t('invites.revoke.title')} message={t('invites.revoke.message',{name:revoking.github_username})} action={t('invites.revoke')} busy={revoke.isPending} error={revoke.error} onConfirm={()=>revoke.mutate(revoking.id)} onDismiss={()=>setRevoking(null)}/>}

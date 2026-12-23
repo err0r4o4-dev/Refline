@@ -94,7 +94,7 @@ function ChannelForm({workspaceId,profile,onProfile,provider:{id,name,pattern,ex
       <div className="settings-row notify-options"><label><input type="checkbox" checked={enabled} disabled={busy} onChange={event=>setActive(event.target.checked)}/>{t('notify.enabled')}</label></div>
       <RequestError error={save.error??test.error}/>
       <div className="settings-actions"><div className="item-actions">
-        {channel&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>{start();setConfirming(true);}}>{t('common.remove')}</button>}
+        {channel&&<button type="button" className="secondary-button" data-tone="danger" disabled={busy} onClick={()=>{start();setConfirming(true);}}>{t('common.remove')}</button>}
         {channel&&<button type="button" className="secondary-button" aria-busy={test.isPending} disabled={busy||dirty||!channel.enabled} title={dirty?t('notify.test.saveFirst'):undefined} onClick={()=>{start();test.mutate();}}>{test.isPending&&spinner}{t(test.isPending?'notify.test.sending':'notify.test')}</button>}
         <button type="submit" className="primary-button" aria-busy={save.isPending} disabled={busy||!dirty}>{save.isPending&&spinner}{t(save.isPending?'common.saving':'common.save')}</button>
       </div></div>

@@ -112,3 +112,30 @@ it('confirms settings saved from the workspace list',async()=>{
   await press('Save changes');
   expect(await toasted('Settings saved')).toBeTruthy();
 });
+
+it.each([
+  ['Remove guest',()=><MembersPanel {...props}/>],
+  ['Revoke invitation for guest',()=><WorkspaceInvitations {...props}/>],
+  ['Disconnect acme/api',()=><RepositoriesPanel {...props}/>],
+  ['Delete workspace',()=><WorkspaceDetails id="space" profile={props.profile} onProfile={vi.fn()} onClose={vi.fn()} onArchived={vi.fn()}/>],
+])('marks %s as destructive and keeps solid red for the confirmation',async(name,panel)=>{
+  show(panel());
+  const opener=await screen.findByRole('button',{name});
+  expect(opener.className).toBe('secondary-button');
+  expect(opener.dataset.tone).toBe('danger');
+  fireEvent.click(opener);
+  expect((await screen.findAllByRole('dialog')).at(-1)!.querySelectorAll('.danger-button')).toHaveLength(1);
+});
+
+it('asks before a changed task form is closed',async()=>{
+  show(<NewTaskButton {...props}/>);
+  await press('New task');
+  fireEvent.keyDown(await screen.findByLabelText('Title'),{key:'Escape'});
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await press('New task');
+  fireEvent.change(await screen.findByLabelText('Title'),{target:{value:'Second'}});
+  fireEvent.keyDown(screen.getByLabelText('Title'),{key:'Escape'});
+  expect(screen.getByLabelText<HTMLInputElement>('Title').value).toBe('Second');
+  await press('Discard');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

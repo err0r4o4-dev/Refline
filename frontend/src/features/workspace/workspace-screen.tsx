@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { useRef,useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { Dialog } from '@/components/dialog';
+import { DiscardGuard,useDiscardGuard } from '@/components/discard-guard';
 import { Icon } from '@/components/icon';
 import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
@@ -44,7 +46,6 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
   const [selected,setSelected]=useState<string|null>(null);
   const [creating,setCreating]=useState(false);
   const detailOpener=useRef<HTMLButtonElement|null>(null);
-  const dialog=useRef<HTMLDialogElement>(null);
   const opener=useRef<HTMLButtonElement>(null);
   const form=useForm<CreateValues>({resolver:zodResolver(createSchema),defaultValues});
   const list=usePages<Workspace>(['workspaces',profile.user.id],'workspaces');
@@ -53,10 +54,10 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
   const featured=list.items.find(item=>item.id===opened?.id)??list.items[0];
   const term=search.trim().toLowerCase();
   const shown=list.items.filter(item=>`${item.name} ${item.slug} ${item.task_prefix}`.toLowerCase().includes(term));
-  const create=useMutation({mutationFn:(values:CreateValues)=>{const repository=candidates.items.find(item=>item.github_repo_id===values.github_repo_id);if(!repository)throw new Error('workspaces.create.unavailableRepository');const body={...values,...workspaceIdentifiers(values.name),github_installation_id:repository.github_installation_id};return withCurrentSession(profile,setProfile,csrf=>api<Workspace>('workspaces',{method:'POST',body,csrf}));},onSuccess:async()=>{dialog.current?.close();form.reset(defaultValues);await queryClient.invalidateQueries({queryKey:['workspaces',profile.user.id]});}});
+  const create=useMutation({mutationFn:(values:CreateValues)=>{const repository=candidates.items.find(item=>item.github_repo_id===values.github_repo_id);if(!repository)throw new Error('workspaces.create.unavailableRepository');const body={...values,...workspaceIdentifiers(values.name),github_installation_id:repository.github_installation_id};return withCurrentSession(profile,setProfile,csrf=>api<Workspace>('workspaces',{method:'POST',body,csrf}));},onSuccess:async()=>{setCreating(false);form.reset(defaultValues);await queryClient.invalidateQueries({queryKey:['workspaces',profile.user.id]});}});
   const expired=[list.error,create.error].some(err=>err instanceof APIError && err.status===401);
-  function openDialog(){create.reset();form.reset(defaultValues);setCreating(true);dialog.current?.showModal();}
-  function closeDialog(){dialog.current?.close();}
+  function openDialog(){create.reset();form.reset(defaultValues);setCreating(true);}
+  const guard=useDiscardGuard(form.formState.isDirty,()=>setCreating(false));
   if (expired) return <main className="foundation"><section className="foundation-panel"><h1 className="screen-title">{t('workspaces.expired.title')}</h1><p className="foundation-description">{t('workspaces.expired.body')}</p><Link className="primary-button" href={signInAgain}>{t('common.signIn')}</Link></section></main>;
   return <main className="workspace-screen">
     <AccountHeader profile={profile} onProfile={setProfile}/>
@@ -76,9 +77,8 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
       </>}
       <LoadMore query={list}/>
     </section>
-    <dialog className="workspace-dialog" ref={dialog} onClose={()=>{setCreating(false);opener.current?.focus();}} aria-labelledby="create-title" onCancel={event=>{if(create.isPending)event.preventDefault();}}>
+    {creating&&<Dialog title={t('workspaces.create.title')} busy={create.isPending} onDismiss={guard.dismiss}>
       <form onSubmit={form.handleSubmit(values=>create.mutate(values))}>
-        <h2 id="create-title">{t('workspaces.create.title')}</h2>
         <label htmlFor="workspace-name">{t('common.name')}</label><input id="workspace-name" autoFocus {...form.register('name')} aria-invalid={!!form.formState.errors.name}/>
         {form.formState.errors.name && <p className="form-error" role="alert">{msg(t,form.formState.errors.name.message)}</p>}
         <label htmlFor="workspace-repository">{t('workspaces.create.repository')}</label>
@@ -87,7 +87,7 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
           {candidates.items.map(item=><option key={item.github_repo_id} value={item.github_repo_id}>{item.owner_name}/{item.repo_name}</option>)}
         </select>
         {form.formState.errors.github_repo_id&&<p className="form-error" role="alert">{msg(t,form.formState.errors.github_repo_id.message)}</p>}
-        {creating&&candidates.isPending&&<LoadingState inline label={t('workspace.loadingRepositories')}/>}
+        {candidates.isPending&&<LoadingState inline label={t('workspace.loadingRepositories')}/>}
         <RequestError error={candidates.error} onRetry={()=>candidates.refetch()}/>
         {candidates.isSuccess&&!candidates.items.length&&<p className="item-meta">{t('workspaces.create.install')}</p>}
         <LoadMore query={candidates}/>
@@ -97,9 +97,9 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
         <RequestError error={install.error} onRetry={()=>install.refetch()}/>
         <p className="item-meta">{t('workspaces.create.sync')}</p>
         {create.error && <p className="form-error" role="alert">{msg(t,create.error.message)}</p>}
-        <div className="dialog-actions"><button type="button" className="secondary-button" disabled={create.isPending} onClick={closeDialog}>{t('common.cancel')}</button><button className="primary-button" type="submit" disabled={create.isPending}>{create.isPending?t('workspaces.create.creating'):t('workspaces.create.title')}</button></div>
+        <DiscardGuard guard={guard}><button type="button" className="secondary-button" disabled={create.isPending} onClick={guard.dismiss}>{t('common.cancel')}</button><button className="primary-button" type="submit" disabled={create.isPending}>{create.isPending?t('workspaces.create.creating'):t('workspaces.create.title')}</button></DiscardGuard>
       </form>
-    </dialog>
+    </Dialog>}
     {selected && <WorkspaceDetails id={selected} profile={profile} onProfile={setProfile} onClose={()=>{setSelected(null);detailOpener.current?.focus();}} onArchived={()=>{setSelected(null);requestAnimationFrame(()=>opener.current?.focus());}}/>}
   </main>;
 }

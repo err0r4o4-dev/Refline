@@ -138,3 +138,8 @@ it('keeps the entered values when saving fails',async()=>{
   expect(form().queryByRole('alert')).toBeNull();
   expect(JSON.stringify(client.getMutationCache().getAll().map(item=>item.state))).not.toContain(url);
 });
+
+it('marks Remove as destructive',async()=>{
+  items=[channel];await show();
+  expect(form().getByRole('button',{name:'Remove'}).dataset.tone).toBe('danger');
+});

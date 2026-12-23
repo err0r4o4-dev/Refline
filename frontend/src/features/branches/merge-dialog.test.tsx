@@ -163,6 +163,7 @@ it('merges the reviewed head with an allowed method and offers Done',async()=>{
 it('offers to delete a merged branch only to writers and only once',async()=>{
   const view={...open,branch:{...branch,pull_request:merged},mergeability:'none' as const,methods:[],changes:null};
   await show(view);
+  expect(screen.getByRole('button',{name:'Delete branch'}).dataset.tone).toBe('danger');
   await click('Delete branch');
   expect(callbacks.onDelete).toHaveBeenCalledWith(view.branch);
   expect(calls('POST')).toHaveLength(0);

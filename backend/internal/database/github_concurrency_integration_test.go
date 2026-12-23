@@ -92,7 +92,11 @@ func newObservedFixture(t *testing.T, env string, ttl time.Duration) observedFix
 func (o observedFixture) managed(t *testing.T, owner client, slug, repo, installation string) uuid.UUID {
 	t.Helper()
 	body := fmt.Sprintf(`{"name":%q,"slug":%q,"github_repo_id":%q,"github_installation_id":%q}`, slug, slug, repo, installation)
-	return decode[workspace.Workspace](t, owner.call("POST", "workspaces", body, 201)).ID
+	id := decode[workspace.Workspace](t, owner.call("POST", "workspaces", body, 201)).ID
+	if o.f.count("SELECT count(*) FROM activity_logs WHERE workspace_id=$1 AND action='workspace.created' AND actor_id=$2 AND resource_id=$1", id, owner.id) != 1 {
+		t.Fatal("creating a workspace must record one activity event")
+	}
+	return id
 }
 
 func (o observedFixture) role(space, user uuid.UUID) int {

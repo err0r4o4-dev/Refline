@@ -236,3 +236,20 @@ it('leads to a new GitHub authorization when the workspace list needs it',async(
   stubFetch(async()=>Response.json({code:'github_authorization_required',message:'Sign in with GitHub again to continue'},{status:401}));mount();
   expect((await screen.findByRole('link',{name:'Sign in'})).getAttribute('href')).toBe('/login?reauthorize=1');
 });
+
+it('asks before a changed workspace form is closed and starts empty after discarding',async()=>{
+  stubFetch(async()=>Response.json({items:[],next_cursor:null}));mount();
+  const open=()=>fireEvent.click(screen.getByRole('button',{name:'New workspace'}));
+  open();
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  open();
+  fireEvent.change(screen.getByLabelText('Name'),{target:{value:'Draft'}});
+  fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
+  expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('Draft');
+  fireEvent.click(screen.getByRole('button',{name:'Discard'}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  open();
+  expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('');
+  expect(screen.queryByRole('button',{name:'Discard'})).toBeNull();
+});

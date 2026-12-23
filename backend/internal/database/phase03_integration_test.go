@@ -315,6 +315,16 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 	for _, body := range []string{`{"name":"nul\u0000name"}`, `{"name":"   "}`, `{"branch_template":"{slug}"}`, `{"slug":"changed"}`, `{}`} {
 		assertStatus(request("PATCH", path, body, second, other.CSRFToken, origin), 400)
 	}
+	// Saving the same values again changes nothing, so only the creation and the two real changes are recorded.
+	assertStatus(request("PATCH", path, `{"name":" admin edit ","branch_template":"{type}/{slug}"}`, second, other.CSRFToken, origin), 200)
+	assertStatus(request("PATCH", path, `{"name":"admin edit","branch_template":"{type}/{task_number}-{slug}"}`, second, other.CSRFToken, origin), 200)
+	var events string
+	if err := pool.QueryRow(ctx, "SELECT string_agg(concat_ws('|', action, actor_id=$2, resource_type, resource_id=workspace_id, outcome, metadata->>'field', metadata->>'from', metadata->>'to'), E'\n' ORDER BY id) FROM activity_logs WHERE workspace_id=$1", space.ID, other.User.ID).Scan(&events); err != nil {
+		t.Fatal(err)
+	}
+	if want := "workspace.created|f|workspace|t|success\nworkspace.updated|t|workspace|t|success|name|One|admin edit\nworkspace.updated|t|workspace|t|success|branch_template|{type}/{slug}|{type}/{task_number}-{slug}"; events != want {
+		t.Fatalf("workspace activity:\n%s\nwant:\n%s", events, want)
+	}
 	assertStatus(request("POST", "/api/v1/workspaces", `{"name":"nul\u0000name","slug":"nul"}`, second, other.CSRFToken, origin), 400)
 	if _, err := pool.Exec(ctx, "UPDATE workspace_members SET role='member' WHERE workspace_id=$1 AND user_id=$2", space.ID, other.User.ID); err != nil {
 		t.Fatal("member fixture failed")
