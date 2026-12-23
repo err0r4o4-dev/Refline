@@ -13,6 +13,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const closeSupersededPullRequests = `-- name: CloseSupersededPullRequests :exec
+UPDATE pull_requests SET state = 'closed', provider_updated_at = $1, updated_at = now()
+WHERE workspace_id = $2 AND branch_id = $3 AND number <> $4
+AND state = 'open' AND provider_updated_at <= $1
+`
+
+type CloseSupersededPullRequestsParams struct {
+	ProviderUpdatedAt time.Time
+	WorkspaceID       uuid.UUID
+	BranchID          uuid.UUID
+	Number            int64
+}
+
+// GitHub allows one open pull request per head and base, so an older open row missed its close.
+func (q *Queries) CloseSupersededPullRequests(ctx context.Context, arg CloseSupersededPullRequestsParams) error {
+	_, err := q.db.Exec(ctx, closeSupersededPullRequests,
+		arg.ProviderUpdatedAt,
+		arg.WorkspaceID,
+		arg.BranchID,
+		arg.Number,
+	)
+	return err
+}
+
 const currentPullRequests = `-- name: CurrentPullRequests :many
 SELECT DISTINCT ON (branch_id) id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at FROM pull_requests
 WHERE workspace_id = $1 AND branch_id = ANY($2::uuid[])
@@ -210,6 +234,23 @@ func (q *Queries) GetPullRequestByNumber(ctx context.Context, arg GetPullRequest
 	return i, err
 }
 
+const hasOtherOpenPullRequest = `-- name: HasOtherOpenPullRequest :one
+SELECT EXISTS (SELECT 1 FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND number <> $3 AND state = 'open')
+`
+
+type HasOtherOpenPullRequestParams struct {
+	WorkspaceID uuid.UUID
+	BranchID    uuid.UUID
+	Number      int64
+}
+
+func (q *Queries) HasOtherOpenPullRequest(ctx context.Context, arg HasOtherOpenPullRequestParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOtherOpenPullRequest, arg.WorkspaceID, arg.BranchID, arg.Number)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const latestBranchAction = `-- name: LatestBranchAction :one
 SELECT id, workspace_id, branch_id, pull_request_id, kind, status, expected_sha, method, idempotency_key, request_fingerprint, error_code, requested_by, attempted_at, updated_at FROM branch_actions WHERE workspace_id = $1 AND branch_id = $2 ORDER BY id DESC LIMIT 1
 `
@@ -239,6 +280,67 @@ func (q *Queries) LatestBranchAction(ctx context.Context, arg LatestBranchAction
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const lockBranchesForPullRequest = `-- name: LockBranchesForPullRequest :many
+SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at FROM branches b
+JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id
+JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
+WHERE i.github_installation_id = $1 AND r.github_repo_id = $2
+AND i.state = 'active' AND r.state = 'active' AND b.branch_name = $3 AND b.status = 'created'
+AND b.created_at <= $4
+ORDER BY b.id FOR UPDATE OF b
+`
+
+type LockBranchesForPullRequestParams struct {
+	GithubInstallationID int64
+	GithubRepoID         int64
+	BranchName           string
+	PullCreatedAt        time.Time
+}
+
+// A pull request older than the branch belongs to an earlier branch with the same name.
+func (q *Queries) LockBranchesForPullRequest(ctx context.Context, arg LockBranchesForPullRequestParams) ([]Branch, error) {
+	rows, err := q.db.Query(ctx, lockBranchesForPullRequest,
+		arg.GithubInstallationID,
+		arg.GithubRepoID,
+		arg.BranchName,
+		arg.PullCreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Branch
+	for rows.Next() {
+		var i Branch
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.TaskID,
+			&i.RepositoryID,
+			&i.BaseBranch,
+			&i.BaseSha,
+			&i.BranchName,
+			&i.IdempotencyKey,
+			&i.RequestFingerprint,
+			&i.Status,
+			&i.CreatedBy,
+			&i.AttemptedAt,
+			&i.RemoteSha,
+			&i.ErrorCode,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const reserveBranchAction = `-- name: ReserveBranchAction :one

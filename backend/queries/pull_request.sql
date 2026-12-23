@@ -31,6 +31,25 @@ WHERE pull_requests.branch_id = excluded.branch_id AND pull_requests.state <> 'm
 AND (excluded.state = 'merged' OR excluded.provider_updated_at >= pull_requests.provider_updated_at)
 RETURNING *;
 
+-- name: CloseSupersededPullRequests :exec
+-- GitHub allows one open pull request per head and base, so an older open row missed its close.
+UPDATE pull_requests SET state = 'closed', provider_updated_at = sqlc.arg(provider_updated_at), updated_at = now()
+WHERE workspace_id = sqlc.arg(workspace_id) AND branch_id = sqlc.arg(branch_id) AND number <> sqlc.arg(number)
+AND state = 'open' AND provider_updated_at <= sqlc.arg(provider_updated_at);
+
+-- name: HasOtherOpenPullRequest :one
+SELECT EXISTS (SELECT 1 FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND number <> $3 AND state = 'open');
+
+-- name: LockBranchesForPullRequest :many
+-- A pull request older than the branch belongs to an earlier branch with the same name.
+SELECT b.* FROM branches b
+JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id
+JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
+WHERE i.github_installation_id = sqlc.arg(github_installation_id) AND r.github_repo_id = sqlc.arg(github_repo_id)
+AND i.state = 'active' AND r.state = 'active' AND b.branch_name = sqlc.arg(branch_name) AND b.status = 'created'
+AND b.created_at <= sqlc.arg(pull_created_at)
+ORDER BY b.id FOR UPDATE OF b;
+
 -- name: GetPullRequestByNumber :one
 SELECT * FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND number = $3;
 

@@ -52,7 +52,7 @@ type fixturePullRequests struct {
 
 func (p *fixturePullRequests) add(head, base string) *repository.PullRequest {
 	p.next++
-	pull := &repository.PullRequest{Number: p.next, Open: true, Mergeable: p.mergeable, HeadSHA: headSHA, HeadBranch: head, BaseBranch: base, HeadRepositoryID: 101, UpdatedAt: time.Now(), Commits: p.ahead, Files: 1}
+	pull := &repository.PullRequest{Number: p.next, Open: true, Mergeable: p.mergeable, HeadSHA: headSHA, HeadBranch: head, BaseBranch: base, HeadRepositoryID: 101, CreatedAt: time.Now(), UpdatedAt: time.Now(), Commits: p.ahead, Files: 1}
 	p.pulls[p.next] = pull
 	return pull
 }
@@ -94,6 +94,26 @@ func (p *fixturePullRequests) FindOpenPullRequest(_ context.Context, _, _, _, he
 		}
 	}
 	return repository.PullRequest{}, apperr.ProviderNotFound
+}
+
+func (p *fixturePullRequests) LatestPullRequest(_ context.Context, _, _, _, head, base string) (repository.PullRequest, error) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	if p.denied != nil {
+		return repository.PullRequest{}, p.denied
+	}
+	var latest *repository.PullRequest
+	for _, pull := range p.pulls {
+		if pull.HeadBranch == head && pull.BaseBranch == base && (latest == nil || pull.Number > latest.Number) {
+			latest = pull
+		}
+	}
+	if latest == nil {
+		return repository.PullRequest{}, apperr.ProviderNotFound
+	}
+	found := *latest
+	found.Mergeable = p.mergeable
+	return found, nil
 }
 
 func (p *fixturePullRequests) CreatePullRequest(_ context.Context, _, _, _, head, base, _ string) (repository.PullRequest, error) {

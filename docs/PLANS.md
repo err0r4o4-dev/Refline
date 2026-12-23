@@ -148,7 +148,7 @@ Planned. Follow the [design](superpowers/specs/2026-12-23-merge-through-pull-req
 
 1. Merge: [implementation plan](superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
 2. CI results: [implementation plan](superpowers/plans/2026-12-24-phase-10-step-2-ci-results.md).
-3. Merges made outside Refline.
+3. Merges made outside Refline: [verification](PHASE_10_REVIEW.md).
 4. Branch deletion.
 5. Discord and Slack notifications.
 

@@ -135,7 +135,9 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 
 ### Step 3 — Merges made outside Refline
 
-- [ ] Receive pull request webhook events and update the branch status
+- [x] Receive pull request webhook events and update the branch status ([evidence](docs/PHASE_10_REVIEW.md), fake providers only)
+- [x] Correct a missed event when someone opens the merge view
+- [ ] Subscribe the GitHub App to `Pull request` events and verify a merge made on GitHub live
 
 ### Step 4 — Branch deletion
 

@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -21,7 +22,7 @@ func validSHA(sha string) bool {
 func pullRequest(item *gh.PullRequest) (repository.PullRequest, error) {
 	result := repository.PullRequest{Number: int64(item.GetNumber()), Open: item.GetState() == "open", Merged: item.GetMerged(), Mergeable: item.Mergeable,
 		HeadSHA: item.GetHead().GetSHA(), HeadBranch: item.GetHead().GetRef(), BaseBranch: item.GetBase().GetRef(), HeadRepositoryID: item.GetHead().GetRepo().GetID(),
-		UpdatedAt: item.GetUpdatedAt().Time, Commits: item.GetCommits(), Files: item.GetChangedFiles()}
+		CreatedAt: item.GetCreatedAt().Time, UpdatedAt: item.GetUpdatedAt().Time, Commits: item.GetCommits(), Files: item.GetChangedFiles()}
 	if result.Merged {
 		// Before a merge this field holds GitHub's temporary test commit.
 		result.MergeSHA, result.MergedAt, result.MergedBy = item.GetMergeCommitSHA(), item.GetMergedAt().Time, item.GetMergedBy().GetID()
@@ -33,6 +34,19 @@ func pullRequest(item *gh.PullRequest) (repository.PullRequest, error) {
 		return repository.PullRequest{}, apperr.ProviderUnavailable
 	}
 	return result, nil
+}
+
+// EventPullRequest reads the pull request of a verified webhook event.
+func EventPullRequest(body []byte) (repository.PullRequest, error) {
+	var item *gh.PullRequest
+	if err := json.Unmarshal(body, &item); err != nil || item == nil {
+		return repository.PullRequest{}, apperr.ProviderUnavailable
+	}
+	result, err := pullRequest(item)
+	if err == nil && result.CreatedAt.IsZero() {
+		return repository.PullRequest{}, apperr.ProviderUnavailable
+	}
+	return result, err
 }
 
 func (a *API) PullRequest(ctx context.Context, token, owner, repo string, number int64) (repository.PullRequest, error) {
@@ -63,6 +77,35 @@ func (a *API) FindOpenPullRequest(ctx context.Context, token, owner, repo, head,
 		}
 	}
 	return repository.PullRequest{}, apperr.ProviderNotFound
+}
+
+// LatestPullRequest returns the pull request for exactly this head and base that is open, or else the newest one.
+func (a *API) LatestPullRequest(ctx context.Context, token, owner, repo, head, base string) (repository.PullRequest, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return repository.PullRequest{}, err
+	}
+	items, _, err := client.PullRequests.List(ctx, owner, repo, &gh.PullRequestListOptions{State: "all", Head: owner + ":" + head, Base: base, Sort: "created", Direction: "desc", ListOptions: gh.ListOptions{PerPage: 10}})
+	if err != nil {
+		return repository.PullRequest{}, failure(err)
+	}
+	number := 0
+	for _, item := range items {
+		if item.GetHead().GetRef() != head || item.GetBase().GetRef() != base {
+			continue
+		}
+		if open := item.GetState() == "open"; open || number == 0 {
+			number = item.GetNumber()
+			if open {
+				break
+			}
+		}
+	}
+	if number == 0 {
+		return repository.PullRequest{}, apperr.ProviderNotFound
+	}
+	// A list does not say whether or by whom a pull request was merged.
+	return a.PullRequest(ctx, token, owner, repo, int64(number))
 }
 
 // CreatePullRequest treats a malformed success as uncertain.
