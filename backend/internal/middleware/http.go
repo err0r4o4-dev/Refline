@@ -26,10 +26,11 @@ func Timeout(limit time.Duration) func(http.Handler) http.Handler {
 
 // LogFailure records a fixed error class. Error text can contain credentials or user data and is never logged.
 func LogFailure(logger *slog.Logger, w http.ResponseWriter, operation string, err error) {
-	logger.Error("request failed", "request_id", w.Header().Get("X-Request-ID"), "operation", operation, "error_class", errorClass(err))
+	logger.Error("request failed", "request_id", w.Header().Get("X-Request-ID"), "operation", operation, "error_class", ErrorClass(err))
 }
 
-func errorClass(err error) string {
+// ErrorClass names an error without its text.
+func ErrorClass(err error) string {
 	var safe interface{ SafeCode() string }
 	var pgErr *pgconn.PgError
 	var connectErr *pgconn.ConnectError

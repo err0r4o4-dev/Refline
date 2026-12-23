@@ -296,16 +296,20 @@ func TestSyncMembersIfStaleDisposable(t *testing.T) {
 	}
 	a.call("POST", base+"/members/sync?if_stale=maybe", "", 400)
 
-	// A bump that lands while the roster is being read must leave the workspace stale for the next page open.
+	// A bump that lands while the roster is being read makes that roster outdated. The same sync reads it again.
 	counting.duringCollaborators = func() {
 		if _, err := f.pool.Exec(f.ctx, "UPDATE github_managed_workspaces SET membership_epoch = membership_epoch + 1 WHERE workspace_id=$1", space.ID); err != nil {
 			t.Error(err)
 		}
 	}
-	a.call("POST", base+"/members/sync", "", 200)
 	before = reads()
-	if got := auto(a, 200); got.Skipped || reads() == before {
-		t.Fatalf("a bump during a sync keeps the roster stale: %+v", got)
+	a.call("POST", base+"/members/sync", "", 200)
+	if got := reads() - before; got != 2 {
+		t.Fatalf("a bump during a sync must discard the first roster and read a second one: %d reads", got)
+	}
+	before = reads()
+	if got := auto(a, 200); !got.Skipped || reads() != before {
+		t.Fatalf("the second roster is current: %+v", got)
 	}
 
 	// Only a manager of a managed workspace may trigger it, and a refusal changes no state.
@@ -329,7 +333,8 @@ func TestSyncMembersIfStaleDisposable(t *testing.T) {
 }
 
 // Webhooks that bump the epoch and managers that import the roster run in different transactions. Together they must
-// neither deadlock nor lose a bump, and once they stop the recorded sync can never be ahead of the epoch.
+// neither deadlock nor lose a bump, and once they stop the recorded sync can never be ahead of the epoch. A sync that
+// webhooks overtake on every attempt reports a conflict and writes nothing.
 func TestWebhookBumpsDuringSyncsDisposable(t *testing.T) {
 	e := newEpochFixture(t, "REFLINE_GITHUB_EPOCH_CONCURRENT_TEST_DATABASE_URL")
 	f := e.m.f
@@ -363,7 +368,9 @@ func TestWebhookBumpsDuringSyncsDisposable(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < perSyncer; i++ {
-				statuses <- a.send("POST", base+"/members/sync", "").Code
+				if code := a.send("POST", base+"/members/sync", "").Code; code != 409 {
+					statuses <- code
+				}
 			}
 		}()
 	}

@@ -31,13 +31,18 @@ All repository-scoped operations also require the necessary GitHub access.
 
 - Validate OAuth state, exact registered callback and the verified GitHub identity. Use PKCE when supported by the selected flow. Restrict post-login redirect destinations.
 - Generate cryptographically random opaque session tokens, persist only token hashes and rotate the session on login. Use Secure, HttpOnly cookies in HTTPS environments and appropriate SameSite settings.
-- Enforce a seven-day absolute session lifetime and a 24-hour idle timeout. Update activity only for a valid session, without extending the fixed absolute expiry or reviving expired or revoked sessions.
+- Enforce a seven-day absolute session lifetime and a 24-hour idle timeout. Record activity at most once a minute, so an idle session can end up to one minute early but never late. Update activity only for a valid session, without extending the fixed absolute expiry or reviving expired or revoked sessions.
 - Return a fresh CSRF token through the authenticated session API, validate it on browser mutations, and check allowed Origin for unsafe requests.
 - Logout revokes the server session and expires the browser cookie.
 
 ## Authorization and tenant isolation
 
 - Resolve the authenticated user from the session and verify membership per request.
+- Reuse a successful GitHub membership check for at most 60 seconds per server instance. A webhook that changes the membership epoch ends the reuse earlier. Never cache a failed check.
+- When GitHub cannot confirm one managed workspace, block requests for that workspace and withhold it from the workspace list. Requests for other workspaces continue. Block a request when its workspace cannot be determined. Mark the list incomplete only for the user's own memberships, so the existence of other workspaces is not disclosed.
+- Read GitHub without a database transaction. Read the starting state before the first repository scan or roster read. Before writing the result, lock the workspace and recheck the repositories, current membership, membership epoch and last roster import. If any of them changed, discard the answer and read GitHub again. An older answer then cannot restore access whose removal a webhook, a roster import or a membership change has already recorded.
+- One window remains. If no webhook has reported a revocation yet and two checks overlap on different server instances, the older one can grant or raise access after the newer check found nothing to change. The older one can also be a roster import or a repository change. It lasts until the other instance checks again, at most 60 seconds after that check started. Closing it needs a revision per member that every check advances.
+- Give a resource ID in a workspace of others the same response as an ID that does not exist, also while a workspace cannot be confirmed.
 - Use resource-specific queries scoped to workspace ID. Validate related task, repository, assignee and invitation UUIDs against the same workspace.
 - Treat a connected GitHub App installation as a workspace capability that still requires user-level authorization. Do not let installation tokens bypass a member's necessary repository rights.
 - Enforce the permanent repository association in the Connect service and PostgreSQL. Check current manager permissions before revealing association conflicts. Reconnection cannot change the GitHub repository identity or use a repository from another workspace. Legacy additional associations remain subject to existing repository-specific permission checks.

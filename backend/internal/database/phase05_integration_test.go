@@ -211,8 +211,9 @@ func TestTaskManagementDisposable(t *testing.T) {
 		t.Fatal("missing task cursor")
 	}
 	owner.call("GET", base+"/tasks?status=done&cursor="+*page.NextCursor, "", 400)
-	before := page.Items[0]
-	after := page.Items[1]
+	// Tasks are listed newest first, so moving the newest before the older one changes its position.
+	before := page.Items[1]
+	after := page.Items[0]
 	reordered := decode[task.Task](t, owner.call("PATCH", "tasks/"+after.ID.String(), fmt.Sprintf(`{"version":%d,"before_task_id":"%s"}`, after.Version, before.ID), 200))
 	if reordered.Position == after.Position {
 		t.Fatal("reorder did not update position")
@@ -555,7 +556,7 @@ func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
 	}
 	defer f.github.set(func() { f.github.scanFault = nil })
 
-	// The whole board spans three repositories in two installations.
+	// The whole board spans three repositories in two installations. The newest task comes first.
 	f.github.set(func() { f.github.listed, f.github.scanned, f.github.looked = 0, 0, 0 })
 	owner.call("GET", base+"/tasks", "", 200)
 	f.github.set(func() {
@@ -563,7 +564,7 @@ func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
 			f.t.Errorf("list used %d installation, %d scan and %d repository calls", f.github.listed, f.github.scanned, f.github.looked)
 		}
 	})
-	list(false, first, second.ID)
+	list(false, second.ID, first)
 	for _, err := range []error{apperr.ProviderUnavailable, apperr.ProviderRateLimited} {
 		fault(err, 12)
 		list(true, first)
@@ -575,7 +576,7 @@ func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
 	fault(apperr.ProviderUnavailable, 11, 12)
 	owner.call("GET", base+"/tasks", "", 502)
 	fault(nil)
-	list(false, first, second.ID)
+	list(false, second.ID, first)
 }
 
 // A filter that matches only a task in an unreadable repository must look the

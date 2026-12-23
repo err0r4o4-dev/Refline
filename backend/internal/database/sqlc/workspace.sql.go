@@ -33,6 +33,23 @@ func (q *Queries) ArchiveOwnedWorkspace(ctx context.Context, arg ArchiveOwnedWor
 	return result.RowsAffected(), nil
 }
 
+const countActiveMemberships = `-- name: CountActiveMemberships :one
+SELECT count(*) FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+WHERE m.user_id = $1 AND m.removed_at IS NULL AND w.archived_at IS NULL AND w.id = ANY($2::uuid[])
+`
+
+type CountActiveMembershipsParams struct {
+	ActorID      uuid.UUID
+	WorkspaceIds []uuid.UUID
+}
+
+func (q *Queries) CountActiveMemberships(ctx context.Context, arg CountActiveMembershipsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveMemberships, arg.ActorID, arg.WorkspaceIds)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getAccessibleWorkspace = `-- name: GetAccessibleWorkspace :one
 SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at, EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = w.id) AS github_managed
 FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
@@ -127,13 +144,15 @@ SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created
 FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
 WHERE m.user_id = $1 AND m.removed_at IS NULL AND w.archived_at IS NULL
   AND ($2::uuid IS NULL OR w.id > $2::uuid)
-ORDER BY w.id LIMIT $3
+  AND w.id <> ALL($3::uuid[])
+ORDER BY w.id LIMIT $4
 `
 
 type ListAccessibleWorkspacesParams struct {
-	ActorID   uuid.UUID
-	AfterID   pgtype.UUID
-	PageLimit int32
+	ActorID     uuid.UUID
+	AfterID     pgtype.UUID
+	WithheldIds []uuid.UUID
+	PageLimit   int32
 }
 
 type ListAccessibleWorkspacesRow struct {
@@ -148,7 +167,12 @@ type ListAccessibleWorkspacesRow struct {
 }
 
 func (q *Queries) ListAccessibleWorkspaces(ctx context.Context, arg ListAccessibleWorkspacesParams) ([]ListAccessibleWorkspacesRow, error) {
-	rows, err := q.db.Query(ctx, listAccessibleWorkspaces, arg.ActorID, arg.AfterID, arg.PageLimit)
+	rows, err := q.db.Query(ctx, listAccessibleWorkspaces,
+		arg.ActorID,
+		arg.AfterID,
+		arg.WithheldIds,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -23,7 +23,7 @@ function validName(name:string) {
   return !!name&&name.length<=128&&safeName.test(name)&&name!=='head'&&!name.startsWith('refs/');
 }
 
-export function BranchNameDialog({task,template,repositories,userId,busy,error,onDismiss,onGenerate,onCreate,onRefresh}:{task:Task;template:string;repositories:Options<Repository>;userId:string;busy:boolean;error:Error|null;onDismiss:()=>void;onGenerate:(input:SuggestionInput)=>Promise<Suggestion>|void;onCreate:(input:BranchCreate,key:string)=>Promise<BranchOperation>;onRefresh:(id:string)=>Promise<BranchOperation>}) {
+export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,onGenerate,onCreate,onRefresh}:{task:Task;repositories:Options<Repository>;userId:string;busy:boolean;error:Error|null;onDismiss:()=>void;onGenerate:(input:SuggestionInput)=>Promise<Suggestion>|void;onCreate:(input:BranchCreate,key:string)=>Promise<BranchOperation>;onRefresh:(id:string)=>Promise<BranchOperation>}) {
   const t=useT();
   const [repository,setRepository]=useState(task.repository_id);
   const [baseChoice,setBaseChoice]=useState<string|null>(null);
@@ -35,7 +35,6 @@ export function BranchNameDialog({task,template,repositories,userId,busy,error,o
   const [operation,setOperation]=useState<BranchOperation|null>(null);
   const [creationError,setCreationError]=useState<Error|null>(null);
   const [creating,setCreating]=useState(false);
-  const [attempted,setAttempted]=useState(false);
   const [taken,setTaken]=useState<{repository:string;name:string;message:MessageKey}|null>(null);
   const pending=useRef(false);
   const choices=repositories.items.filter(repo=>repo.state==='active');
@@ -57,7 +56,7 @@ export function BranchNameDialog({task,template,repositories,userId,busy,error,o
   }
   async function confirm(current:{input:BranchCreate;key:string;repository:string}) {
     if(pending.current||operation)return;
-    pending.current=true;setCreating(true);setAttempted(true);setCreationError(null);
+    pending.current=true;setCreating(true);setCreationError(null);
     // A used name can never succeed, so go back to the field instead of offering to retry the same request.
     const reject=(message:MessageKey)=>{setTaken({repository:current.input.repository_id,name:current.input.branch_name,message});setReview(null);};
     try{

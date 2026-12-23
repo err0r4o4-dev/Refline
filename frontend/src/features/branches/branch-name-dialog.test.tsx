@@ -18,7 +18,7 @@ const remoteOptions={...options,items:[{name:'main',sha:'abc',protected:true},{n
 beforeEach(()=>{vi.mocked(usePages).mockReturnValue(remoteOptions as unknown as ReturnType<typeof usePages>);});
 
 it('allows manual input when the provider fails and accepts any git-safe name, not only the workspace template',()=>{
-  render(<BranchNameDialog task={task} template="{type}/{task_number}-{slug}" repositories={options} userId="user" busy={false} error={new Error('AI unavailable')} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
+  render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={new Error('AI unavailable')} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
   fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/024-login'}});
   expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(false);
   fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'my-own-name'}});
@@ -29,7 +29,7 @@ it('allows manual input when the provider fails and accepts any git-safe name, n
 
 it('prefills the task type prefix and generates for it',async()=>{
   const onGenerate=vi.fn();
-  render(<BranchNameDialog task={{...task,task_type:'refactor'} as Task} template="{type}/{task_number}-{slug}" repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
+  render(<BranchNameDialog task={{...task,task_type:'refactor'} as Task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
   expect(screen.getByLabelText<HTMLInputElement>('Branch name').value).toBe('refactor/');
   expect(screen.queryByLabelText('Branch type')).toBeNull();
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate'}));});
@@ -38,7 +38,7 @@ it('prefills the task type prefix and generates for it',async()=>{
 
 it('generates using the selected existing base branch',()=>{
   const onGenerate=vi.fn();
-  render(<BranchNameDialog task={task} template="{type}/{task_number}-{slug}" repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
+  render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
   fireEvent.change(screen.getByLabelText('Base branch'),{target:{value:'develop'}});
   fireEvent.click(screen.getByRole('button',{name:'Generate'}));
   expect(onGenerate).toHaveBeenCalledExactlyOnceWith({repository_id:'repo',base_branch:'develop'});
@@ -48,7 +48,7 @@ it('resets the selected base when the repository changes',()=>{
   const other={...repo,id:'other',repo_name:'web',default_branch:'release'};
   vi.mocked(usePages).mockImplementation(key=>(key[2]==='other'?{...remoteOptions,items:[{name:'release',sha:'ghi',protected:false}]}:remoteOptions) as unknown as ReturnType<typeof usePages>);
   const onGenerate=vi.fn();
-  render(<BranchNameDialog task={task} template="{type}/{task_number}-{slug}" repositories={{...options,items:[repo,other]}} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
+  render(<BranchNameDialog task={task} repositories={{...options,items:[repo,other]}} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
   fireEvent.change(screen.getByLabelText('Base branch'),{target:{value:'develop'}});
   fireEvent.change(screen.getByLabelText('Repository'),{target:{value:'other'}});
   expect(screen.getByLabelText<HTMLSelectElement>('Base branch').value).toBe('release');
@@ -60,7 +60,7 @@ it('blocks generation while branches are unavailable and offers recovery',()=>{
   const refetch=vi.fn();
   vi.mocked(usePages).mockReturnValue({...remoteOptions,items:[],error:new Error('Branches unavailable'),refetch} as unknown as ReturnType<typeof usePages>);
   const onGenerate=vi.fn();
-  render(<BranchNameDialog task={task} template="{type}/{task_number}-{slug}" repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
+  render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
   expect(screen.getByRole<HTMLButtonElement>('button',{name:'Generate'}).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button',{name:'Retry'}));
   expect(refetch).toHaveBeenCalledOnce();
@@ -70,7 +70,7 @@ it('blocks generation while branches are unavailable and offers recovery',()=>{
 it('waits for a loaded base branch and supports short pages and empty repositories',()=>{
   const fetchNextPage=vi.fn();
   vi.mocked(usePages).mockReturnValue({...remoteOptions,items:[],isPending:true} as unknown as ReturnType<typeof usePages>);
-  const props={task,template:'{type}/{task_number}-{slug}',repositories:options,userId:'user',busy:false,error:null,onDismiss:vi.fn(),onGenerate:vi.fn(),onCreate:vi.fn(),onRefresh:vi.fn()};
+  const props={task,repositories:options,userId:'user',busy:false,error:null,onDismiss:vi.fn(),onGenerate:vi.fn(),onCreate:vi.fn(),onRefresh:vi.fn()};
   const view=render(<BranchNameDialog {...props}/>);
   expect(screen.getByText('Loading base branches…')).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>('button',{name:'Generate'}).disabled).toBe(true);
@@ -87,7 +87,7 @@ it('waits for a loaded base branch and supports short pages and empty repositori
 it('creates directly and keeps the same key after a failed request',async()=>{
   const operation={id:'operation',status:'unknown',repository_id:'repo',branch_name:'fix/024-login',base_branch:'main',html_url:null} as components['schemas']['Branch'];
   const onCreate=vi.fn().mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValueOnce(operation);
-  render(<BranchNameDialog task={task} template="{type}/{task_number}-{slug}" repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={onCreate} onRefresh={vi.fn()}/>);
+  render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={onCreate} onRefresh={vi.fn()}/>);
   fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/024-login'}});
   fireEvent.click(screen.getByRole('button',{name:'Create branch'}));
   await screen.findByText('Connection lost');
@@ -100,7 +100,7 @@ it('creates directly and keeps the same key after a failed request',async()=>{
 });
 
 it('lowercases typed names and keeps the caret in place',()=>{
-  render(<BranchNameDialog task={task} template="{type}/{slug}" repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
+  render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
   const input=screen.getByLabelText<HTMLInputElement>('Branch name');
   fireEvent.change(input,{target:{value:'fix/Login-page',selectionStart:5,selectionEnd:5}});
   expect(input.value).toBe('fix/login-page');
@@ -112,7 +112,7 @@ const reserved=()=>Promise.reject(new APIError(409,'This branch name already has
 const conflicting=()=>Promise.resolve({id:'operation',status:'conflict',repository_id:'repo',branch_name:'fix/login',base_branch:'main',html_url:null} as components['schemas']['Branch']);
 it.each([['used before in Refline',reserved,/already been used in Refline/],['present on GitHub',conflicting,/already exists on GitHub/]])('returns to the name field when the name is %s',async(_,outcome,text)=>{
   const onCreate=vi.fn(outcome);
-  render(<BranchNameDialog task={task} template="{type}/{slug}" repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={onCreate} onRefresh={vi.fn()}/>);
+  render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={onCreate} onRefresh={vi.fn()}/>);
   fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/login'}});
   fireEvent.click(screen.getByRole('button',{name:'Create branch'}));
   const alert=await screen.findByText(text);

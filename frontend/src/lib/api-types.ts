@@ -360,7 +360,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List accessible tasks with filters */
+        /**
+         * List accessible tasks with filters
+         * @description Tasks are listed newest first.
+         */
         get: operations["listTasks"];
         put?: never;
         /** Create task and allocate workspace display ID */
@@ -1084,6 +1087,8 @@ export interface components {
         };
         WorkspacePage: {
             items: components["schemas"]["Workspace"][];
+            /** @description Present and true when GitHub could not confirm access to some of the user's workspaces. They are left out of the list until a later request can verify them. */
+            incomplete?: boolean;
             next_cursor: string | null;
         };
         MemberPage: {

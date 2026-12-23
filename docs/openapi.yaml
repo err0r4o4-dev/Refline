@@ -1464,6 +1464,7 @@
         ],
         "operationId": "listTasks",
         "summary": "List accessible tasks with filters",
+        "description": "Tasks are listed newest first.",
         "parameters": [
           {
             "$ref": "#/components/parameters/WorkspaceId"
@@ -4493,6 +4494,10 @@
             "items": {
               "$ref": "#/components/schemas/Workspace"
             }
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "Present and true when GitHub could not confirm access to some of the user's workspaces. They are left out of the list until a later request can verify them."
           },
           "next_cursor": {
             "anyOf": [

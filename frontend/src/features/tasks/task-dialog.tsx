@@ -22,7 +22,6 @@ export function TaskDialog({task,currentUserId,initialStatus,initialRepository,r
   const t=useT();
   const form=useForm<Values>({resolver:zodResolver(schema.refine(values=>!!task&&!task.task_type||!!values.task_type,{path:['task_type'],message:'validation.taskType'})),defaultValues:{repository_id:task?.repository_id??initialRepository??'',title:task?.title??'',description:task?.description??'',status:task?.status??initialStatus??'todo',priority:task?.priority??'medium',task_type:task?.task_type??'',assignee_ids:task?.assignee_ids??[currentUserId],due_date:task?task.due_date??'':today()}});
   const errors=form.formState.errors;
-  const selectedRepo=task && !repositories.items.some(repo=>repo.id===task.repository_id)?task.repository_id:null;
   return <Dialog title={task?t('task.edit',{id:task.display_id}):t('task.new')} className="task-dialog" busy={busy} onDismiss={onDismiss}>
     <form onSubmit={form.handleSubmit(({task_type,...values})=>{const repository_id=values.repository_id||repositories.items.find(repo=>repo.state==='active')?.id;if(!repository_id){form.setError('repository_id',{message:'task.noActiveRepository'});return;}onSave({...values,repository_id,...(task_type?{task_type}:{}),due_date:values.due_date||null});})}>
       <fieldset disabled={busy} className="task-form-fields">

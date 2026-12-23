@@ -10,7 +10,12 @@ SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created
 FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
 WHERE m.user_id = sqlc.arg(actor_id) AND m.removed_at IS NULL AND w.archived_at IS NULL
   AND (sqlc.narg(after_id)::uuid IS NULL OR w.id > sqlc.narg(after_id)::uuid)
+  AND w.id <> ALL(sqlc.arg(withheld_ids)::uuid[])
 ORDER BY w.id LIMIT sqlc.arg(page_limit);
+
+-- name: CountActiveMemberships :one
+SELECT count(*) FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+WHERE m.user_id = sqlc.arg(actor_id) AND m.removed_at IS NULL AND w.archived_at IS NULL AND w.id = ANY(sqlc.arg(workspace_ids)::uuid[]);
 
 -- name: GetAccessibleWorkspace :one
 SELECT w.id, w.name, w.slug, w.task_prefix, w.branch_template, m.role, w.created_at, EXISTS (SELECT 1 FROM github_managed_workspaces g WHERE g.workspace_id = w.id) AS github_managed

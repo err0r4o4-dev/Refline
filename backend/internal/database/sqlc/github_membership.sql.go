@@ -57,7 +57,7 @@ func (q *Queries) EnableGitHubMembership(ctx context.Context, workspaceID uuid.U
 }
 
 const getRosterState = `-- name: GetRosterState :one
-SELECT membership_epoch, roster_synced_epoch,
+SELECT membership_epoch, roster_synced_epoch, roster_synced_at,
     (roster_synced_at IS NOT NULL AND roster_synced_at > now() - make_interval(secs => $1::float8)) AS roster_recent
 FROM github_managed_workspaces WHERE workspace_id = $2
 `
@@ -70,6 +70,7 @@ type GetRosterStateParams struct {
 type GetRosterStateRow struct {
 	MembershipEpoch   int64
 	RosterSyncedEpoch int64
+	RosterSyncedAt    pgtype.Timestamptz
 	RosterRecent      pgtype.Bool
 }
 
@@ -77,7 +78,12 @@ type GetRosterStateRow struct {
 func (q *Queries) GetRosterState(ctx context.Context, arg GetRosterStateParams) (GetRosterStateRow, error) {
 	row := q.db.QueryRow(ctx, getRosterState, arg.MaxAgeSeconds, arg.WorkspaceID)
 	var i GetRosterStateRow
-	err := row.Scan(&i.MembershipEpoch, &i.RosterSyncedEpoch, &i.RosterRecent)
+	err := row.Scan(
+		&i.MembershipEpoch,
+		&i.RosterSyncedEpoch,
+		&i.RosterSyncedAt,
+		&i.RosterRecent,
+	)
 	return i, err
 }
 
@@ -234,6 +240,44 @@ func (q *Queries) MarkUserSignedIn(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const reachableManagedWorkspaces = `-- name: ReachableManagedWorkspaces :many
+SELECT g.workspace_id FROM github_managed_workspaces g
+WHERE g.workspace_id = ANY($1::uuid[]) AND (EXISTS (
+    SELECT 1 FROM workspace_members m WHERE m.workspace_id = g.workspace_id AND m.user_id = $2 AND m.removed_at IS NULL
+) OR EXISTS (
+    SELECT 1 FROM github_installations i JOIN repositories r ON r.workspace_id = i.workspace_id AND r.installation_id = i.id
+    WHERE i.workspace_id = g.workspace_id AND i.state = 'active' AND r.state = 'active'
+      AND i.github_installation_id = ANY($3::bigint[])
+))
+`
+
+type ReachableManagedWorkspacesParams struct {
+	WorkspaceIds    []uuid.UUID
+	ActorID         uuid.UUID
+	InstallationIds []int64
+}
+
+// A workspace concerns the actor when they are an active member or can use an installation that serves its repositories.
+func (q *Queries) ReachableManagedWorkspaces(ctx context.Context, arg ReachableManagedWorkspacesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, reachableManagedWorkspaces, arg.WorkspaceIds, arg.ActorID, arg.InstallationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var workspace_id uuid.UUID
+		if err := rows.Scan(&workspace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, workspace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const removeGitHubMember = `-- name: RemoveGitHubMember :exec
 UPDATE workspace_members SET removed_at = now()
 WHERE workspace_id = $1 AND user_id = $2 AND role <> 'owner' AND removed_at IS NULL
@@ -305,6 +349,54 @@ type UpsertGitHubMemberParams struct {
 func (q *Queries) UpsertGitHubMember(ctx context.Context, arg UpsertGitHubMemberParams) error {
 	_, err := q.db.Exec(ctx, upsertGitHubMember, arg.WorkspaceID, arg.UserID, arg.Role)
 	return err
+}
+
+const upsertGitHubMembers = `-- name: UpsertGitHubMembers :exec
+INSERT INTO workspace_members (workspace_id, user_id, role)
+SELECT $1, r.user_id, r.role
+FROM (SELECT unnest($2::uuid[]) AS user_id, unnest($3::text[]) AS role) r
+ORDER BY r.user_id
+ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = EXCLUDED.role, removed_at = NULL
+WHERE workspace_members.role <> 'owner'
+`
+
+type UpsertGitHubMembersParams struct {
+	WorkspaceID uuid.UUID
+	UserIds     []uuid.UUID
+	Roles       []string
+}
+
+func (q *Queries) UpsertGitHubMembers(ctx context.Context, arg UpsertGitHubMembersParams) error {
+	_, err := q.db.Exec(ctx, upsertGitHubMembers, arg.WorkspaceID, arg.UserIds, arg.Roles)
+	return err
+}
+
+const workspaceOfResource = `-- name: WorkspaceOfResource :one
+SELECT r.workspace_id FROM (
+    SELECT t.workspace_id FROM tasks t WHERE t.id = $1
+    UNION ALL SELECT p.workspace_id FROM repositories p WHERE p.id = $1
+    UNION ALL SELECT b.workspace_id FROM branches b WHERE b.id = $1
+    UNION ALL SELECT i.workspace_id FROM invitations i WHERE i.id = $1
+) r
+WHERE EXISTS (
+    SELECT 1 FROM workspace_members m WHERE m.workspace_id = r.workspace_id AND m.user_id = $2 AND m.removed_at IS NULL
+) OR EXISTS (
+    SELECT 1 FROM invitations v JOIN users u ON u.github_id = v.github_user_id WHERE v.id = $1 AND u.id = $2
+)
+LIMIT 1
+`
+
+type WorkspaceOfResourceParams struct {
+	ID      uuid.UUID
+	ActorID uuid.UUID
+}
+
+// Returns a workspace only to its active members and to the person an invitation is for.
+func (q *Queries) WorkspaceOfResource(ctx context.Context, arg WorkspaceOfResourceParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, workspaceOfResource, arg.ID, arg.ActorID)
+	var workspace_id uuid.UUID
+	err := row.Scan(&workspace_id)
+	return workspace_id, err
 }
 
 const workspacesForRepository = `-- name: WorkspacesForRepository :many

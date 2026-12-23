@@ -523,7 +523,7 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTas
 		if len(proofs) == 0 {
 			return page, failed
 		}
-		s.logger.Warn("task list is incomplete", "error", failed)
+		s.logger.Warn("task list is incomplete", "error_class", middleware.ErrorClass(failed))
 	}
 	tx, q, space, err := s.snapshot(ctx, actor, filter.WorkspaceID)
 	if err != nil {

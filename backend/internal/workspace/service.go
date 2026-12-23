@@ -37,6 +37,8 @@ type Workspace struct {
 type Page struct {
 	Items      []Workspace `json:"items"`
 	NextCursor *string     `json:"next_cursor"`
+	// Incomplete means that some of the actor's workspaces were left out because GitHub could not confirm access.
+	Incomplete bool `json:"incomplete,omitempty"`
 }
 
 type UpdateInput struct {
@@ -90,6 +92,21 @@ func (s *Service) Create(ctx context.Context, actor uuid.UUID, input CreateInput
 	return Workspace{row.ID, row.Name, row.Slug, row.TaskPrefix, row.BranchTemplate, "owner", row.CreatedAt.UTC(), false}, nil
 }
 
+type withheldKey struct{}
+
+// WithWithheld excludes workspaces from List because the actor's current access to them could not be verified.
+func WithWithheld(ctx context.Context, ids []uuid.UUID) context.Context {
+	return context.WithValue(ctx, withheldKey{}, ids)
+}
+
+// withheldWorkspaces never returns nil, which PostgreSQL would read as NULL and match no workspace at all.
+func withheldWorkspaces(ctx context.Context) []uuid.UUID {
+	if ids, ok := ctx.Value(withheldKey{}).([]uuid.UUID); ok && ids != nil {
+		return ids
+	}
+	return []uuid.UUID{}
+}
+
 func (s *Service) List(ctx context.Context, actor uuid.UUID, limit int, cursor string) (Page, error) {
 	if actor == uuid.Nil || limit < 1 || limit > 100 {
 		return Page{}, ErrInvalid
@@ -102,11 +119,19 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, limit int, cursor s
 		}
 		after = pgtype.UUID{Bytes: id, Valid: true}
 	}
-	rows, err := s.queries.ListAccessibleWorkspaces(ctx, sqlc.ListAccessibleWorkspacesParams{ActorID: actor, AfterID: after, PageLimit: int32(limit + 1)})
+	withheld := withheldWorkspaces(ctx)
+	rows, err := s.queries.ListAccessibleWorkspaces(ctx, sqlc.ListAccessibleWorkspacesParams{ActorID: actor, AfterID: after, WithheldIds: withheld, PageLimit: int32(limit + 1)})
 	if err != nil {
 		return Page{}, err
 	}
-	page := Page{Items: make([]Workspace, 0, min(len(rows), limit))}
+	var hidden int64
+	if len(withheld) > 0 {
+		// Only the actor's own workspaces count. Others must stay undisclosed.
+		if hidden, err = s.queries.CountActiveMemberships(ctx, sqlc.CountActiveMembershipsParams{ActorID: actor, WorkspaceIds: withheld}); err != nil {
+			return Page{}, err
+		}
+	}
+	page := Page{Items: make([]Workspace, 0, min(len(rows), limit)), Incomplete: hidden > 0}
 	for _, row := range rows[:min(len(rows), limit)] {
 		page.Items = append(page.Items, Workspace{row.ID, row.Name, row.Slug, row.TaskPrefix, row.BranchTemplate, row.Role, row.CreatedAt.UTC(), row.GithubManaged})
 	}

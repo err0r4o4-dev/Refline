@@ -55,6 +55,9 @@ $fixtureVariables = 'REFLINE_TEST_DB', 'POSTGRES_PASSWORD', 'DATABASE_URL', 'REF
     'REFLINE_GITHUB_MANAGEMENT_TEST_DATABASE_URL', 'REFLINE_GITHUB_CACHE_TEST_DATABASE_URL', 'REFLINE_GITHUB_PULL_REQUEST_STORAGE_TEST_DATABASE_URL', 'REFLINE_GITHUB_MERGE_TEST_DATABASE_URL', 'REFLINE_GITHUB_BRANCH_TEMPLATE_TEST_DATABASE_URL',
     'APP_ORIGIN', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'SESSION_SECRET', 'GITHUB_CALLBACK_URL', 'GITHUB_APP_SLUG', 'GITHUB_WEBHOOK_SECRET', 'TOKEN_ENCRYPTION_KEY',
     'REFLINE_SMOKE_FRONTEND_PORT', 'REFLINE_SMOKE_API_PORT', 'REFLINE_TEST_DATABASE_PORT'
+# Suites that only need their own fresh refline_test_github_* database.
+$githubSuites = 'SHARED_ROSTER', 'CONNECTION', 'SLOW_SYNC', 'STALE_RESULT', 'PARALLEL', 'DISCOVERY', 'ISOLATION', 'INVALID_JSON', 'TASK_ORDER', 'SESSION', 'EPOCH_MIGRATION', 'EPOCH_CACHE', 'EPOCH_WEBHOOK', 'EPOCH_DUPLICATE', 'EPOCH_RETRY', 'EPOCH_VALIDATION', 'EPOCH_SYNC', 'EPOCH_CONCURRENT', 'SHARED_SCAN', 'EPOCH_RECHECK', 'CHANGE_SYNC', 'TOKEN_REFRESH'
+$fixtureVariables += $githubSuites | ForEach-Object { "REFLINE_GITHUB_${_}_TEST_DATABASE_URL" }
 $callerEnvironment = @{}
 $fixtureVariables | ForEach-Object { $callerEnvironment[$_] = [Environment]::GetEnvironmentVariable($_) }
 $runId = [Guid]::NewGuid().ToString('N')
@@ -179,6 +182,11 @@ try {
     $env:REFLINE_GITHUB_PULL_REQUEST_STORAGE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${pullRequestDb}?sslmode=disable"
     $env:REFLINE_GITHUB_MERGE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${mergeDb}?sslmode=disable"
     $env:REFLINE_GITHUB_BRANCH_TEMPLATE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${branchTemplateDb}?sslmode=disable"
+    foreach ($suite in $githubSuites) {
+        $suiteDb = "refline_test_github_$($suite.ToLowerInvariant())_$runId"
+        Invoke-Docker @composeArgs exec -T postgres createdb -U refline $suiteDb
+        [Environment]::SetEnvironmentVariable("REFLINE_GITHUB_${suite}_TEST_DATABASE_URL", "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${suiteDb}?sslmode=disable")
+    }
 
     Push-Location (Join-Path $repoRoot 'backend')
     try {

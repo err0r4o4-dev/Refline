@@ -2,12 +2,14 @@ package repository
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"refline/backend/internal/apperr"
 )
 
 type countingProvider struct {
+	mutex      sync.Mutex // LookupInstalled reads GitHub in parallel
 	calls      int
 	permission Permission
 	fail       error
@@ -15,6 +17,8 @@ type countingProvider struct {
 }
 
 func (p *countingProvider) take(token string) error {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
 	p.calls++
 	p.tokens = append(p.tokens, token)
 	err := p.fail

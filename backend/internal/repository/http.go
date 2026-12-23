@@ -182,7 +182,7 @@ func (s *Service) enableManagementHTTP(w http.ResponseWriter, r *http.Request, a
 		Apply bool `json:"apply"`
 	}
 	if err := middleware.DecodeJSON(w, r, &body); err != nil {
-		return 0, nil, err
+		return 0, nil, apperr.ErrInvalid
 	}
 	result, err := s.EnableGitHubManagement(r.Context(), actor, id, body.Apply)
 	return 200, result, err
