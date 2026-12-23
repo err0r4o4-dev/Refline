@@ -13,6 +13,7 @@ import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { SearchField } from '@/components/search-field';
+import { toast } from '@/components/toast';
 import { msg } from '@/lib/i18n/locale';
 import { useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
@@ -54,7 +55,7 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
   const featured=list.items.find(item=>item.id===opened?.id)??list.items[0];
   const term=search.trim().toLowerCase();
   const shown=list.items.filter(item=>`${item.name} ${item.slug} ${item.task_prefix}`.toLowerCase().includes(term));
-  const create=useMutation({mutationFn:(values:CreateValues)=>{const repository=candidates.items.find(item=>item.github_repo_id===values.github_repo_id);if(!repository)throw new Error('workspaces.create.unavailableRepository');const body={...values,...workspaceIdentifiers(values.name),github_installation_id:repository.github_installation_id};return withCurrentSession(profile,setProfile,csrf=>api<Workspace>('workspaces',{method:'POST',body,csrf}));},onSuccess:async()=>{closeDialog();form.reset(defaultValues);await queryClient.invalidateQueries({queryKey:['workspaces',profile.user.id]});}});
+  const create=useMutation({mutationFn:(values:CreateValues)=>{const repository=candidates.items.find(item=>item.github_repo_id===values.github_repo_id);if(!repository)throw new Error('workspaces.create.unavailableRepository');const body={...values,...workspaceIdentifiers(values.name),github_installation_id:repository.github_installation_id};return withCurrentSession(profile,setProfile,csrf=>api<Workspace>('workspaces',{method:'POST',body,csrf}));},onSuccess:async({name})=>{closeDialog();toast.success(t('workspaces.created',{name}));form.reset(defaultValues);await queryClient.invalidateQueries({queryKey:['workspaces',profile.user.id]});}});
   const expired=[list.error,create.error].some(err=>err instanceof APIError && err.status===401);
   function openDialog(){create.reset();form.reset(defaultValues);setCreating(true);}
   // Safari does not focus a clicked button, so the browser alone would not return the focus to it.
@@ -102,6 +103,6 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
         <DiscardGuard guard={guard}><button type="button" className="secondary-button" disabled={create.isPending} onClick={guard.dismiss}>{t('common.cancel')}</button><button className="primary-button" type="submit" disabled={create.isPending}>{create.isPending?t('workspaces.create.creating'):t('workspaces.create.title')}</button></DiscardGuard>
       </form>
     </Dialog>}
-    {selected && <WorkspaceDetails id={selected} profile={profile} onProfile={setProfile} onClose={()=>{setSelected(null);detailOpener.current?.focus();}} onArchived={()=>{setSelected(null);requestAnimationFrame(()=>opener.current?.focus());}}/>}
+    {selected && <WorkspaceDetails id={selected} profile={profile} onProfile={setProfile} onClose={()=>{setSelected(null);requestAnimationFrame(()=>detailOpener.current?.focus());}} onArchived={()=>{setSelected(null);requestAnimationFrame(()=>opener.current?.focus());}}/>}
   </main>;
 }

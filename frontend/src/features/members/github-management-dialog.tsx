@@ -4,6 +4,7 @@ import { useMutation,useQueryClient } from '@tanstack/react-query';
 import { useEffect,useState } from 'react';
 import { Dialog } from '@/components/dialog';
 import { RequestError } from '@/components/request-error';
+import { toast } from '@/components/toast';
 import { api,withCurrentSession,type PanelProps } from '../auth/api';
 import { useT } from '@/lib/i18n/provider';
 import { roleKeys } from './labels';
@@ -20,7 +21,7 @@ export function GitHubManagementDialog({workspaceId,profile,onProfile,onClose}:P
   const [preview,setPreview]=useState<Preview|null>(null);
   const refresh=()=>Promise.all([client.invalidateQueries({queryKey:['workspaces',profile.user.id]}),client.invalidateQueries({queryKey:['workspace',profile.user.id,workspaceId]}),client.invalidateQueries({queryKey:['members',profile.user.id,workspaceId]})]);
   const request=useMutation({mutationFn:(apply:boolean)=>withCurrentSession(profile,onProfile,csrf=>api<Preview>(`workspaces/${workspaceId}/github-management`,{method:'POST',body:{apply},csrf})),
-    onSuccess:async result=>{if(result.applied){await refresh();onClose();}else setPreview(result);},
+    onSuccess:async result=>{if(result.applied){await refresh();onClose();toast.success(t('ghm.enabled'));}else setPreview(result);},
     // A lost response followed by a retry finds the workspace already managed; refreshing lets the panel close this dialog.
     // A failed apply drops the shown list: the next attempt must start from a fresh preview, not a stale one.
     onError:(_error,apply)=>{if(apply)setPreview(null);void refresh();}});

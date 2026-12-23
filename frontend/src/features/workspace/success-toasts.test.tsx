@@ -5,7 +5,9 @@ import type { ReactNode } from 'react';
 import { afterEach,beforeAll,beforeEach,expect,it,vi } from 'vitest';
 import { toast,Toaster } from '@/components/toast';
 import type { PanelProps } from '../auth/api';
+import { GitHubManagementDialog } from '../members/github-management-dialog';
 import { MembersPanel } from '../members/members-panel';
+import { MyInvitations } from '../members/my-invitations';
 import { WorkspaceInvitations } from '../members/workspace-invitations';
 import { RepositoriesPanel } from '../repository/repositories-panel';
 import { NewTaskButton } from '../tasks/new-task-button';
@@ -138,4 +140,47 @@ it('asks before a changed task form is closed',async()=>{
   expect(screen.getByLabelText<HTMLInputElement>('Title').value).toBe('Second');
   await press('Discard');
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it.each([
+  ['success',()=>Response.json({workspace_id:'space',role:'viewer',user:{...user,id:'guest',username:'guest'},joined_at:'2026-12-20T00:00:00Z'}),'guest is now Viewer'],
+  ['error',()=>Response.json({code:'provider_failure',message:'GitHub is unavailable. Try again later'},{status:502}),'GitHub is unavailable. Try again later'],
+])('reports a role change that ends in %s',async(outcome,answer,text)=>{
+  reply=answer;
+  show(<MembersPanel {...props}/>);
+  fireEvent.change(await screen.findByRole('combobox',{name:'Role of guest'}),{target:{value:'viewer'}});
+  if(outcome==='success')expect((await toasted(text)).dataset.tone).toBe('success');
+  else{expect(await screen.findByText(text)).toBeTruthy();expect(document.querySelector('.toast')).toBeNull();}
+});
+
+it('confirms joining a workspace',async()=>{
+  reply=()=>Response.json({workspace_id:'space',role:'member',user,joined_at:'2026-12-20T00:00:00Z'});
+  show(<MyInvitations profile={props.profile} onProfile={vi.fn()}/>);
+  await press('Join workspace');
+  expect(await toasted('You joined the workspace')).toBeTruthy();
+});
+
+it('confirms a deleted workspace by its name',async()=>{
+  show(<WorkspaceDetails id="space" profile={props.profile} onProfile={vi.fn()} onClose={vi.fn()} onArchived={vi.fn()}/>);
+  await press('Delete workspace');await confirm('Delete workspace','Delete');
+  expect((await toasted('Studio deleted')).dataset.tone).toBe('success');
+});
+
+it('confirms that GitHub now manages the members',async()=>{
+  reply=()=>Response.json({applied:vi.mocked(fetch).mock.calls.some(([,options])=>options?.body==='{"apply":true}'),removed:[],changed:[],added:[],pending_invitations:0,sent_invitations:0});
+  show(<GitHubManagementDialog workspaceId="space" profile={props.profile} onProfile={vi.fn()} onClose={vi.fn()}/>);
+  await press('Enable GitHub membership');
+  expect(await toasted('GitHub now manages the members')).toBeTruthy();
+});
+
+it('asks before changed workspace details are closed',async()=>{
+  const onClose=vi.fn();
+  show(<WorkspaceDetails id="space" profile={props.profile} onProfile={vi.fn()} onClose={onClose} onArchived={vi.fn()}/>);
+  fireEvent.change(await screen.findByLabelText('Name'),{target:{value:'Lab'}});
+  fireEvent.keyDown(screen.getByLabelText('Name'),{key:'Escape'});
+  await press('Keep editing');await press('Close');
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('Lab');
+  await press('Discard');
+  expect(onClose).toHaveBeenCalledOnce();
 });

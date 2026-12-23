@@ -130,3 +130,19 @@ it.each([['used before in Refline',reserved,/already been used in Refline/],['pr
   const keys=(onCreate.mock.calls as unknown as [unknown,string][]).map(call=>call[1]);
   expect(keys[0]).not.toBe(keys[1]);
 });
+
+it('asks before a typed or generated name is discarded, but not for the prefilled one',async()=>{
+  const onDismiss=vi.fn();
+  render(<BranchNameDialog task={{...task,task_type:'fix'} as Task} repositories={options} userId="user" busy={false} error={null} onDismiss={onDismiss} onGenerate={async()=>({id:'s',repository_id:'repo',base_branch:'main',branch_name:'fix/024-login'}) as never} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
+  const name=screen.getByLabelText<HTMLInputElement>('Branch name');
+  fireEvent.click(screen.getByRole('button',{name:'Close'}));
+  expect(onDismiss).toHaveBeenCalledOnce();
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate'}));});
+  fireEvent.keyDown(name,{key:'Escape'});
+  expect(onDismiss).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button',{name:'Keep editing'}));
+  expect(name.value).toBe('fix/024-login');
+  fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
+  fireEvent.click(screen.getByRole('button',{name:'Discard'}));
+  expect(onDismiss).toHaveBeenCalledTimes(2);
+});

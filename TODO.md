@@ -159,7 +159,8 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 
 - [x] Use one danger style for destructive actions and failed states
 - [x] Show every API error in the current language, with a test that finds untranslated messages
-- [x] Ask before the task, workspace and invitation forms are closed with unsaved changes
+- [x] Ask before the task, workspace, invitation and branch name forms are closed with unsaved changes
+- [x] Confirm workspace creation and deletion, role changes, joining and GitHub membership with a toast
 - [x] Add Refline pages for a missing page and an unexpected error
 - [x] Record workspace creation and settings changes in Activity
 - [x] Edit the branch naming template in Settings, and list branches created from Refline on the Branches page

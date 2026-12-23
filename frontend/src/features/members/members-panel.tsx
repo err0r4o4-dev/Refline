@@ -36,6 +36,7 @@ export function MembersPanel(props:PanelProps) {
   const key=['members',profile.user.id,workspaceId];
   const members=usePages<Member>(key,`workspaces/${workspaceId}/members`);
   const changeRole=useMutation({mutationFn:({id,next}:{id:string;next:InvitedRole})=>withCurrentSession(profile,onProfile,csrf=>api<Member>(`workspaces/${workspaceId}/members/${id}`,{method:'PATCH',body:{role:next},csrf})),
+    onSuccess:({user,role:next})=>toast.success(t('members.roleChanged',{name:user.username,role:t(roleKeys[next])}),`role-${user.id}`),
     onSettled:()=>client.invalidateQueries({queryKey:key})});
   const remove=useMutation({mutationFn:({user}:Member)=>withCurrentSession(profile,onProfile,csrf=>api<void>(`workspaces/${workspaceId}/members/${user.id}`,{method:'DELETE',csrf})),onSuccess:async(_,{user})=>{setRemoving(null);toast.success(t('members.removed',{name:user.username}));await client.invalidateQueries({queryKey:key});}});
   // The server imports the roster only when it is stale (a webhook changed access, or the last import is old), so opening this page is cheap.
