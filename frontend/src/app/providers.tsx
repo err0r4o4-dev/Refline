@@ -7,6 +7,7 @@ import { LocaleProvider } from '@/lib/i18n/provider';
 import type { Locale } from '@/lib/i18n/locale';
 
 export function Providers({locale,children}:{locale:Locale;children:ReactNode}) {
-  const [client]=useState(()=>new QueryClient({defaultOptions:{queries:{retry:false,staleTime:0}}}));
+  // Panels that mount together or return to focus shortly after a load reuse its data. Changes still refetch through invalidation.
+  const [client]=useState(()=>new QueryClient({defaultOptions:{queries:{retry:false,staleTime:10_000}}}));
   return <ThemeProvider attribute="data-theme" defaultTheme="system" enableSystem><LocaleProvider initial={locale}><QueryClientProvider client={client}>{children}</QueryClientProvider></LocaleProvider></ThemeProvider>;
 }

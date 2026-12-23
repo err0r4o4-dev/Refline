@@ -40,7 +40,8 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initi
   const props={workspaceId:id,githubManaged:workspace.data?.github_managed,role:workspace.data?.role??'viewer',profile,onProfile:setProfile};
   const tasks=section==='board'||section==='my-tasks';
   const repositories=usePages<Repository>(['repositories',userId,id],`workspaces/${id}/repositories`);
-  const linkedTask=useQuery({queryKey:['linked-task',userId,id,taskId],queryFn:()=>api<Task>(`tasks/${encodeURIComponent(taskId!)}`),enabled:tasks&&!!taskId});
+  // The key starts like the task lists, so every task change also refreshes the linked task.
+  const linkedTask=useQuery({queryKey:['tasks',userId,id,'linked',taskId],queryFn:()=>api<Task>(`tasks/${encodeURIComponent(taskId!)}`),enabled:tasks&&!!taskId});
   const linkedRepository=linkedTask.data?.workspace_id===id?linkedTask.data.repository_id:undefined;
   const requestedRepository=chosenRepository||linkedRepository||initialRepository;
   const listedRepository=repositories.items.find(item=>item.id===requestedRepository);
@@ -71,7 +72,7 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initi
         {workspace.isPending&&<LoadingState label={t('workspace.loading')}/>}
         {workspace.error&&<div className="hub-page"><RequestError error={workspace.error} onRetry={()=>workspace.refetch()}/></div>}
         {workspace.data&&((tasks||section==='branches')&&selecting?<LoadingState label={t('workspace.loadingRepositories')}/>:tasks
-          ?<TasksPanel {...props} branchTemplate={workspace.data.branch_template} key={section} mine={section==='my-tasks'} search={search} onSearch={setSearch} repository={repository} selectedRepository={selectedRepository} onRepositoryChange={setRepository} initialTask={taskId}/>
+          ?<TasksPanel {...props} key={section} mine={section==='my-tasks'} search={search} onSearch={setSearch} repository={repository} selectedRepository={selectedRepository} onRepositoryChange={setRepository} initialTask={taskId} linkedTask={linkedTask.data?.workspace_id===id?linkedTask.data:undefined}/>
           :<div className="hub-page">
             {section==='overview'&&<OverviewPanel {...props}/>}
             {section==='branches'&&<BranchesPanel {...props} repository={selectedRepository}/>}

@@ -65,7 +65,8 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
       <MyInvitations profile={profile} onProfile={setProfile}/>
       {list.isPending && <LoadingState label={t('workspaces.loading')}/>}
       {list.error && <div role="alert" className="workspace-state"><p>{t('workspaces.loadFailed')}</p><button className="secondary-button" onClick={()=>list.refetch()}>{t('common.retry')}</button></div>}
-      {list.isSuccess && !list.items.length && !list.hasNextPage && <div className="workspace-state"><h2>{t('workspaces.empty.title')}</h2><p>{t('workspaces.empty.body')}</p></div>}
+      {list.incomplete && <div role="status" className="task-notice"><p>{t('workspaces.incomplete')}</p><button type="button" className="secondary-button" disabled={list.isFetching} onClick={()=>list.refetch()}>{t('common.retry')}</button></div>}
+      {list.isSuccess && !list.items.length && !list.hasNextPage && !list.incomplete && <div className="workspace-state"><h2>{t('workspaces.empty.title')}</h2><p>{t('workspaces.empty.body')}</p></div>}
       {featured && <>
         <FeaturedWorkspace workspace={featured} userId={profile.user.id} openedAt={featured.id===opened?.id?opened.at:undefined}/>
         <div className="workspace-list-bar"><h2>{t('workspaces.all')}<span className="count">{list.items.length}{list.hasNextPage?'+':''}</span></h2><SearchField label={t('workspaces.search')} value={search} onChange={setSearch}/>

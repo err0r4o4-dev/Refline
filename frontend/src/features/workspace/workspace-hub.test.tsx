@@ -42,6 +42,7 @@ function mount(section:Section='board',role='owner',taskId?:string,repoItems:unk
     if(url.endsWith('/remote-branches')){branchPaths.push(String(path).replace('/api/v1/',''));return page([{name:'main',sha:'1234567890abcdef',protected:true},{name:'fix/a#b',sha:'abcdef1234567890',protected:false}]);}
     if(url===`workspaces/${id}/members`)return page([{workspace_id:id,role:'owner',user:profile.user,joined_at:'2026-12-20T00:00:00Z'}]);
     if(url===`workspaces/${id}/tasks`){taskQueries.push(query??'');return page(new URLSearchParams(query).get('repository_id')==='repo-2'?[third]:[first,second]);}
+    if(url==='tasks/task-9')return Response.json({...first,id:'task-9',display_id:'REF-009',title:'Old task'});
     return page([]);
   }));
   const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
@@ -215,6 +216,26 @@ it('keeps the selected repository in workspace navigation',async()=>{
   mount();
   const nav=await screen.findByRole('navigation',{name:'Workspace'});
   await waitFor(()=>expect(within(nav).getByRole('link',{name:'Branches'}).getAttribute('href')).toBe(`/workspaces/${id}/branches?repository=${repository.id}`));
+});
+
+it('opens a linked task that is not in the loaded pages and keeps it current after a change',async()=>{
+  mount('board','owner','task-9');
+  expect(await screen.findByRole('complementary',{name:'Details of REF-009'})).toBeTruthy();
+  const reads=()=>vi.mocked(fetch).mock.calls.filter(([path,options])=>String(path).endsWith('/tasks/task-9')&&options?.method==='GET').length;
+  const before=reads();
+  fireEvent.change(within(screen.getByRole('complementary',{name:'Details of REF-009'})).getByRole('combobox',{name:'Task status'}),{target:{value:'done'}});
+  await waitFor(()=>expect(reads()).toBeGreaterThan(before));
+});
+
+it('loads the largest task page and sends one search request after typing',async()=>{
+  mount();
+  await screen.findByRole('button',{name:'Open REF-001 First task'});
+  expect(taskQueries).toHaveLength(1);
+  expect(new URLSearchParams(taskQueries[0]).get('limit')).toBe('100');
+  const search=screen.getByRole('searchbox',{name:'Search tasks'});
+  for(const value of ['f','fi','fir'])fireEvent.change(search,{target:{value}});
+  await waitFor(()=>expect(taskQueries.at(-1)).toContain('q=fir'));
+  expect(taskQueries).toHaveLength(2);
 });
 
 it('selects the repository of a task opened from a link',async()=>{

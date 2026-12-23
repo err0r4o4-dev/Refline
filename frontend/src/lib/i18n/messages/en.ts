@@ -79,6 +79,7 @@ export const en={
   'workspaces.new':'New workspace',
   'workspaces.loading':'Loading workspaces…',
   'workspaces.loadFailed':'Unable to load workspaces.',
+  'workspaces.incomplete':'Some workspaces could not be checked on GitHub, so they are not shown. Try again in a moment.',
   'workspaces.empty.title':'No workspaces yet',
   'workspaces.empty.body':'Create a workspace to start organizing your team.',
   'workspaces.all':'All workspaces',

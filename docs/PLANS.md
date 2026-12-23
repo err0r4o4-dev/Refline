@@ -8,6 +8,8 @@
 
 **Specifications** — [PRD](PRD.md), [Architecture](ARCHITECTURE.md), [Database](DATABASE.md), [Design system](DESIGN_SYSTEM.md), [Security](SECURITY.md), [OpenAPI](openapi.yaml). Track progress in [TODO](../TODO.md).
 
+The checkboxes below describe the planned steps and were not updated during implementation. [TODO](../TODO.md) and the phase reviews record what was verified.
+
 ## Global constraints
 
 - Use UUID v7 for internal entity IDs and visible task identifiers such as REF-024.

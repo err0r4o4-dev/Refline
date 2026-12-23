@@ -138,7 +138,7 @@
 
 ## Quality Gates
 
-The following commands are planned for the foundation phase. They are currently unavailable because application scaffolding and scripts have not been created. Confirm the real commands in the project before running them.
+Run these commands from the repository root. `pnpm` must be on `PATH`.
 
 ```powershell
 pnpm --dir frontend lint
@@ -154,7 +154,8 @@ docker compose config --quiet
 ```
 
 - Run targeted, impacted, build, lint and diff checks appropriate to each implementation task.
-- Add database integration and Playwright checks once their scripts exist.
+- Run `tests/foundation-smoke.ps1` for database integration and Compose checks, and `tests/domain-e2e.ps1` for the full-stack browser scenario. Both need a local Docker engine. The domain scenario also needs Chrome and a built frontend.
+- Add the database name of a new integration suite to `tests/foundation-smoke.ps1`. A suite without its database variable is skipped.
 - Report unavailable checks accurately and never suppress failing quality gates.
 
 ## Completion Checklist

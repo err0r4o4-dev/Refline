@@ -60,6 +60,12 @@ it('shows an actionable retry for an unavailable list and session expiry',async(
   expect(await screen.findByText('Session expired')).toBeTruthy();
 });
 
+it('says when some workspaces could not be checked on GitHub',async()=>{
+  stubFetch(async()=>Response.json({items:[],next_cursor:null,incomplete:true}));mount();
+  expect(await screen.findByText(/could not be checked on GitHub/)).toBeTruthy();
+  expect(screen.queryByText('No workspaces yet')).toBeNull();
+});
+
 it('offers sign in when the session expires while viewing a workspace',async()=>{
   const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({items:[workspace],next_cursor:null})).mockResolvedValueOnce(Response.json({message:'Authentication required'},{status:401}));
   stubFetch(fetcher);mount();

@@ -281,7 +281,7 @@ func TestWorkspaceListIgnoresUnrelatedWorkspacesDisposable(t *testing.T) {
 	reachable := []uuid.UUID{o.managed(t, owner, "reachable-0", "103", "12"), o.managed(t, owner, "reachable-1", "103", "12")}
 	o.f.exec("DELETE FROM workspace_members WHERE user_id=$1", outsider.id) // discovery has to add the membership
 
-	calls, queries := o.observed.calls.Load(), o.f.pool.Stat().AcquireCount()
+	calls := o.observed.calls.Load()
 	page := decode[workspace.Page](t, outsider.call("GET", "workspaces", "", 200))
 	if len(page.Items) != 2 || page.Items[0].ID != reachable[0] || page.Items[1].ID != reachable[1] {
 		t.Fatalf("discovery must add both reachable workspaces and nothing else: %+v", page.Items)
@@ -289,14 +289,18 @@ func TestWorkspaceListIgnoresUnrelatedWorkspacesDisposable(t *testing.T) {
 	if got := o.observed.calls.Load() - calls; got != 2 {
 		t.Fatalf("discovery made %d GitHub calls, want one installation list and one shared scan", got)
 	}
-	small := o.f.pool.Stat().AcquireCount() - queries
+	// The first request also wrote the new memberships, so the baseline is a repeated one with an empty cache.
+	repeat := func() int64 {
+		o.service.SetReconcileTTL(time.Hour)
+		queries := o.f.pool.Stat().AcquireCount()
+		outsider.call("GET", "workspaces", "", 200)
+		return o.f.pool.Stat().AcquireCount() - queries
+	}
+	small := repeat()
 	for i := range 20 {
 		o.managed(t, owner, fmt.Sprintf("more-%d", i), "101", "11")
 	}
-	o.service.SetReconcileTTL(time.Hour)
-	queries = o.f.pool.Stat().AcquireCount()
-	outsider.call("GET", "workspaces", "", 200)
-	if large := o.f.pool.Stat().AcquireCount() - queries; large > small {
+	if large := repeat(); large > small {
 		t.Fatalf("20 more unrelated workspaces raised the database work from %d to %d", small, large)
 	}
 }

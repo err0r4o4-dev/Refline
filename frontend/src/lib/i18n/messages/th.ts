@@ -80,6 +80,7 @@ export const th:Record<MessageKey,string>={
   'workspaces.new':'สร้างพื้นที่ทำงาน',
   'workspaces.loading':'กำลังโหลดพื้นที่ทำงาน…',
   'workspaces.loadFailed':'โหลดพื้นที่ทำงานไม่ได้',
+  'workspaces.incomplete':'ตรวจสอบบางพื้นที่ทำงานบน GitHub ไม่ได้ จึงยังไม่แสดง ลองใหม่อีกครั้งในอีกสักครู่',
   'workspaces.empty.title':'ยังไม่มีพื้นที่ทำงาน',
   'workspaces.empty.body':'สร้างพื้นที่ทำงานเพื่อเริ่มจัดระเบียบทีมของคุณ',
   'workspaces.all':'พื้นที่ทำงานทั้งหมด',

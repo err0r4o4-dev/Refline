@@ -131,3 +131,10 @@ The approved policy uses a 7-day invitation expiry, 7-day session absolute lifet
 ## Cloud migration controls
 
 Migration 00011 introduces fixed-minute request counters keyed by operation and user (a signed client pseudonym for hosted OAuth starts), plus AI retry-after metadata and supporting indexes. The API uses these counters for login starts, authenticated branch creation and invitation requests. Shared AI quota checks run in a transaction under a database advisory lock. Expired AI reservations become unknown and keep their original UTC daily usage. Cleanup of old request counters does not remove AI accounting records. Direct connections are required for remote migration; the application may use transaction pooling.
+
+## Shared rows and connections
+
+- Write several `users` rows in one statement ordered by `github_id`. Concurrent roster imports then lock shared rows in the same order.
+- Do not call GitHub while holding a pooled connection. The refresh of a GitHub user token is the one exception: it holds that user's token row because GitHub accepts a refresh token only once.
+- `ListTasks` returns the newest task first and its cursor continues with older tasks.
+- Migration `00014_session_user_index.sql` adds a partial index on live sessions by user.
