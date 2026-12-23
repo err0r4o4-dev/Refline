@@ -91,6 +91,24 @@ func checksOf(t *testing.T, runs string) repository.Checks {
 	}).Checks(context.Background(), "token", "acme", "api", headSHA)
 }
 
+func TestChecksProvider(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"name":"x","status":"completed","conclusion":"success","app":{"slug":"github-actions"}}`: "github_actions",
+		`{"name":"x","status":"completed","conclusion":"success","app":{"slug":"vercel"}}`:         "vercel",
+		`{"name":"x","status":"completed","conclusion":"success","app":{"slug":"other-ci"}}`:       "",
+		`{"name":"x","status":"completed","conclusion":"success"}`:                                 "",
+	} {
+		if got := checksOf(t, runs(body)).Items[0].Provider; (got == nil && want != "") || (got != nil && *got != want) {
+			t.Errorf("%s = %v", body, got)
+		}
+	}
+	for link, want := range map[string]string{"https://vercel.com/team/app": "vercel", "https://vercel.com.evil.test/": "", "http://vercel.com/": ""} {
+		if got := statusProvider(link); (got == nil && want != "") || (got != nil && *got != want) {
+			t.Errorf("%s = %v", link, got)
+		}
+	}
+}
+
 func TestChecksItems(t *testing.T) {
 	for link, kept := range map[string]bool{"https://ci.test/1": true, "http://ci.test/1": false, "javascript:alert(1)": false, "https://user:secret@ci.test/": false, "": false} {
 		got := checksOf(t, fmt.Sprintf(`{"total_count":1,"check_runs":[{"name":"x","status":"completed","conclusion":"success","html_url":%q}]}`, link))

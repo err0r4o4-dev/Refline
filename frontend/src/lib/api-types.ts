@@ -1038,6 +1038,11 @@ export interface components {
             /** @enum {string} */
             state: "failed" | "running" | "passed";
             url: string | null;
+            /**
+             * @description Known source of the check, used to show its logo. Null for any other source.
+             * @enum {string|null}
+             */
+            provider: "github_actions" | "vercel" | null;
         };
         /** @description Check runs and commit statuses of the head commit. They inform the user and never prevent a merge by themselves. */
         MergeChecks: {

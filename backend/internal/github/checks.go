@@ -40,11 +40,30 @@ func statusState(state string) string {
 	return ""
 }
 
-func check(name, state, link string) repository.Check {
+func appProvider(slug string) *string {
+	switch slug {
+	case "github-actions":
+		slug = "github_actions"
+	case "vercel":
+	default:
+		return nil
+	}
+	return &slug
+}
+
+// statusProvider uses the link, because the combined status does not name the app that reported it.
+func statusProvider(link string) *string {
+	if target, err := url.Parse(link); err == nil && target.Scheme == "https" && target.Host == "vercel.com" {
+		return appProvider("vercel")
+	}
+	return nil
+}
+
+func check(name, state, link string, provider *string) repository.Check {
 	if runes := []rune(name); len(runes) > 200 {
 		name = string(runes[:200])
 	}
-	item := repository.Check{Name: name, State: state}
+	item := repository.Check{Name: name, State: state, Provider: provider}
 	if target, err := url.Parse(link); err == nil && target.Scheme == "https" && target.Host != "" && target.User == nil {
 		item.URL = &link
 	}
@@ -73,16 +92,16 @@ func (a *API) Checks(ctx context.Context, token, owner, repo, sha string) reposi
 
 	complete := runsErr == nil && statusErr == nil
 	result.Denied = apperr.NoAccess(failure(runsErr)) || apperr.NoAccess(failure(statusErr))
-	add := func(name, state, link string) {
+	add := func(name, state, link string, provider *string) {
 		if state == "" {
 			complete = false
 			return
 		}
-		result.Items = append(result.Items, check(name, state, link))
+		result.Items = append(result.Items, check(name, state, link, provider))
 	}
 	if runsErr == nil {
 		for _, item := range runs.CheckRuns {
-			add(item.GetName(), checkState(item.GetStatus(), item.GetConclusion()), item.GetHTMLURL())
+			add(item.GetName(), checkState(item.GetStatus(), item.GetConclusion()), item.GetHTMLURL(), appProvider(item.GetApp().GetSlug()))
 		}
 		result.Total += max(runs.GetTotal(), len(runs.CheckRuns))
 		complete = complete && runs.GetTotal() <= len(runs.CheckRuns)
@@ -90,7 +109,7 @@ func (a *API) Checks(ctx context.Context, token, owner, repo, sha string) reposi
 	if statusErr == nil {
 		// GitHub reports the combined state as pending when there are no statuses, so only the entries count.
 		for _, item := range combined.Statuses {
-			add(item.GetContext(), statusState(item.GetState()), item.GetTargetURL())
+			add(item.GetContext(), statusState(item.GetState()), item.GetTargetURL(), statusProvider(item.GetTargetURL()))
 		}
 		result.Total += max(combined.GetTotalCount(), len(combined.Statuses))
 		complete = complete && combined.GetTotalCount() <= len(combined.Statuses)

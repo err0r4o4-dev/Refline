@@ -4308,12 +4308,25 @@
               "null"
             ],
             "pattern": "^https://"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "github_actions",
+              "vercel",
+              null
+            ],
+            "description": "Known source of the check, used to show its logo. Null for any other source."
           }
         },
         "required": [
           "name",
           "state",
-          "url"
+          "url",
+          "provider"
         ]
       },
       "MergeChecks": {

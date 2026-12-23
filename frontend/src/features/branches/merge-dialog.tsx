@@ -12,6 +12,7 @@ import { isMessageKey } from '@/lib/i18n/locale';
 import type { MessageKey } from '@/lib/i18n/messages/en';
 import { api,APIError,withCurrentSession,type Profile } from '../auth/api';
 import type { Task } from '../tasks/task-model';
+import { CheckLogo } from './check-logo';
 import { githubURL,isSafeName,switchCommand,type BranchOperation } from './branch-operation';
 
 type MergeView=components['schemas']['MergeView'];
@@ -235,12 +236,12 @@ function CheckResults({checks,canMerge}:{checks:MergeChecks;canMerge:boolean}) {
   const {state,total,items}=checks;
   const text=t(checkKeys[state],{failed:items.filter(item=>item.state==='failed').length,total});
   const hint=canMerge&&(state==='failed'?'merge.ci.failedHint':state==='running'&&'merge.ci.runningHint');
-  const summary=<span className="merge-checks-summary" data-tone={state==='failed'?'danger':state==='passed'?'success':undefined}><Icon name={checkIcons[state]}/><span>{hint?`${text} ${t(hint)}`:text}</span></span>;
+  const summary=<span className="merge-checks-summary" data-tone={state==='failed'?'danger':state==='passed'?'success':undefined}>{state==='running'?<span className="button-spinner" aria-hidden="true"/>:<Icon name={checkIcons[state]}/>}<span>{hint?`${text} ${t(hint)}`:text}</span></span>;
   return <div className="merge-checks" aria-live="polite" key={state}>
-    {!items.length?<p>{summary}</p>:<details className="merge-changes" open={state==='failed'}><summary>{summary}</summary>
-      <ul>{items.map((item,index)=>{const href=secureLink(item.url);return <li key={index}>{href?<a href={href} target="_blank" rel="noreferrer">{item.name}</a>:<span>{item.name}</span>}<span className="item-meta">{t(checkItemKeys[item.state])}</span></li>;})}</ul>
+    {!items.length?<p>{summary}</p>:<div className="merge-changes"><p>{summary}</p>
+      <ul>{items.map((item,index)=>{const href=secureLink(item.url);return <li key={index}><span className="merge-check-name">{item.provider?<CheckLogo provider={item.provider}/>:<Icon name="box"/>}{href?<a href={href} target="_blank" rel="noreferrer">{item.name}</a>:<span>{item.name}</span>}</span><span className="item-meta">{t(checkItemKeys[item.state])}</span></li>;})}</ul>
       {total>items.length&&<p className="item-meta">{t('merge.truncated',{shown:items.length})}</p>}
-    </details>}
+    </div>}
   </div>;
 }
 

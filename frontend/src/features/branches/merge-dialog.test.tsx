@@ -19,7 +19,7 @@ const pull:Pull={number:7,state:'open',head_sha:head,html_url:'https://github.co
 const merged:Pull={...pull,state:'merged',merged_at:'2026-12-21T00:00:00Z',merged_by:'user'};
 const changes={commits:[{sha:head,title:'<b>Add</b> login',author:'alice'}],files:[{path:'src/login.ts',status:'added',additions:3,deletions:1}],total_commits:1,total_files:1,files_truncated:false};
 const none:View={branch,action:null,head_sha:head,mergeability:'none',methods:[],changes,checks:null};
-const passed:Checks={state:'passed',denied:false,total:1,items:[{name:'build',state:'passed',url:null}]};
+const passed:Checks={state:'passed',denied:false,total:1,items:[{name:'build',state:'passed',url:null,provider:null}]};
 const open:View={branch:{...branch,pull_request:pull},action:null,head_sha:head,mergeability:'clean',methods:['squash','rebase'],changes,checks:passed};
 const result=(kind:'open_pr'|'merge',status:'succeeded'|'failed'|'unknown',pullRequest:Pull|null,error_code:string|null=null):Result=>({action:{id:'action',kind,status,error_code},branch:{...branch,pull_request:pullRequest}});
 const task={id:'task',display_id:'REF-024',title:'Fix login',status:'review'} as unknown as Task;
@@ -301,8 +301,8 @@ it('explains a missing App permission',async()=>{
 
 it.each<[string,Checks,string]>([
   ['passed',passed,'CI passed.'],
-  ['failed',{state:'failed',denied:false,total:3,items:[{name:'lint',state:'failed',url:null},{name:'build',state:'passed',url:null},{name:'e2e',state:'passed',url:null}]},'CI failed: 1 of 3. You can still merge.'],
-  ['running',{state:'running',denied:false,total:1,items:[{name:'build',state:'running',url:null}]},'CI is still running. You can wait or merge now.'],
+  ['failed',{state:'failed',denied:false,total:3,items:[{name:'lint',state:'failed',url:null,provider:null},{name:'build',state:'passed',url:null,provider:null},{name:'e2e',state:'passed',url:null,provider:null}]},'CI failed: 1 of 3. You can still merge.'],
+  ['running',{state:'running',denied:false,total:1,items:[{name:'build',state:'running',url:null,provider:null}]},'CI is still running. You can wait or merge now.'],
   ['none',{state:'none',denied:false,total:0,items:[]},'This commit has no CI checks.'],
   ['unavailable',{state:'unavailable',denied:false,total:0,items:[]},'Could not read the CI result. Check it on GitHub before merging.'],
 ])('explains CI without blocking the merge: %s',async(_,checks,text)=>{
@@ -313,7 +313,7 @@ it.each<[string,Checks,string]>([
 });
 
 it('does not promise a merge that is not possible',async()=>{
-  const checks:Checks={state:'failed',denied:false,total:1,items:[{name:'lint',state:'failed',url:null}]};
+  const checks:Checks={state:'failed',denied:false,total:1,items:[{name:'lint',state:'failed',url:null,provider:null}]};
   await show({...open,mergeability:'conflict',checks});
   expect(screen.getByText('CI failed: 1 of 1.')).toBeTruthy();
   cleanup();views=[];
@@ -322,10 +322,23 @@ it('does not promise a merge that is not possible',async()=>{
 });
 
 it('names failed checks literally and links only to https',async()=>{
-  await show({...open,checks:{state:'failed',denied:false,total:2,items:[{name:'<b>lint</b>',state:'failed',url:'https://ci.test/1'},{name:'unit',state:'failed',url:'javascript:alert(1)'}]}});
+  await show({...open,checks:{state:'failed',denied:false,total:2,items:[{name:'<b>lint</b>',state:'failed',url:'https://ci.test/1',provider:null},{name:'unit',state:'failed',url:'javascript:alert(1)',provider:null}]}});
   expect(screen.getByRole('link',{name:'<b>lint</b>'}).getAttribute('href')).toBe('https://ci.test/1');
   expect(screen.getByText('unit')).toBeTruthy();
   expect(screen.queryByRole('link',{name:'unit'})).toBeNull();
+});
+
+it('always lists checks with their source, and spins only while running',async()=>{
+  const items:Checks['items']=[{name:'foundation',state:'running',url:null,provider:'github_actions'},{name:'preview',state:'passed',url:null,provider:'vercel'},{name:'lint',state:'passed',url:null,provider:null}];
+  await show({...open,checks:{state:'running',denied:false,total:3,items}});
+  const section=screen.getByText('foundation').closest('.merge-checks')!;
+  expect(section.querySelector('details,summary')).toBeNull();
+  expect([...section.querySelectorAll('li')].map(item=>item.querySelector('[data-provider]')?.getAttribute('data-provider')??null)).toEqual(['github_actions','vercel',null]);
+  expect(section.querySelectorAll('.merge-checks-summary .button-spinner')).toHaveLength(1);
+  cleanup();views=[];
+  await show(open);
+  expect(screen.getByText('build')).toBeTruthy();
+  expect(document.querySelector('.merge-checks .button-spinner')).toBeNull();
 });
 
 it('leads to the approval page when the App may not read CI',async()=>{
@@ -335,7 +348,7 @@ it('leads to the approval page when the App may not read CI',async()=>{
 });
 
 it('checks a running CI result again on request',async()=>{
-  await show({...open,checks:{state:'running',denied:false,total:1,items:[{name:'build',state:'running',url:null}]}});
+  await show({...open,checks:{state:'running',denied:false,total:1,items:[{name:'build',state:'running',url:null,provider:null}]}});
   views=[{body:open}];
   await click('Check again');
   expect(fetcher.mock.calls.at(-1)?.[0]).toBe('/api/v1/branches/branch/merge');

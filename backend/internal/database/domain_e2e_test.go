@@ -183,10 +183,10 @@ func TestFullStackDomainDisposable(t *testing.T) {
 			return
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/checks" {
-			link := "https://github.com/acme/api/runs/1"
+			link, actions, vercel := "https://github.com/acme/api/runs/1", "github_actions", "vercel"
 			state := r.URL.Query().Get("state")
 			pulls.lock.Lock()
-			pulls.checks = repository.Checks{State: state, Total: 2, Items: []repository.Check{{Name: "lint", State: state, URL: &link}, {Name: "build", State: "passed"}}}
+			pulls.checks = repository.Checks{State: state, Total: 2, Items: []repository.Check{{Name: "lint", State: state, URL: &link, Provider: &actions}, {Name: "build", State: "passed", Provider: &vercel}}}
 			pulls.lock.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 			return

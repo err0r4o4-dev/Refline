@@ -48,6 +48,8 @@ type Check struct {
 	Name  string  `json:"name"`
 	State string  `json:"state"`
 	URL   *string `json:"url"`
+	// Provider is github_actions or vercel, and nil for any other source. It only selects a logo.
+	Provider *string `json:"provider"`
 }
 
 // Checks is the CI result of one commit. State is failed, running, passed, none or unavailable.

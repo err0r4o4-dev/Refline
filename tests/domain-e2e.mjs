@@ -164,7 +164,7 @@ function browser() {
   await dev.request('POST',openPath,200,{body:{title:'REF-001 Fix login'},key:openKey});
   const reviewed=(await dev.request('GET',mergePath,200)).result;
   assert.equal(reviewed.mergeability,'clean');assert.deepEqual(reviewed.methods,['merge','squash']);
-  assert.deepEqual(reviewed.checks,{state:'passed',denied:false,total:1,items:[{name:'build',state:'passed',url:null}]});
+  assert.deepEqual(reviewed.checks,{state:'passed',denied:false,total:1,items:[{name:'build',state:'passed',url:null,provider:null}]});
   const polled=(await dev.request('GET',`${mergePath}?changes=false`,200)).result;
   assert.equal(polled.changes,null);assert.equal(polled.checks,null);
   await viewer.request('POST',mergePath,403,{body:{method:'merge',head_sha:reviewed.head_sha},key:randomUUID()});
