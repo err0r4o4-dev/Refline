@@ -34,7 +34,13 @@ type MergeView struct {
 	Mergeability string              `json:"mergeability"`
 	Methods      []string            `json:"methods"`
 	Changes      *repository.Changes `json:"changes"`
+	// Checks is the CI result of HeadSHA, or of the merge commit after a merge.
+	// It is nil without an open or merged pull request, or without changes.
+	Checks *repository.Checks `json:"checks"`
 }
+
+// checksTimeout leaves time for the rest of the view when CI results are slow.
+const checksTimeout = 4 * time.Second
 
 func pullRequests(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, branches ...uuid.UUID) (map[uuid.UUID]sqlc.PullRequest, error) {
 	rows, err := q.CurrentPullRequests(ctx, sqlc.CurrentPullRequestsParams{WorkspaceID: workspace, BranchIds: branches})
@@ -108,6 +114,13 @@ func (s *MergeService) reconcile(ctx context.Context, b *subject) error {
 	return err
 }
 
+func (s *MergeService) checks(ctx context.Context, b *subject, sha string) *repository.Checks {
+	ctx, cancel := context.WithTimeout(ctx, checksTimeout)
+	defer cancel()
+	checks := s.provider.Checks(ctx, b.target.Token, b.owner(), b.repo(), sha)
+	return &checks
+}
+
 // View returns what a merge would do. Without changes it only refreshes the pull request, which suits polling.
 func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bool) (MergeView, error) {
 	ctx = repository.WithLookupMemo(ctx)
@@ -146,6 +159,7 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 				listed.FilesTruncated = listed.TotalFiles > len(listed.Files)
 				view.Changes = &listed
 			})
+			group.Go(func() { view.Checks = s.checks(ctx, b, pull.HeadSHA) })
 		}
 		group.Wait()
 		if methodsErr != nil {
@@ -156,6 +170,9 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 		}
 	case stored != nil && stored.State == "merged":
 		view.HeadSHA = stored.HeadSha
+		if changes && stored.MergeSha.Valid {
+			view.Checks = s.checks(ctx, b, stored.MergeSha.String)
+		}
 	case b.row.Status == "created" && !b.row.DeletedAt.Valid:
 		head, err := s.provider.BranchRef(ctx, token, owner, repo, b.row.BranchName)
 		if errors.Is(err, apperr.ProviderNotFound) {

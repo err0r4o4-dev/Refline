@@ -163,7 +163,8 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	refs := domainBranchRefs{&fixtureBranchRefs{refs: map[string]string{}, loseResponse: true}}
 	branch.NewCreationService(pool, repositories, refs, logger).WithSharedLimit(sharedLimit).Register(router, membership)
 	clean := true
-	pulls := &fixturePullRequests{fixtureBranchRefs: refs.fixtureBranchRefs, pulls: map[int64]*repository.PullRequest{}, ahead: 1, mergeable: &clean, methods: []string{"merge", "squash"}}
+	pulls := &fixturePullRequests{fixtureBranchRefs: refs.fixtureBranchRefs, pulls: map[int64]*repository.PullRequest{}, ahead: 1, mergeable: &clean, methods: []string{"merge", "squash"},
+		checks: repository.Checks{State: "passed", Total: 1, Items: []repository.Check{{Name: "build", State: "passed"}}}}
 	branch.NewMergeService(pool, repositories, pulls, logger).WithSharedLimit(sharedLimit).Register(router, membership)
 	activity.NewService(pool, repositories, logger).Register(router, membership)
 	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).Register(router)
@@ -171,12 +172,21 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	defer server.Close()
 	// Loopback-only fixture hook. A workspace can no longer be created without GitHub, so this restores the
 	// pre-opt-in state of a connected workspace: manual membership plus one member GitHub does not know.
-	// The second hook sets what GitHub reports about conflicts.
+	// The other hooks set what GitHub reports about conflicts and CI.
 	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/mergeable" {
 			mergeable := r.URL.Query().Get("value") == "true"
 			pulls.lock.Lock()
 			pulls.mergeable = &mergeable
+			pulls.lock.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/checks" {
+			link, actions, vercel := "https://github.com/acme/api/runs/1", "github_actions", "vercel"
+			state := r.URL.Query().Get("state")
+			pulls.lock.Lock()
+			pulls.checks = repository.Checks{State: state, Total: 2, Items: []repository.Check{{Name: "lint", State: state, URL: &link, Provider: &actions}, {Name: "build", State: "passed", Provider: &vercel}}}
 			pulls.lock.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 			return

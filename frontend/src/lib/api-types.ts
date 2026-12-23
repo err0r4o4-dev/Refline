@@ -1033,6 +1033,29 @@ export interface components {
             total_files: number;
             files_truncated: boolean;
         };
+        MergeCheck: {
+            name: string;
+            /** @enum {string} */
+            state: "failed" | "running" | "passed";
+            url: string | null;
+            /**
+             * @description Known source of the check, used to show its logo. Null for any other source.
+             * @enum {string|null}
+             */
+            provider: "github_actions" | "vercel" | null;
+        };
+        /** @description Check runs and commit statuses of the head commit. They inform the user and never prevent a merge by themselves. */
+        MergeChecks: {
+            /**
+             * @description none: no checks were reported. unavailable: GitHub could not be read completely, and no failed or running check is known.
+             * @enum {string}
+             */
+            state: "failed" | "running" | "passed" | "none" | "unavailable";
+            /** @description GitHub refused to show some results. The GitHub App may need the Checks and Commit statuses read permissions. */
+            denied: boolean;
+            total: number;
+            items: components["schemas"]["MergeCheck"][];
+        };
         MergeView: {
             branch: components["schemas"]["Branch"];
             /** @description Latest pull request attempt on the branch. */
@@ -1047,6 +1070,8 @@ export interface components {
             /** @description Methods the repository allows. Empty without an open pull request. */
             methods: ("merge" | "squash" | "rebase")[];
             changes: components["schemas"]["MergeChanges"] | null;
+            /** @description CI result of head_sha, or of the merge commit on the base branch after a merge. Null without an open or merged pull request, when the merge commit is unknown, and when changes=false. */
+            checks: components["schemas"]["MergeChecks"] | null;
         };
         PullRequestCreate: {
             title: string;

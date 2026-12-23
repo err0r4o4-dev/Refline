@@ -45,6 +45,9 @@ type fixturePullRequests struct {
 	missingBase  bool
 	onMerge      func()
 	beforeRead   func()
+	checks       repository.Checks
+	checkedSHAs  []string
+	slowChecks   bool // Answer only when the caller gives up.
 }
 
 func (p *fixturePullRequests) add(head, base string) *repository.PullRequest {
@@ -155,6 +158,18 @@ func (p *fixturePullRequests) MergeMethods(context.Context, string, string, stri
 	return p.methods, nil
 }
 
+func (p *fixturePullRequests) Checks(ctx context.Context, _, _, _, sha string) repository.Checks {
+	p.lock.Lock()
+	p.checkedSHAs = append(p.checkedSHAs, sha)
+	slow, checks := p.slowChecks, p.checks
+	p.lock.Unlock()
+	if slow {
+		<-ctx.Done()
+		return repository.Checks{State: "unavailable", Items: []repository.Check{}}
+	}
+	return checks
+}
+
 type mergeFixture struct {
 	fixture04
 	pulls                           *fixturePullRequests
@@ -192,6 +207,7 @@ func (f *mergeFixture) branch(t *testing.T) uuid.UUID {
 	p.lock.Lock()
 	p.ahead, p.mergeable, p.methods, p.creates, p.merges, p.loseResponse, p.reject, p.denied, p.onMerge, p.beforeRead = 1, &clean, []string{"merge", "squash"}, 0, 0, false, nil, nil, nil, nil
 	p.missingBase = false
+	p.checks, p.checkedSHAs, p.slowChecks = repository.Checks{State: "passed", Total: 1, Items: []repository.Check{{Name: "build", State: "passed"}}}, nil, false
 	p.lock.Unlock()
 	f.tasks++
 	task, id, name := newID(t), newID(t), fmt.Sprintf("feature/%03d-login", f.tasks)
@@ -598,6 +614,56 @@ func TestMergeServiceDisposable(t *testing.T) {
 		wantCode(t, err, "github_permission_required")
 		if item, err := f.creation.Get(f.ctx, f.member.id, id); err != nil || item.PullRequest == nil {
 			t.Fatal("the branch itself must stay readable", err)
+		}
+	})
+
+	t.Run("reports CI for the reviewed head only", func(t *testing.T) {
+		id := f.branch(t)
+		if view := f.view(t, id); view.Checks != nil {
+			t.Fatal("CI was reported without a pull request")
+		}
+		number := f.open(t, id).Branch.PullRequest.Number
+		if quick, err := f.service.View(f.ctx, f.viewer.id, id, false); err != nil || quick.Checks != nil {
+			t.Fatal("polling must not read CI", err)
+		}
+		if len(f.pulls.checkedSHAs) != 0 {
+			t.Fatalf("unneeded CI reads: %v", f.pulls.checkedSHAs)
+		}
+		f.pulls.checks.State = "failed"
+		view := f.view(t, id)
+		if view.Checks == nil || view.Checks.State != "failed" || len(f.pulls.checkedSHAs) != 1 || f.pulls.checkedSHAs[0] != view.HeadSHA {
+			t.Fatalf("checks = %+v for %v", view.Checks, f.pulls.checkedSHAs)
+		}
+		f.pulls.change(number, func(pull *repository.PullRequest) { pull.BaseBranch = "release" })
+		if view := f.view(t, id); view.Mergeability != "retargeted" || view.Checks != nil || len(f.pulls.checkedSHAs) != 1 {
+			t.Fatalf("retargeted = %s, %+v", view.Mergeability, view.Checks)
+		}
+	})
+
+	t.Run("CI never blocks the view or the merge", func(t *testing.T) {
+		for _, state := range []string{"failed", "unavailable"} {
+			id := f.branch(t)
+			f.open(t, id)
+			f.pulls.checks.State = state
+			f.view(t, id)
+			if result, err := f.merge(id); err != nil || result.Action.Status != "succeeded" {
+				t.Fatalf("merge with %s CI = %+v, %v", state, result, err)
+			}
+			if quick, err := f.service.View(f.ctx, f.viewer.id, id, false); err != nil || quick.Checks != nil {
+				t.Fatal("polling must not read CI after the merge", err)
+			}
+			view := f.view(t, id)
+			if view.Checks == nil || view.Checks.State != state || view.HeadSHA != headSHA || f.pulls.checkedSHAs[len(f.pulls.checkedSHAs)-1] != mergeSHA {
+				t.Fatalf("CI after the merge = %+v for %v", view.Checks, f.pulls.checkedSHAs)
+			}
+		}
+		id := f.branch(t)
+		f.open(t, id)
+		f.pulls.slowChecks = true
+		started := time.Now()
+		view := f.view(t, id)
+		if view.Changes == nil || len(view.Methods) != 2 || view.Checks == nil || view.Checks.State != "unavailable" || time.Since(started) > 8*time.Second {
+			t.Fatalf("slow CI = %+v after %s", view, time.Since(started))
 		}
 	})
 

@@ -48,6 +48,7 @@ type PullRequestProvider interface {
 	Compare(ctx context.Context, token, owner, repo, base, head string) (repository.Changes, error)
 	PullRequestChanges(ctx context.Context, token, owner, repo string, number int64) (repository.Changes, error)
 	MergeMethods(ctx context.Context, token, owner, repo string) ([]string, error)
+	Checks(ctx context.Context, token, owner, repo, sha string) repository.Checks
 }
 
 // MergeService opens and merges pull requests for branches that Refline created.

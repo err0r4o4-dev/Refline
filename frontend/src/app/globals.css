@@ -676,7 +676,20 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .merge-summary[data-tone='success'] { color: var(--done); }
 .merge-summary[data-tone='danger'], .diff-removed { color: var(--danger); }
 .diff-added { color: var(--done); }
-.merge-conflict, .merge-approval { display: grid; gap: 8px; }
+.merge-conflict, .merge-approval, .merged-checks { display: grid; gap: 8px; }
+.merge-checks-summary { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-weight: 550; vertical-align: top; }
+.merge-checks .merge-changes { padding-top: 6px; }
+.merge-checks .merge-changes > p:first-child { margin-bottom: 6px; }
+.merge-check-state { display: inline-flex; align-items: center; gap: 6px; }
+.merge-check-state > .button-spinner { color: var(--accent-text); }
+.merge-check-name { display: inline-flex; align-items: center; gap: 8px; }
+.merge-check-name > :last-child { min-width: 0; }
+.check-logo { width: 16px; height: 16px; flex: 0 0 auto; fill: currentColor; }
+.merge-checks-summary[data-tone='success'] { color: var(--done); }
+.merge-checks-summary[data-tone='danger'] { color: var(--danger); }
+.merge-checks a { border-radius: 4px; text-decoration: underline; transition: color 150ms, opacity 150ms; }
+.merge-checks a:hover { color: var(--accent-text); }
+.merge-checks a:active { opacity: .75; }
 .merge-changes { border: 1px solid var(--border); border-radius: 8px; padding: 0 var(--inset); }
 .merge-changes summary { min-height: var(--control); padding: 6px 0; font-weight: 550; cursor: pointer; border-radius: 6px; }
 .merge-changes ul { display: grid; gap: 6px; padding-bottom: 10px; }
@@ -836,9 +849,9 @@ a.chip:active, .merge-changes summary:active { opacity: .75; }
 .workspace-dialog, .workspace-dialog::backdrop { transition: opacity 200ms var(--ease-out), translate 200ms var(--ease-out), scale 200ms var(--ease-out); }
 /* Clip, unlike hidden, keeps the panel sticky while it slides in from past the page edge. */
 .tasks-panel.has-detail { overflow-x: clip; }
-:is(.task-detail, .member-name-pop, .merge-state, .merge-approval, .field-error) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out); }
+:is(.task-detail, .member-name-pop, .merge-state, .merge-approval, .merge-checks, .field-error) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out); }
 @starting-style {
-  .workspace-dialog[open], .workspace-dialog[open]::backdrop, .task-detail, .member-name-pop, .merge-state, .merge-approval, .field-error { opacity: 0; }
+  .workspace-dialog[open], .workspace-dialog[open]::backdrop, .task-detail, .member-name-pop, .merge-state, .merge-approval, .merge-checks, .field-error { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -847,7 +860,7 @@ a.chip:active, .merge-changes summary:active { opacity: .75; }
   @starting-style {
     :is(.workspace-switcher-panel, .workspace-account-panel):not([hidden]) { translate: 0 -4px; scale: .97; }
     .task-filters:not([hidden]), .member-name-pop, .field-error { translate: 0 -4px; }
-    .merge-state, .merge-approval { translate: 0 4px; }
+    .merge-state, .merge-approval, .merge-checks { translate: 0 4px; }
     .task-detail { translate: 12px 0; }
     .workspace-dialog[open] { translate: 0 8px; scale: .97; }
     .workspace-dialog.nav-drawer[open] { translate: -100% 0; scale: none; }

@@ -50,3 +50,47 @@ The fixes themselves were checked by tests, not by a second review.
 - Test against live GitHub, then migrate and deploy. Each needs separate approval.
 - Later improvements from the review: separate messages for rate limits and expired sign-in during a merge, translations for the remaining error codes, draft pull requests, "at least" for long branch lists, the cause of a polling failure, a merged pull request without a merge SHA, and more tests for attribution, forks and cancelled requests.
 - `tests/foundation-smoke.ps1` does not set the `REFLINE_GITHUB_EPOCH_*` variables, so CI skips those older tests. They pass when run separately.
+
+## Step 2: CI results (2026-12-24)
+
+The merge dialog shows the combined check runs and commit statuses of an open pull request. It follows the [implementation plan](superpowers/plans/2026-12-24-phase-10-step-2-ci-results.md). All checks used fake providers and disposable databases.
+
+### Results
+
+| Check | Result |
+| --- | --- |
+| `go test ./...`, `go vet ./...`, `go build ./cmd/api` | Pass |
+| `go test -race ./...` | Not run locally, because no C compiler is installed. Hosted CI runs it |
+| `sqlc diff` | Not applicable. No query or migration changed |
+| OpenAPI `validate`, `check-types` and contract tests | Pass |
+| Frontend `test`, `lint`, `typecheck`, `build` | 212 tests pass, no lint warnings |
+| `tests/domain-e2e.ps1` | Pass, 46 of 46 documented operations |
+| `tests/foundation-smoke.ps1` | Pass on ports 13200, 18200 and 15533 |
+| `tests/auth-visual.mjs` | Pass on ports 13120 and 18120 |
+
+### Behavior covered
+
+- A failed, running, missing or unreadable result never disables the merge.
+- An incomplete list, an unknown value or a refused read is never shown as passed.
+- A CI read that hangs ends after 4 seconds, and the rest of the dialog still loads.
+- Polling for conflicts makes no CI calls. A new head removes the previous result.
+- When GitHub refuses the read, the dialog leads to the App approval page.
+- Browser: the failed result at 1280, 390 and 360 pixels in Light and Dark, Thai and English, then a merge despite the failure.
+
+### Defects found by these checks
+
+- The text said that a merge was still possible during a conflict and to a Viewer. It now says so only when the user can merge.
+- At 360 pixels the disclosure marker was on its own line.
+
+### Open before production
+
+- Add Checks read and Commit statuses read to the GitHub App, and have installation owners approve them.
+- Confirm a passed, a failed and a running result on a live pull request.
+- No independent review was done for this step. The author reviewed the change.
+
+### Follow-up changes (2026-12-24)
+
+- The check list is always visible. Each check shows the logo of GitHub Actions or Vercel, and a spinner while it runs.
+- While CI runs or a conflict is unresolved, an open dialog in a visible tab reads the result every 10 seconds. It shows a failed reading and tries again. There is no **Check again** button.
+- After a merge, the branch card in the task detail panel shows CI of the merge commit on the base branch. It updates every 10 seconds while CI runs, and waits up to 2 minutes for CI to start.
+- A merged branch no longer shows the switch commands.

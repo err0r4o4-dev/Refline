@@ -4286,6 +4286,88 @@
           "files_truncated"
         ]
       },
+      "MergeCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "running",
+              "passed"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^https://"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "github_actions",
+              "vercel",
+              null
+            ],
+            "description": "Known source of the check, used to show its logo. Null for any other source."
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "url",
+          "provider"
+        ]
+      },
+      "MergeChecks": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Check runs and commit statuses of the head commit. They inform the user and never prevent a merge by themselves.",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "running",
+              "passed",
+              "none",
+              "unavailable"
+            ],
+            "description": "none: no checks were reported. unavailable: GitHub could not be read completely, and no failed or running check is known."
+          },
+          "denied": {
+            "type": "boolean",
+            "description": "GitHub refused to show some results. The GitHub App may need the Checks and Commit statuses read permissions."
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/MergeCheck"
+            }
+          }
+        },
+        "required": [
+          "state",
+          "denied",
+          "total",
+          "items"
+        ]
+      },
       "MergeView": {
         "type": "object",
         "additionalProperties": false,
@@ -4343,6 +4425,17 @@
                 "type": "null"
               }
             ]
+          },
+          "checks": {
+            "description": "CI result of head_sha, or of the merge commit on the base branch after a merge. Null without an open or merged pull request, when the merge commit is unknown, and when changes=false.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergeChecks"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4351,7 +4444,8 @@
           "head_sha",
           "mergeability",
           "methods",
-          "changes"
+          "changes",
+          "checks"
         ]
       },
       "PullRequestCreate": {

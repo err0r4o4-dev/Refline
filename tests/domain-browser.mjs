@@ -104,6 +104,10 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     const response=await fetch(`${fixtureOrigin}/mergeable?value=${value}`,{method:'POST',signal:AbortSignal.timeout(5000)});
     assert.equal(response.status,204);
   }
+  async function ci(state) {
+    const response=await fetch(`${fixtureOrigin}/checks?state=${state}`,{method:'POST',signal:AbortSignal.timeout(5000)});
+    assert.equal(response.status,204);
+  }
   // One branch from its first pull request, through a conflict, to a merge that finishes the task.
   async function mergeBranch(title) {
     const board=async()=>{await navigate(`${workspace}/board`);await openTask(title);};
@@ -121,6 +125,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await click('Merge');
     await click('Open pull request');
     await dialogSays('No conflicts with main.');
+    await dialogSays('CI passed.');
     assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must stay in the dialog when its content changes');
     assert.equal(pullPosts.length,1);
     await shot('merge-clean');
@@ -133,6 +138,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.ok(await evaluate(`!(${button('Merge into main')})&&!document.querySelector('#merge-method')`),'Viewer must not have merge controls');
     await login('browserdev');
     await mergeable(false);
+    await ci('failed');
     for(const [name,width,height,mobile] of [['1280',1280,800,false],['390',390,844,true],['360',360,740,true]])for(const locale of ['en','th'])for(const theme of ['light','dark']) {
       await size(width,height,mobile);
       await send('Network.setCookie',{name:'refline-locale',value:locale,url:origin});
@@ -144,6 +150,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
       await evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)};true`);
       await delay(250);
       assert.ok((await evaluate(commands)).endsWith('git switch fix/002-browser\ngit merge origin/main'),'conflict guidance names both branches');
+      assert.equal(await evaluate(`${openDialog}.querySelector('.merge-checks a')?.innerText`),'lint',`${name} ${locale} ${theme}: the failed check is listed`);
       assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: merge dialog overflows`);
       await shot(`merge-conflict-${name}-${locale}-${theme}`);
     }
@@ -163,7 +170,21 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.ok(full.includes('opacity')&&full.includes('translate'),`motion animates ${full}`);
     assert.ok(await evaluate(`[...${openDialog}.querySelectorAll('button')].find(item=>item.textContent.trim()==='Merge into main').disabled`),'a conflict must block the merge');
     await mergeable(true);
-    await click('Check again');
+    await ci('running');
+    assert.ok(await evaluate(`!(${button('Check again')})`),'the dialog updates without a button');
+    // No click: the dialog notices a resolved conflict by itself.
+    await delay(10000);
+    await dialogSays('No conflicts with main.');
+    await dialogSays('CI is still running.');
+    assert.ok(await evaluate(`getComputedStyle(${openDialog}.querySelector('.merge-check-state .button-spinner')).animationName==='loading-spin'`),'running CI shows a moving indicator');
+    await delay(250);
+    await shot('merge-ci-running');
+    await ci('failed');
+    // No click: the dialog follows running CI by itself.
+    await delay(10000);
+    await dialogSays('CI failed: 1 of 2. You can still merge.');
+    // CI of the merge commit is still running when the task shows it.
+    await ci('running');
     const merge=button('Merge into main');await waitFor(`!!(${merge})`);
     await evaluate(`(()=>{const target=${merge};target.click();target.click();return true})()`);
     await dialogSays('Merged into main.');
@@ -172,8 +193,19 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await shot('merge-merged');
     await click('Move task to Done');
     await waitFor(`!${openDialog}&&document.querySelector('[aria-label="Task status"]')?.value==='done'`);
-    await waitFor(`document.querySelector('.branch-operations')?.innerText.includes('Merged')`);
+    const card="[...document.querySelectorAll('.branch-operation')].find(item=>item.innerText.includes('Merged'))";
+    const cardSays=text=>waitFor(`(${card})?.innerText.includes(${JSON.stringify(text)})`);
+    await cardSays('CI on main after the merge');await cardSays('CI is still running.');
+    assert.ok(await evaluate(`!(${card}).innerText.includes('git switch')&&!(${card}).innerText.includes('Copy switch command')`),'a merged branch shows no git commands');
+    assert.ok(await evaluate(`getComputedStyle((${card}).querySelector('.merge-check-state .button-spinner')).animationName==='loading-spin'`),'running CI shows a moving indicator on the card');
+    await evaluate(`((${card}).scrollIntoView({block:'center'}),true)`);await delay(250);
     await shot('merge-task-done');
+    await ci('passed');
+    // No click: the card follows running CI by itself.
+    await delay(10000);
+    await cardSays('CI passed.');
+    await delay(250);
+    await shot('merge-task-ci-passed');
   }
   // An owner moves a manual workspace to GitHub-managed membership: preview, dismiss twice, then apply.
   async function optInGitHubManagement() {
