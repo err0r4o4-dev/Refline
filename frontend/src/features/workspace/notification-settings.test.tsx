@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
-import { act,cleanup,fireEvent,render,screen,within } from '@testing-library/react';
+import { act,cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react';
 import { afterEach,beforeAll,beforeEach,expect,it,vi } from 'vitest';
+import { toast,Toaster } from '@/components/toast';
 import type { components } from '@/lib/api-types';
 import type { Profile } from '../auth/api';
 import { NotificationSettings } from './notification-settings';
@@ -24,12 +25,13 @@ beforeEach(()=>{
   });
   vi.stubGlobal('fetch',fetcher);
 });
-afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+const toasted=()=>[...document.querySelectorAll<HTMLElement>('.toast')].map(item=>item.querySelector('p')!.textContent);
+afterEach(()=>{act(()=>toast.clear());cleanup();vi.unstubAllGlobals();});
 
 const settle=()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,5));});
 async function show(role:'owner'|'admin'|'member'|'viewer'='owner') {
   client=new QueryClient({defaultOptions:{queries:{retry:false}}});
-  render(<QueryClientProvider client={client}><NotificationSettings workspaceId="space" role={role} profile={{user:{id:'user'},csrf_token:'csrf'} as Profile} onProfile={vi.fn()}/></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><NotificationSettings workspaceId="space" role={role} profile={{user:{id:'user'},csrf_token:'csrf'} as Profile} onProfile={vi.fn()}/><Toaster/></QueryClientProvider>);
   await settle();
 }
 const form=(name='Discord')=>within(screen.getByRole('form',{name}));
@@ -61,10 +63,11 @@ it('starts with every event off, checks the URL and never shows it again',async(
   await click('Save changes');
   expect(writes()[0][0]).toBe('/api/v1/workspaces/space/notifications/discord');
   expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({url,events:['merged'],enabled:true});
-  expect(form().getByRole('status').textContent).toBe('Discord settings saved');
+  expect(toasted()).toEqual(['Discord settings saved']);
   expect(field().value).toBe('');
   expect(document.body.innerHTML).not.toContain(url);
-  expect(JSON.stringify(client.getMutationCache().getAll().map(item=>item.state))).not.toContain(url);
+  // React Query drops the mutation in the next timer turn.
+  await waitFor(()=>expect(JSON.stringify(client.getMutationCache().getAll().map(item=>item.state))).not.toContain(url));
   expect(form('Slack').getByText('Not connected')).toBeTruthy();
 });
 
@@ -86,7 +89,8 @@ it.each([
   items=[channel];await show();
   replies=[{body:{result:outcome,channel:next}}];
   await click('Send test');
-  expect(form().getByRole('status').textContent).toContain(text);
+  expect(toasted()).toEqual([expect.stringContaining(text)]);
+  expect(document.querySelector<HTMLElement>('.toast')!.dataset.tone).toBe(outcome==='sent'?'success':'error');
   expect(form().queryByText('Off')===null).toBe(next.enabled);
 });
 

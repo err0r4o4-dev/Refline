@@ -4,6 +4,7 @@ import { useLayoutEffect,useRef,type ReactNode } from 'react';
 import { useT } from '@/lib/i18n/provider';
 import { Icon } from './icon';
 import { RequestError } from './request-error';
+import { DialogToaster } from './toast';
 
 // Mount to open and unmount to close. The browser keeps focus inside and returns it to the opener,
 // but only if close() runs while the dialog is still in the document, so this needs a layout effect.
@@ -16,6 +17,7 @@ export function Dialog({title,busy=false,closable=true,onDismiss,children,classN
     <h2>{title}</h2>
     {children}
     {closable&&<button type="button" className="icon-button dialog-close" disabled={busy} onClick={onDismiss}><Icon name="close"/><span className="sr-only">{t('common.closeDialog')}</span></button>}
+    <DialogToaster/>
   </dialog>;
 }
 

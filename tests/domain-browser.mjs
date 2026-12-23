@@ -284,10 +284,10 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await fill('#slack-url',hook);
     await evaluate(`${slack}.querySelector('fieldset input').click();true`);
     await click('Save changes',slack);
-    await waitFor(`${slack}.innerText.includes('Slack settings saved')`);
+    await waitFor(`document.body.innerText.includes('Slack settings saved')`);
     assert.ok(await evaluate(`document.querySelector('#slack-url').value===''&&!document.documentElement.outerHTML.includes(${JSON.stringify(hook)})`),'the saved URL must not stay in the page');
     await click('Send test',slack);
-    await waitFor(`${slack}.innerText.includes('Test message sent to Slack')`);
+    await waitFor(`document.body.innerText.includes('Test message sent to Slack')`);
     for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
       await size(width,height,mobile);await setLocale(locale);
       await openTab();
@@ -307,7 +307,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await dialogSays('Refline deletes the saved URL');
     await shot('notifications-remove');
     await click('Remove');
-    await waitFor(`!${openDialog}&&${slack}.innerText.includes('Slack removed')&&${slack}.innerText.includes('Not connected')`);
+    await waitFor(`!${openDialog}&&document.body.innerText.includes('Slack removed')&&${slack}.innerText.includes('Not connected')`);
     await login('browserdev');
   }
   // An owner moves a manual workspace to GitHub-managed membership: preview, dismiss twice, then apply.

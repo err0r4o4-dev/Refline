@@ -5,6 +5,7 @@ import { useEffect,useRef,useState } from 'react';
 import { useMutation,useQueryClient,type InfiniteData } from '@tanstack/react-query';
 import { ConfirmDialog } from '@/components/dialog';
 import { LoadingState } from '@/components/loading-state';
+import { toast } from '@/components/toast';
 import { msg } from '@/lib/i18n/locale';
 import { useT } from '@/lib/i18n/provider';
 import { roleKeys } from '../members/labels';
@@ -16,7 +17,7 @@ export function WorkspaceDetails({id,profile,onProfile,onClose,onArchived}:{id:s
   const dialog=useRef<HTMLDialogElement>(null);
   const client=useQueryClient();
   const [confirming,setConfirming]=useState(false);
-  const {detail,form:settings,update,submit,editable}=useWorkspaceSettings({id,profile,onProfile,onSaved:()=>dialog.current?.close()});
+  const {detail,form:settings,update,submit,editable}=useWorkspaceSettings({id,profile,onProfile,onSaved:()=>{dialog.current?.close();toast.success(t('settings.saved'));}});
   const archive=useMutation({
     mutationFn:()=>withCurrentSession(profile,onProfile,csrf=>api<void>(`workspaces/${id}`,{method:'DELETE',csrf})),
     onSuccess:async()=>{

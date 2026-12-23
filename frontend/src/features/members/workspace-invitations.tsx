@@ -6,6 +6,7 @@ import { ConfirmDialog } from '@/components/dialog';
 import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
+import { toast } from '@/components/toast';
 import { useLocale,useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
 import { api,withCurrentSession,type Invitation,type PanelProps,type Repository } from '../auth/api';
@@ -21,10 +22,15 @@ export function WorkspaceInvitations({workspaceId,role,profile,onProfile}:PanelP
   const {locale}=useLocale();
   const client=useQueryClient();
   const [revoking,setRevoking]=useState<Invitation|null>(null);
-  const key=['workspace-invitations',profile.user.id,workspaceId];
-  const list=usePages<Invitation>(key,`workspaces/${workspaceId}/invitations`);
+  const listKey=['workspace-invitations',profile.user.id,workspaceId];
+  const list=usePages<Invitation>(listKey,`workspaces/${workspaceId}/invitations`);
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
-  const revoke=useMutation({mutationFn:(id:string)=>withCurrentSession(profile,onProfile,csrf=>api<Invitation>(`workspaces/${workspaceId}/invitations/${id}`,{method:'DELETE',csrf})),onSuccess:async()=>{setRevoking(null);await client.invalidateQueries({queryKey:key});}});
+  const revoke=useMutation({mutationFn:(id:string)=>withCurrentSession(profile,onProfile,csrf=>api<Invitation>(`workspaces/${workspaceId}/invitations/${id}`,{method:'DELETE',csrf})),onSuccess:async result=>{
+    setRevoking(null);
+    const key=`invitation-${result.id}`,name=result.github_username;
+    if(unresolved(result))toast.error(t('invites.revokedUnconfirmed',{name}),key);else toast.success(t('invites.revoked',{name}),key);
+    await client.invalidateQueries({queryKey:listKey});
+  }});
   const name=(id:string)=>{const found=repositories.items.find(item=>item.id===id);return found?`${found.owner_name}/${found.repo_name}`:t('invites.unknownRepository');};
   const allowed=(item:Invitation)=>(role==='owner'||item.role!=='admin') && (item.status==='pending'||unresolved(item));
   return <section aria-labelledby="invitations-title" className="sub-section">

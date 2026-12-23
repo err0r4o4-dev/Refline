@@ -620,6 +620,7 @@ fieldset.settings-row.notify-options { padding-top: 4px; }
 .settings-row.notify-options input { width: 16px; min-height: 0; height: 16px; flex: 0 0 auto; accent-color: var(--accent); }
 .settings-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding-top: 12px; }
 .settings-card > .settings-actions { padding-top: 0; }
+.settings-actions > .item-actions { margin-left: auto; }
 .theme-options { display: flex; flex-wrap: wrap; gap: 12px; }
 .theme-options label { display: grid; gap: 6px; flex: 1 1 110px; max-width: 150px; text-align: center; cursor: pointer; }
 .theme-options input { width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; accent-color: var(--accent); }
@@ -874,4 +875,20 @@ a.chip:active, .merge-changes summary:active { opacity: .75; }
     .workspace-dialog[open] { translate: 0 8px; scale: .97; }
     .workspace-dialog.nav-drawer[open] { translate: -100% 0; scale: none; }
   }
+}
+
+/* Toasts. The region is fixed inside the page or inside the open modal dialog, and lets clicks through between toasts. */
+.toast-region { position: fixed; inset: auto max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) auto; z-index: 30; display: grid; gap: 8px; width: min(360px, calc(100vw - 32px)); pointer-events: none; }
+.toast { display: flex; align-items: flex-start; gap: 10px; padding: 8px 8px 8px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); box-shadow: 0 8px 24px rgb(0 0 0 / .18); pointer-events: auto; transition: opacity 200ms var(--ease-out), translate 200ms var(--ease-out); }
+.toast > .icon, .toast p { margin-block: calc((var(--control-sm) - 1.4em) / 2); }
+.toast > .icon { height: 1.4em; color: var(--done); }
+.toast[data-tone='error'] { border-color: var(--danger); }
+.toast[data-tone='error'] > .icon { color: var(--danger); }
+.toast p { flex: 1; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.toast[data-leaving] { opacity: 0; pointer-events: none; transition-duration: 120ms; }
+@starting-style { .toast { opacity: 0; } }
+@media (max-width: 767px) { .toast-region { inset-inline: 16px; width: auto; } }
+@media (prefers-reduced-motion: no-preference) {
+  .toast[data-leaving] { translate: 0 4px; }
+  @starting-style { .toast { translate: 0 8px; } }
 }

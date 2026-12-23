@@ -11,6 +11,7 @@ import { Icon } from '@/components/icon';
 import { LocaleToggle } from '@/components/locale-toggle';
 import { RequestError } from '@/components/request-error';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { toast } from '@/components/toast';
 import { useT } from '@/lib/i18n/provider';
 import { api,withCurrentSession,type Profile,type Theme } from '../auth/api';
 
@@ -27,7 +28,7 @@ export function useAccount({profile,onProfile}:AccountProps) {
   // mistake that callback change for an updated account preference.
   const applyTheme=useEffectEvent((theme:Theme)=>setTheme(theme));
   useEffect(()=>{applyTheme(activeTheme)},[activeTheme,changeTheme.isPending]);
-  const logout=useMutation({mutationFn:()=>withCurrentSession(profile,onProfile,csrf=>api<void>('auth/logout',{method:'POST',csrf})),onSuccess:()=>{client.clear();router.replace('/login');router.refresh();}});
+  const logout=useMutation({mutationFn:()=>withCurrentSession(profile,onProfile,csrf=>api<void>('auth/logout',{method:'POST',csrf})),onSuccess:()=>{client.clear();toast.clear();router.replace('/login');router.refresh();}});
   return {changeTheme,logout};
 }
 export type Account=ReturnType<typeof useAccount>;

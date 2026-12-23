@@ -1,0 +1,114 @@
+// @vitest-environment jsdom
+import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
+import { act,cleanup,fireEvent,render,screen,within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterEach,beforeAll,beforeEach,expect,it,vi } from 'vitest';
+import { toast,Toaster } from '@/components/toast';
+import type { PanelProps } from '../auth/api';
+import { MembersPanel } from '../members/members-panel';
+import { WorkspaceInvitations } from '../members/workspace-invitations';
+import { RepositoriesPanel } from '../repository/repositories-panel';
+import { NewTaskButton } from '../tasks/new-task-button';
+import { TasksPanel } from '../tasks/tasks-panel';
+import { WorkspaceDetails } from './workspace-details';
+
+const user={id:'user',github_id:'1',username:'owner',avatar_url:null};
+const props:PanelProps={workspaceId:'space',role:'owner',profile:{user,csrf_token:'csrf',theme:'system'},onProfile:vi.fn()};
+const repository={id:'repo',workspace_id:'space',owner_name:'acme',repo_name:'api',html_url:'https://github.com/acme/api',default_branch:'main',state:'active'};
+const candidate={github_repo_id:'9',github_installation_id:'8',owner_name:'acme',repo_name:'web'};
+const invitation={id:'invite',github_username:'guest',role:'member',status:'pending',expires_at:'2026-12-31T00:00:00Z',repositories:[]};
+const task={id:'task',display_id:'REF-001',task_number:1,title:'First',description:'',status:'todo',priority:'medium',task_type:'test',position:'1',workspace_id:'space',repository_id:'repo',repository_state:'active',assignee_ids:[],due_date:null,version:1,archived_at:null};
+const workspace={id:'space',name:'Studio',slug:'studio',task_prefix:'REF',branch_template:'x',role:'owner',github_managed:false,created_at:'2026-12-20T00:00:00Z'};
+let reply:()=>Response;
+
+beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
+beforeEach(()=>{
+  reply=()=>new Response(null,{status:204});
+  vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()}));
+  vi.stubGlobal('fetch',vi.fn(async(path:RequestInfo|URL,options?:RequestInit)=>{
+    if(options?.method&&options.method!=='GET')return reply();
+    const url=String(path).split('?')[0];
+    if(url.endsWith('/workspaces/space'))return Response.json(workspace);
+    if(url.endsWith('/installation-url'))return Response.json({url:'https://github.com/apps/refline'});
+    const items=url.endsWith('/members')?[{workspace_id:'space',role:'owner',user,joined_at:'2026-12-20T00:00:00Z'},{workspace_id:'space',role:'member',user:{...user,id:'guest',username:'guest'},joined_at:'2026-12-20T00:00:00Z'}]
+      :url.endsWith('/invitations')?[invitation]:url.endsWith('/available')?[candidate]:url.endsWith('/repositories')?[repository]:url.endsWith('/tasks')?[task]:[];
+    return Response.json({items,next_cursor:null});
+  }));
+});
+afterEach(()=>{act(()=>toast.clear());cleanup();vi.unstubAllGlobals();});
+
+function show(panel:ReactNode){render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{panel}<Toaster/></QueryClientProvider>);}
+async function press(name:string|RegExp){fireEvent.click(await screen.findByRole('button',{name}));}
+async function confirm(title:string,name:string){fireEvent.click(within(await screen.findByRole('dialog',{name:title})).getByRole('button',{name}));}
+async function toasted(text:string){return (await screen.findByText(text)).closest<HTMLElement>('.toast')!;}
+const board=<TasksPanel {...props} mine={false} search="" onSearch={vi.fn()} repository="repo" onRepositoryChange={vi.fn()}/>;
+
+it('confirms a removed member',async()=>{
+  show(<MembersPanel {...props}/>);
+  await press('Remove guest');await confirm('Remove member','Remove');
+  expect((await toasted('guest removed')).dataset.tone).toBe('success');
+});
+
+it('confirms a revoked invitation',async()=>{
+  reply=()=>Response.json({...invitation,status:'revoked'});
+  show(<WorkspaceInvitations {...props}/>);
+  await press('Revoke invitation for guest');await confirm('Revoke invitation','Revoke');
+  expect((await toasted('Invitation for guest revoked')).dataset.tone).toBe('success');
+});
+
+it('does not report full success when GitHub did not confirm the withdrawal',async()=>{
+  reply=()=>Response.json({...invitation,status:'revoked',repositories:[{repository_id:'repo',requested_permission:'push',state:'unknown'}]});
+  show(<WorkspaceInvitations {...props}/>);
+  await press('Revoke invitation for guest');await confirm('Revoke invitation','Revoke');
+  expect((await toasted('Invitation for guest revoked, but GitHub did not confirm the withdrawal. Retry it from the list.')).dataset.tone).toBe('error');
+});
+
+it('confirms a disconnected repository',async()=>{
+  reply=()=>Response.json({...repository,state:'disconnected'});
+  show(<RepositoriesPanel {...props}/>);
+  await press('Disconnect acme/api');await confirm('Disconnect repository','Disconnect');
+  expect(await toasted('acme/api disconnected')).toBeTruthy();
+});
+
+it('confirms a connected repository inside the dialog that stays open',async()=>{
+  reply=()=>Response.json(repository);
+  show(<RepositoriesPanel {...props}/>);
+  await press('Reconnect repository');await press('Connect acme/web');
+  expect((await toasted('acme/web connected')).closest('dialog')).toBeTruthy();
+});
+
+it('confirms a created task by its ID',async()=>{
+  reply=()=>Response.json({...task,display_id:'REF-002'});
+  show(<NewTaskButton {...props}/>);
+  await press('New task');
+  fireEvent.change(await screen.findByLabelText('Title'),{target:{value:'Second'}});
+  fireEvent.change(screen.getByLabelText('Task type'),{target:{value:'fix'}});
+  await press('Create task');
+  expect(await toasted('REF-002 created')).toBeTruthy();
+});
+
+it('confirms a moved task',async()=>{
+  reply=()=>Response.json({...task,status:'done',version:2});
+  show(board);
+  fireEvent.change(await screen.findByRole('combobox',{name:'Status of REF-001'}),{target:{value:'done'}});
+  expect((await toasted('Task moved')).dataset.tone).toBe('success');
+});
+
+it.each([
+  ['success',()=>new Response(null,{status:204}),'Task archived'],
+  ['error',()=>Response.json({code:'version_conflict',message:'Conflict'},{status:409}),'Task changed. Review the refreshed task before archiving.'],
+])('reports an archive that ends in %s',async(tone,answer,text)=>{
+  reply=answer;
+  show(board);
+  await press('Open REF-001 First');await press('Archive');await confirm('Archive task','Archive');
+  expect((await toasted(text)).dataset.tone).toBe(tone);
+  expect(screen.getAllByText(text)).toHaveLength(1);
+});
+
+it('confirms settings saved from the workspace list',async()=>{
+  reply=()=>Response.json({...workspace,name:'Lab'});
+  show(<WorkspaceDetails id="space" profile={props.profile} onProfile={vi.fn()} onClose={vi.fn()} onArchived={vi.fn()}/>);
+  fireEvent.change(await screen.findByLabelText('Name'),{target:{value:'Lab'}});
+  await press('Save changes');
+  expect(await toasted('Settings saved')).toBeTruthy();
+});

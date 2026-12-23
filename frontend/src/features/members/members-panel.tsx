@@ -10,6 +10,7 @@ import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { SearchField } from '@/components/search-field';
 import { Tabs } from '@/components/tabs';
+import { toast } from '@/components/toast';
 import { useLocale,useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
 import { api,withCurrentSession,type InvitedRole,type Member,type PanelProps,type Repository } from '../auth/api';
@@ -36,7 +37,7 @@ export function MembersPanel(props:PanelProps) {
   const members=usePages<Member>(key,`workspaces/${workspaceId}/members`);
   const changeRole=useMutation({mutationFn:({id,next}:{id:string;next:InvitedRole})=>withCurrentSession(profile,onProfile,csrf=>api<Member>(`workspaces/${workspaceId}/members/${id}`,{method:'PATCH',body:{role:next},csrf})),
     onSettled:()=>client.invalidateQueries({queryKey:key})});
-  const remove=useMutation({mutationFn:(id:string)=>withCurrentSession(profile,onProfile,csrf=>api<void>(`workspaces/${workspaceId}/members/${id}`,{method:'DELETE',csrf})),onSuccess:async()=>{setRemoving(null);await client.invalidateQueries({queryKey:key});}});
+  const remove=useMutation({mutationFn:({user}:Member)=>withCurrentSession(profile,onProfile,csrf=>api<void>(`workspaces/${workspaceId}/members/${user.id}`,{method:'DELETE',csrf})),onSuccess:async(_,{user})=>{setRemoving(null);toast.success(t('members.removed',{name:user.username}));await client.invalidateQueries({queryKey:key});}});
   // The server imports the roster only when it is stale (a webhook changed access, or the last import is old), so opening this page is cheap.
   // A retry after a failure always imports.
   const sync=useMutation({mutationFn:(force:boolean)=>withCurrentSession(profile,onProfile,csrf=>api<{synced:boolean;skipped?:boolean}>(`workspaces/${workspaceId}/members/sync${force?'':'?if_stale=true'}`,{method:'POST',csrf})),
@@ -75,6 +76,6 @@ export function MembersPanel(props:PanelProps) {
     <p className="panel-card permissions-note"><Icon name="info"/><span><strong>{t('members.permissions')}</strong> {t('members.permissions.body')}</span></p>
     {enablingGitHub && !githubManaged && <GitHubManagementDialog workspaceId={workspaceId} profile={profile} onProfile={onProfile} onClose={()=>setEnablingGitHub(false)}/>}
     {inviting && <InviteDialog {...props} roles={roles} onClose={()=>setInviting(false)}/>}
-    {removing && <ConfirmDialog title={t('members.remove.title')} message={t('members.remove.message',{name:removing.user.username})} action={t('common.remove')} busy={remove.isPending} error={remove.error} onConfirm={()=>remove.mutate(removing.user.id)} onDismiss={()=>setRemoving(null)}/>}
+    {removing && <ConfirmDialog title={t('members.remove.title')} message={t('members.remove.message',{name:removing.user.username})} action={t('common.remove')} busy={remove.isPending} error={remove.error} onConfirm={()=>remove.mutate(removing)} onDismiss={()=>setRemoving(null)}/>}
   </section>;
 }

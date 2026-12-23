@@ -6,6 +6,7 @@ import { ConfirmDialog } from '@/components/dialog';
 import { LoadingState } from '@/components/loading-state';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
+import { toast } from '@/components/toast';
 import { useT } from '@/lib/i18n/provider';
 import type { MessageKey } from '@/lib/i18n/messages/en';
 import { api,APIError,withCurrentSession,type PanelProps } from '../auth/api';
@@ -47,8 +48,8 @@ function ChannelForm({workspaceId,profile,onProfile,provider:{id,name,pattern,ex
   const [active,setActive]=useState<boolean|null>(null);
   const [url,setUrl]=useState('');
   const [invalid,setInvalid]=useState<MessageKey|null>(null);
-  const [notice,setNotice]=useState<MessageKey|null>(null);
   const [confirming,setConfirming]=useState(false);
+  const toastKey=`notify-${id}`;
   const path=`workspaces/${workspaceId}/notifications/${id}`;
   const selected=chosen??channel?.events??[];
   // A new URL answers the reason why Refline turned the channel off, so it also turns the channel on again.
@@ -61,15 +62,15 @@ function ChannelForm({workspaceId,profile,onProfile,provider:{id,name,pattern,ex
   }
   function reset() {setChosen(null);setActive(null);setUrl('');setInvalid(null);}
   // The variables contain the URL, so they are dropped after a save, and after a failed one as soon as the user edits the URL.
-  const save=useMutation({gcTime:0,mutationFn:(body:Save)=>withCurrentSession(profile,onProfile,csrf=>api<Channel>(path,{method:'PUT',body,csrf})),onSuccess:next=>{store(next);reset();setNotice('notify.saved');},onSettled:(_,error)=>{if(!error)save.reset();}});
-  const test=useMutation({mutationFn:()=>withCurrentSession(profile,onProfile,csrf=>api<Schemas['NotificationTest']>(`${path}/test`,{method:'POST',csrf})),onSuccess:({result,channel:next})=>{store(next);setNotice(results[result]);}});
-  const remove=useMutation({mutationFn:()=>withCurrentSession(profile,onProfile,csrf=>api<void>(path,{method:'DELETE',csrf})),onSuccess:()=>{setConfirming(false);store();reset();setNotice('notify.removed');},onError:error=>{
+  const save=useMutation({gcTime:0,mutationFn:(body:Save)=>withCurrentSession(profile,onProfile,csrf=>api<Channel>(path,{method:'PUT',body,csrf})),onSuccess:next=>{store(next);reset();toast.success(t('notify.saved',{name}),toastKey);},onSettled:(_,error)=>{if(!error)save.reset();}});
+  const test=useMutation({mutationFn:()=>withCurrentSession(profile,onProfile,csrf=>api<Schemas['NotificationTest']>(`${path}/test`,{method:'POST',csrf})),onSuccess:({result,channel:next})=>{store(next);toast[result==='sent'?'success':'error'](t(results[result],{name}),toastKey);}});
+  const remove=useMutation({mutationFn:()=>withCurrentSession(profile,onProfile,csrf=>api<void>(path,{method:'DELETE',csrf})),onSuccess:()=>{setConfirming(false);store();reset();toast.success(t('notify.removed',{name}),toastKey);},onError:error=>{
     // Someone else removed it first.
     if(error instanceof APIError&&error.status===404){setConfirming(false);void client.invalidateQueries({queryKey});}
   }});
   const busy=save.isPending||test.isPending||remove.isPending;
 
-  function start() {setNotice(null);save.reset();test.reset();remove.reset();}
+  function start() {save.reset();test.reset();remove.reset();}
   function submit(event:FormEvent) {
     event.preventDefault();
     if(busy)return;
@@ -87,12 +88,12 @@ function ChannelForm({workspaceId,profile,onProfile,provider:{id,name,pattern,ex
     <div className="settings-fields">
       {channel?.disabled_reason&&<p role="alert" className="form-error">{t(reasons[channel.disabled_reason])}</p>}
       <div className="settings-row"><div><label htmlFor={`${id}-url`}>{t('notify.url')}</label><p id={`${id}-url-help`}>{t(channel?'notify.url.keep':'notify.url.help',{example})}</p></div>
-        <div><input id={`${id}-url`} type="password" autoComplete="off" spellCheck={false} maxLength={400} value={url} disabled={busy} aria-invalid={!!invalid} aria-describedby={`${id}-url-help${invalid?` ${id}-url-error`:''}`} onChange={event=>{if(save.isError)save.reset();setUrl(event.target.value);setInvalid(null);setNotice(null);}}/>{invalid&&<p id={`${id}-url-error`} role="alert" className="form-error field-error">{t(invalid,{example})}</p>}</div></div>
+        <div><input id={`${id}-url`} type="password" autoComplete="off" spellCheck={false} maxLength={400} value={url} disabled={busy} aria-invalid={!!invalid} aria-describedby={`${id}-url-help${invalid?` ${id}-url-error`:''}`} onChange={event=>{if(save.isError)save.reset();setUrl(event.target.value);setInvalid(null);}}/>{invalid&&<p id={`${id}-url-error`} role="alert" className="form-error field-error">{t(invalid,{example})}</p>}</div></div>
       <fieldset className="settings-row notify-options" disabled={busy}><legend>{t('notify.events')}</legend>
-        {events.map(event=><label key={event.id}><input type="checkbox" checked={selected.includes(event.id)} onChange={change=>{setNotice(null);setChosen(change.target.checked?[...selected,event.id]:selected.filter(item=>item!==event.id));}}/>{t(event.label)}</label>)}</fieldset>
-      <div className="settings-row notify-options"><label><input type="checkbox" checked={enabled} disabled={busy} onChange={event=>{setNotice(null);setActive(event.target.checked);}}/>{t('notify.enabled')}</label></div>
+        {events.map(event=><label key={event.id}><input type="checkbox" checked={selected.includes(event.id)} onChange={change=>setChosen(change.target.checked?[...selected,event.id]:selected.filter(item=>item!==event.id))}/>{t(event.label)}</label>)}</fieldset>
+      <div className="settings-row notify-options"><label><input type="checkbox" checked={enabled} disabled={busy} onChange={event=>setActive(event.target.checked)}/>{t('notify.enabled')}</label></div>
       <RequestError error={save.error??test.error}/>
-      <div className="settings-actions"><p role="status" className="item-meta">{notice&&t(notice,{name})}</p><div className="item-actions">
+      <div className="settings-actions"><div className="item-actions">
         {channel&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>{start();setConfirming(true);}}>{t('common.remove')}</button>}
         {channel&&<button type="button" className="secondary-button" aria-busy={test.isPending} disabled={busy||dirty||!channel.enabled} title={dirty?t('notify.test.saveFirst'):undefined} onClick={()=>{start();test.mutate();}}>{test.isPending&&spinner}{t(test.isPending?'notify.test.sending':'notify.test')}</button>}
         <button type="submit" className="primary-button" aria-busy={save.isPending} disabled={busy||!dirty}>{save.isPending&&spinner}{t(save.isPending?'common.saving':'common.save')}</button>

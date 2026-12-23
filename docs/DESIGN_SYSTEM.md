@@ -98,6 +98,8 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 
 Dialogs should have titles, focus management, Escape handling, background scroll locking, sensible width, visible labels, keyboard-accessible controls, inline validation and a pending state. Prevent duplicate submits. Closing with unsaved changes requires a friendly confirmation. On mobile, use bottom sheets or full-screen dialogs depending on input length. Avoid nested modal stacks.
 
+Toasts appear at the bottom right, or across the bottom below 768px, and inside the open dialog when there is one. Show three at most. A success leaves after 4 seconds unless it is hovered or focused; an error stays until dismissed. Use an error toast only when no dialog or form can show the error inline.
+
 Keep the user on the current context after success and update the board via cache invalidation. Offer retry for safe failures. Preserve unsaved inputs on validation and retryable failures.
 
 ## Responsive behavior

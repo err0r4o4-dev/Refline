@@ -8,6 +8,7 @@ import { Icon } from '@/components/icon';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { SearchField } from '@/components/search-field';
+import { toast } from '@/components/toast';
 import { useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
 import { api,withCurrentSession,type Candidate,type PanelProps,type Repository } from '../auth/api';
@@ -31,7 +32,7 @@ export function RepositoriesPanel(props:PanelProps) {
   const activeCount=list.items.filter(item=>item.state==='active').length;
   const canReconnect=manager&&list.isSuccess&&((list.items.length===0&&!list.hasNextPage)||list.items.some(item=>item.state!=='active')||available.items.length>0||available.hasNextPage);
   const reconnectLabel=githubManaged||list.items.length>0?t('repo.reconnect'):t('repo.connect');
-  const disconnect=useMutation({mutationFn:(id:string)=>withCurrentSession(profile,onProfile,csrf=>api<Repository>(`repositories/${id}`,{method:'DELETE',csrf})),onSuccess:async()=>{setRemoving(null);await Promise.all([client.invalidateQueries({queryKey:key}),client.invalidateQueries({queryKey:availableKey})]);}});
+  const disconnect=useMutation({mutationFn:(id:string)=>withCurrentSession(profile,onProfile,csrf=>api<Repository>(`repositories/${id}`,{method:'DELETE',csrf})),onSuccess:async result=>{setRemoving(null);toast.success(t('repo.disconnected',{name:`${result.owner_name}/${result.repo_name}`}));await Promise.all([client.invalidateQueries({queryKey:key}),client.invalidateQueries({queryKey:availableKey})]);}});
   const shown=multiple?list.items.filter(item=>(!connectedOnly||item.state==='active')&&`${item.owner_name}/${item.repo_name}`.toLowerCase().includes(search.trim().toLowerCase())):list.items;
   return <section aria-labelledby="repositories-title">
     <div className="workspace-heading"><h2 id="repositories-title">{multiple?t('repo.title.many'):t('repo.title.one')}</h2>{canReconnect&&<button className="primary-button" onClick={()=>setConnecting(true)}>{reconnectLabel}</button>}</div>
@@ -59,7 +60,7 @@ function ConnectDialog({workspaceId,profile,onProfile,onClose,title}:PanelProps&
   const list=usePages<Candidate>(key,`workspaces/${workspaceId}/repositories/available`);
   const install=useQuery({queryKey:['installation-url',profile.user.id,workspaceId],queryFn:()=>api<{url:string}>(`workspaces/${workspaceId}/github/installation-url`)});
   const connect=useMutation({mutationFn:(item:Candidate)=>withCurrentSession(profile,onProfile,csrf=>api<Repository>(`workspaces/${workspaceId}/repositories`,{method:'POST',body:{github_repo_id:item.github_repo_id,github_installation_id:item.github_installation_id},csrf})),
-    onSuccess:()=>Promise.all([client.invalidateQueries({queryKey:key}),client.invalidateQueries({queryKey:['repositories',profile.user.id,workspaceId]})])});
+    onSuccess:(_,item)=>{toast.success(t('repo.connected',{name:`${item.owner_name}/${item.repo_name}`}));return Promise.all([client.invalidateQueries({queryKey:key}),client.invalidateQueries({queryKey:['repositories',profile.user.id,workspaceId]})]);}});
   const shown=list.items.filter(item=>`${item.owner_name}/${item.repo_name}`.toLowerCase().includes(search.trim().toLowerCase()));
   return <Dialog title={title} busy={connect.isPending} onDismiss={onClose}>
     <p className="item-meta">{t('repo.connect.intro')}</p>
