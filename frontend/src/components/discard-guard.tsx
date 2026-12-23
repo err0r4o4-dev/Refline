@@ -20,8 +20,9 @@ export function useDiscardGuard(dirty:boolean,onClose:()=>void):Guard {
 // Shows the form's own actions, or the question in their place.
 export function DiscardGuard({guard,children}:{guard:Guard;children:ReactNode}) {
   const t=useT();
-  if(!guard.asking)return <div className="dialog-actions">{children}</div>;
-  return <div className="dialog-actions discard-guard" role="group" aria-label={t('discard.question')}>
+  // The keys keep React from reusing the form's buttons, which would skip autoFocus and the entrance.
+  if(!guard.asking)return <div key="actions" className="dialog-actions">{children}</div>;
+  return <div key="question" className="dialog-actions discard-guard" role="group" aria-label={t('discard.question')}>
     <p role="alert">{t('discard.question')}</p>
     <button type="button" className="secondary-button" autoFocus onClick={guard.keep}>{t('discard.keepEditing')}</button>
     <button type="button" className="danger-button" onClick={guard.discard}>{t('discard.confirm')}</button>

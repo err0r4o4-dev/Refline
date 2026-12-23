@@ -197,6 +197,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .management-changes li + li { border-top: 1px solid var(--border); }
 .workspace-dialog .management-note { margin-top: 10px; color: var(--text-muted); font-size: .93rem; }
 .dialog-actions { margin-top: var(--stack); display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.discard-guard { align-items: center; }
 .dialog-actions > :is(button, a) { min-width: 0; max-width: 100%; white-space: normal; }
 
 body {
@@ -434,7 +435,7 @@ body {
 .task-description + .task-repository { margin-top: 10px; }
 .detail-note { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-muted); font-size: .93rem; }
 .detail-properties { display: grid; gap: 2px; margin-top: 14px; }
-.detail-properties > div { display: grid; grid-template-columns: minmax(112px, 35%) minmax(0, 1fr); align-items: center; gap: 8px; min-height: var(--control); }
+.detail-properties > div { display: grid; grid-template-columns: minmax(min(112px, 45%), 35%) minmax(0, 1fr); align-items: center; gap: 8px; min-height: var(--control); }
 .detail-properties dt, .detail-properties dd { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .detail-properties dt { color: var(--text-muted); }
 .detail-properties dd > span:last-child { min-width: 0; }
@@ -674,9 +675,9 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .task-page .item-actions { margin-top: 10px; }
 .task-page-branch { display: grid; gap: 10px; margin-top: var(--gap); }
 .branch-operations { display: grid; gap: var(--gap); min-width: 0; }
-.branch-operation { display: grid; gap: 8px; min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: var(--inset); overflow-wrap: anywhere; }
+.branch-operation { display: grid; gap: 8px; min-width: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: var(--inset); overflow-wrap: anywhere; }
 .branch-operation-heading { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.branch-operation-heading .branch-name { max-width: 100%; }
+.branch-operation-heading .branch-name { max-width: 100%; margin-inline-end: auto; }
 .branch-operation-heading .branch-name code { overflow-wrap: anywhere; }
 .branch-operation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .branch-operation-actions > :is(button,a) { max-width: 100%; min-width: 0; white-space: normal; }

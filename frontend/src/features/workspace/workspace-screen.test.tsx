@@ -253,3 +253,12 @@ it('asks before a changed workspace form is closed and starts empty after discar
   expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('');
   expect(screen.queryByRole('button',{name:'Discard'})).toBeNull();
 });
+
+// Safari does not focus a clicked button, so the browser alone cannot return the focus.
+it('returns the focus to the button that opened the workspace form',async()=>{
+  stubFetch(async()=>Response.json({items:[],next_cursor:null}));mount();
+  const opener=screen.getByRole('button',{name:'New workspace'});
+  fireEvent.click(opener);
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+  await waitFor(()=>expect(document.activeElement).toBe(opener));
+});

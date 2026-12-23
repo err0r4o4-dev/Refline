@@ -12,7 +12,7 @@ beforeEach(()=>onClose.mockClear());
 
 function Form({dirty,busy}:{dirty:boolean;busy?:boolean}) {
   const guard=useDiscardGuard(dirty,onClose);
-  return <Dialog title="Form" busy={busy} onDismiss={guard.dismiss}><input aria-label="Field"/><DiscardGuard guard={guard}><button type="button" onClick={guard.dismiss}>Cancel</button></DiscardGuard></Dialog>;
+  return <Dialog title="Form" busy={busy} onDismiss={guard.dismiss}><input aria-label="Field"/><DiscardGuard guard={guard}><button type="button" onClick={guard.dismiss}>Cancel</button><button type="submit">Save</button></DiscardGuard></Dialog>;
 }
 const dialog=()=>screen.getByRole('dialog');
 // Chrome does not let a page cancel a second Escape in a row, so the key itself has to be handled.

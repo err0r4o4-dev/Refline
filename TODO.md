@@ -155,6 +155,15 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 - [x] Reject webhook destinations other than Discord and Slack
 - [ ] Subscribe the GitHub App to `Check suite` events, apply migration 00015 before deploying, and send a live test to Discord and Slack
 
+### UI and API audit follow-up (2026-12-24)
+
+- [x] Use one danger style for destructive actions and failed states
+- [x] Show every API error in the current language, with a test that finds untranslated messages
+- [x] Ask before the task, workspace and invitation forms are closed with unsaved changes
+- [x] Add Refline pages for a missing page and an unexpected error
+- [x] Record workspace creation and settings changes in Activity
+- [x] Edit the branch naming template in Settings, and list branches created from Refline on the Branches page
+
 ### Validation
 
 - [x] Unit, integration, contract and browser tests with fake providers for each step

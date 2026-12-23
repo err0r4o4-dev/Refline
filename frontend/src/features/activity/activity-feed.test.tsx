@@ -12,10 +12,10 @@ const item=(action:string,metadata:Activity['metadata']={}):Activity=>({id:'1',w
 it('names a workspace change and shows the old and new value',()=>{
   render(<ActivityItem item={item('workspace.updated',{field:'name',from:'One',to:'Two'})} members={[]}/>);
   expect(screen.getByText('changed the workspace settings')).toBeTruthy();
-  expect(screen.getByText('One → Two')).toBeTruthy();
+  expect(screen.getByText('One to Two')).toBeTruthy();
 });
 
-it('describes every action the backend records',()=>{
+it('describes every action the backend records under a fixed name',()=>{
   const root=resolve('../backend/internal');
   const actions=new Set<string>();
   for(const file of readdirSync(root,{recursive:true,encoding:'utf8'})){

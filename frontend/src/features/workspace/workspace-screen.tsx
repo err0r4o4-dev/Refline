@@ -54,10 +54,12 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
   const featured=list.items.find(item=>item.id===opened?.id)??list.items[0];
   const term=search.trim().toLowerCase();
   const shown=list.items.filter(item=>`${item.name} ${item.slug} ${item.task_prefix}`.toLowerCase().includes(term));
-  const create=useMutation({mutationFn:(values:CreateValues)=>{const repository=candidates.items.find(item=>item.github_repo_id===values.github_repo_id);if(!repository)throw new Error('workspaces.create.unavailableRepository');const body={...values,...workspaceIdentifiers(values.name),github_installation_id:repository.github_installation_id};return withCurrentSession(profile,setProfile,csrf=>api<Workspace>('workspaces',{method:'POST',body,csrf}));},onSuccess:async()=>{setCreating(false);form.reset(defaultValues);await queryClient.invalidateQueries({queryKey:['workspaces',profile.user.id]});}});
+  const create=useMutation({mutationFn:(values:CreateValues)=>{const repository=candidates.items.find(item=>item.github_repo_id===values.github_repo_id);if(!repository)throw new Error('workspaces.create.unavailableRepository');const body={...values,...workspaceIdentifiers(values.name),github_installation_id:repository.github_installation_id};return withCurrentSession(profile,setProfile,csrf=>api<Workspace>('workspaces',{method:'POST',body,csrf}));},onSuccess:async()=>{closeDialog();form.reset(defaultValues);await queryClient.invalidateQueries({queryKey:['workspaces',profile.user.id]});}});
   const expired=[list.error,create.error].some(err=>err instanceof APIError && err.status===401);
   function openDialog(){create.reset();form.reset(defaultValues);setCreating(true);}
-  const guard=useDiscardGuard(form.formState.isDirty,()=>setCreating(false));
+  // Safari does not focus a clicked button, so the browser alone would not return the focus to it.
+  function closeDialog(){setCreating(false);requestAnimationFrame(()=>opener.current?.focus());}
+  const guard=useDiscardGuard(form.formState.isDirty,closeDialog);
   if (expired) return <main className="foundation"><section className="foundation-panel"><h1 className="screen-title">{t('workspaces.expired.title')}</h1><p className="foundation-description">{t('workspaces.expired.body')}</p><Link className="primary-button" href={signInAgain}>{t('common.signIn')}</Link></section></main>;
   return <main className="workspace-screen">
     <AccountHeader profile={profile} onProfile={setProfile}/>

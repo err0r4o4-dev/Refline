@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useWatch } from 'react-hook-form';
 import { Avatar } from '@/components/avatar';
 import { Icon } from '@/components/icon';
 import { RequestError } from '@/components/request-error';
@@ -11,6 +12,7 @@ import { useT } from '@/lib/i18n/provider';
 import type { PanelProps,Theme } from '../auth/api';
 import { RepositoriesPanel } from '../repository/repositories-panel';
 import type { Account } from './account-header';
+import { templateExample } from './branch-template';
 import { NotificationSettings } from './notification-settings';
 import { useWorkspaceSettings } from './use-workspace-settings';
 
@@ -36,11 +38,13 @@ function GeneralSettings({workspaceId,profile,onProfile}:Props) {
   const t=useT();
   const {detail,form,update,submit,editable}=useWorkspaceSettings({id:workspaceId,profile,onProfile,onSaved:()=>toast.success(t('settings.saved'))});
   const {errors,isDirty}=form.formState;
+  const template=useWatch({control:form.control,name:'branch_template'});
   if(!detail.data)return <RequestError error={detail.error} onRetry={()=>detail.refetch()}/>;
   return <form className="panel-card settings-card" onSubmit={submit}>
     <div className="settings-intro"><h2>{t('workspace.one')}</h2><p>{t('settings.workspace.intro')}</p></div>
     <div className="settings-fields">
       <div className="settings-row"><div><label htmlFor="settings-name">{t('settings.workspaceName')}</label><p>{t('settings.workspaceNameHelp')}</p></div><div><input id="settings-name" readOnly={!editable} {...form.register('name')} aria-invalid={!!errors.name}/>{errors.name&&<p role="alert" className="form-error">{msg(t,errors.name.message)}</p>}</div></div>
+      <div className="settings-row"><div><label htmlFor="settings-template">{t('settings.branchTemplate')}</label><p id="settings-template-help">{t('settings.branchTemplateHelp',{placeholders:'{type}, {task_number}, {slug}'})}</p></div><div><input id="settings-template" readOnly={!editable} spellCheck={false} autoCapitalize="none" autoComplete="off" maxLength={128} {...form.register('branch_template')} aria-invalid={!!errors.branch_template} aria-describedby="settings-template-help"/>{errors.branch_template&&<p role="alert" className="form-error">{msg(t,errors.branch_template.message)}</p>}<p className="live-example">{t('settings.branchTemplateExample')} <code className="chip" data-tone="accent">{templateExample(template)}</code></p></div></div>
       <RequestError error={update.error}/>
       <div className="settings-actions"><p role="status" className="item-meta">{!editable&&t('settings.onlyAdmins')}</p>{editable&&<button type="submit" className="primary-button" disabled={update.isPending||!isDirty}>{update.isPending?t('common.saving'):t('common.save')}</button>}</div>
     </div>
