@@ -100,7 +100,7 @@ it.each([
   expect(screen.getByLabelText<HTMLInputElement>('Pull request title').value).toBe(expected);
 });
 
-it('polls while GitHub checks for conflicts and stops after 20 seconds',async()=>{
+it('polls while GitHub checks for conflicts, and every 10 seconds after 20 seconds',async()=>{
   vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
   await show({...open,mergeability:'checking'});
   expect(button('Merge into main').disabled).toBe(true);
@@ -109,13 +109,25 @@ it('polls while GitHub checks for conflicts and stops after 20 seconds',async()=
   expect(fetcher).toHaveBeenCalledTimes(3);
   expect(fetcher.mock.calls[1][0]).toBe('/api/v1/branches/branch/merge?changes=false');
   await advance(20000);
-  const stopped=fetcher.mock.calls.length;
+  expect(screen.getByRole('status').textContent).toContain('GitHub has not finished checking');
+  const slowed=fetcher.mock.calls.length;
   await advance(10000);
-  expect(fetcher.mock.calls.length).toBe(stopped);
-  views=[{body:{...open,changes:null}}];
-  await click('Check again');
-  await advance(2000);
+  expect(fetcher.mock.calls.length).toBe(slowed+1);
+  views=[{body:open}];
+  await advance(10000);
   expect(button('Merge into main').disabled).toBe(false);
+});
+
+it('notices a resolved conflict without a click',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show({...open,mergeability:'conflict'});
+  expect(screen.queryByRole('button',{name:'Check again'})).toBeNull();
+  views=[{body:open}];
+  await pass(10000);
+  await until(()=>!button('Merge into main').disabled);
+  expect(button('Merge into main').disabled).toBe(false);
+  await pass(30000);
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
 it('explains how to resolve conflicts',async()=>{
@@ -202,12 +214,14 @@ it('explains an attempt that was not applied and then makes a new one',async()=>
 });
 
 it('uses a new key to open again after the pull request was closed',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
   await show(none);
   posts=[{status:201,body:result('open_pr','succeeded',pull)},{status:201,body:result('open_pr','succeeded',pull)}];
   views=[{body:{...open,mergeability:'conflict'}}];
   await click('Open pull request');
   views=[{body:{...none,branch:{...branch,pull_request:{...pull,state:'closed'}}}}];
-  await click('Check again');
+  await pass(10000);
+  await until(()=>!!screen.queryByRole('button',{name:'Open pull request'}));
   await click('Open pull request');
   expect(keyOf(calls('POST')[1])).not.toBe(keyOf(calls('POST')[0]));
 });
@@ -347,15 +361,6 @@ it('leads to the approval page when the App may not read CI',async()=>{
   expect(button('Merge into main').disabled).toBe(false);
 });
 
-it('checks a running CI result again on request',async()=>{
-  await show({...open,checks:{state:'running',denied:false,total:1,items:[{name:'build',state:'running',url:null,provider:null}]}});
-  views=[{body:open}];
-  await click('Check again');
-  expect(fetcher.mock.calls.at(-1)?.[0]).toBe('/api/v1/branches/branch/merge');
-  expect(screen.getByText('CI passed.')).toBeTruthy();
-  expect(screen.queryByRole('button',{name:'Check again'})).toBeNull();
-});
-
 it('keeps the CI result while polling and drops it when the head changes',async()=>{
   vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
   await show({...open,mergeability:'checking'});
@@ -380,6 +385,7 @@ async function pass(ms:number) {await act(async()=>{vi.advanceTimersByTime(ms);}
 it('follows running CI every 10 seconds until it finishes',async()=>{
   vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
   await show({...open,checks:running});
+  expect(screen.queryByRole('button',{name:'Check again'})).toBeNull();
   await pass(9000);
   expect(fetcher).toHaveBeenCalledTimes(1);
   await pass(1000);
@@ -404,18 +410,19 @@ it('does not follow CI in a hidden tab',async()=>{
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
-it('stops following CI after a failure and continues on request',async()=>{
+it('shows a failed reading and keeps following CI',async()=>{
   vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
   await show({...open,checks:running});
   views=[new TypeError('Failed to fetch')];
   await pass(10000);
-  await pass(20000);
-  expect(fetcher).toHaveBeenCalledTimes(2);
+  await until(()=>!!screen.queryByRole('alert'));
+  expect(screen.getByRole('alert')).toBeTruthy();
   expect(screen.getByText('build')).toBeTruthy();
-  views=[{body:{...open,checks:running}}];
-  await click('Check again');
+  views=[{body:open}];
   await pass(10000);
-  expect(fetcher).toHaveBeenCalledTimes(4);
+  await until(()=>!!screen.queryByText('CI passed.'));
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('says so when following CI brings new commits',async()=>{

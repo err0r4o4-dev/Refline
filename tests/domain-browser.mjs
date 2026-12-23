@@ -171,7 +171,10 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.ok(await evaluate(`[...${openDialog}.querySelectorAll('button')].find(item=>item.textContent.trim()==='Merge into main').disabled`),'a conflict must block the merge');
     await mergeable(true);
     await ci('running');
-    await click('Check again');
+    assert.ok(await evaluate(`!(${button('Check again')})`),'the dialog updates without a button');
+    // No click: the dialog notices a resolved conflict by itself.
+    await delay(10000);
+    await dialogSays('No conflicts with main.');
     await dialogSays('CI is still running.');
     assert.ok(await evaluate(`getComputedStyle(${openDialog}.querySelector('.merge-check-state .button-spinner')).animationName==='loading-spin'`),'running CI shows a moving indicator');
     await delay(250);

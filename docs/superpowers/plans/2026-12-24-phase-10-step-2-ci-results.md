@@ -165,7 +165,7 @@ Overall state, first match wins: any `failed` item, any `running` item, then `un
   - `failed` lists the failed check by name with its link. Names are rendered as text, tested with `<b>lint</b>`.
   - A link that is not `https` is not rendered.
   - `unavailable` with `denied: true` shows **Open approval page on GitHub**. With `denied: false` it does not.
-  - `running` offers **Check again**, which reloads the full view and shows the new result.
+  - `running` reloads the full view every 10 seconds and shows the new result, without a button (changed 2026-12-24).
   - A `?changes=false` poll keeps the shown result when `head_sha` is unchanged. When `head_sha` changes, the previous result disappears and the full view is loaded.
   - No pull request, or a merged one, shows no CI section.
 - [ ] **Step 2: Run** `pnpm --dir frontend test -- merge-dialog`. Expected: FAIL.

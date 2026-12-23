@@ -29,8 +29,8 @@ function pullRequestTitle({task_type:type,display_id,title}:Task) {
   return `${prefix}${display_id} ${title}`.slice(0,256);
 }
 const pollInterval=2000,pollLimit=20000;
-// Each reading costs several GitHub calls, so following CI is slower and ends after half an hour.
-const checksInterval=10000,checksLimit=30*60*1000;
+// Each full reading costs several GitHub calls, so it is slower.
+const followInterval=10000;
 
 function failure(code:string|null) {return explain(new APIError(409,'merge.error.github_rejected',code??''));}
 
@@ -46,6 +46,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const [notice,setNotice]=useState<MessageKey|null>(null);
   const [error,setError]=useState<Error|null>(null);
   const [stalled,setStalled]=useState(false);
+  const [pollError,setPollError]=useState<Error|null>(null);
   const pending=useRef(false);
   // A request without an answer may have been applied, so repeating it must reuse its key.
   const attempt=useRef<{input:string;key:string}|null>(null);
@@ -78,53 +79,40 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   useEffect(()=>{if(state!=='loading'&&document.activeElement===document.body)status.current?.focus();},[state]);
 
   const key=queryKey.join('/');
+  // Everything that can change on GitHub updates by itself. Only the short conflict calculation is read quickly.
+  const quick=checking&&!stalled;
+  const polling=!busy&&(checking||(state==='open'&&view?.mergeability==='conflict')||checks?.state==='running');
   useEffect(()=>{
-    if(!checking||stalled)return;
+    if(!polling)return;
     let active=true,running=false;
     const started=Date.now();
     const timer=setInterval(async()=>{
-      if(running)return;
-      if(Date.now()-started>pollLimit){setStalled(true);return;}
+      if(running||document.hidden)return;
+      if(quick&&Date.now()-started>pollLimit){setStalled(true);return;}
       running=true;
       try{
-        const next=await api<MergeView>(`${path}?changes=false`);
+        const next=await api<MergeView>(quick?`${path}?changes=false`:path);
         if(!active)return;
+        setPollError(null);
         const previous=client.getQueryData<MergeView>(key.split('/'));
-        if(previous?.head_sha===next.head_sha)client.setQueryData<MergeView>(key.split('/'),{...next,changes:previous.changes,checks:previous.checks});
+        const moved=previous?.head_sha!==next.head_sha;
+        if(!quick){
+          if(moved)setNotice('merge.headChanged');
+          client.setQueryData<MergeView>(key.split('/'),next);
+        }else if(!moved)client.setQueryData<MergeView>(key.split('/'),{...next,changes:previous.changes,checks:previous.checks});
         else{
           // The shown CI result belongs to the previous head.
           client.setQueryData<MergeView>(key.split('/'),old=>old&&{...old,checks:null});
           await client.invalidateQueries({queryKey:key.split('/')});
         }
-      }catch{if(active)setStalled(true);}
+      }catch(reason){if(active){setPollError(explain(reason));setStalled(true);}}
       finally{running=false;}
-    },pollInterval);
+    },quick?pollInterval:followInterval);
     return ()=>{active=false;clearInterval(timer);};
-  },[checking,stalled,path,key,client]);
-
-  // Follows running CI in the background, without disabling the buttons.
-  const following=checks?.state==='running'&&!checking&&!stalled&&!busy;
-  useEffect(()=>{
-    if(!following)return;
-    let active=true,running=false;
-    const started=Date.now();
-    const timer=setInterval(async()=>{
-      if(running||document.hidden)return;
-      if(Date.now()-started>checksLimit){setStalled(true);return;}
-      running=true;
-      try{
-        const next=await api<MergeView>(path);
-        if(!active)return;
-        if(client.getQueryData<MergeView>(key.split('/'))?.head_sha!==next.head_sha)setNotice('merge.headChanged');
-        client.setQueryData<MergeView>(key.split('/'),next);
-      }catch{if(active)setStalled(true);}
-      finally{running=false;}
-    },checksInterval);
-    return ()=>{active=false;clearInterval(timer);};
-  },[following,path,key,client]);
+  },[polling,quick,path,key,client]);
 
   async function reload(){
-    setError(null);setNotice(null);setStalled(false);
+    setError(null);setPollError(null);setNotice(null);setStalled(false);
     const {data}=await query.refetch();
     if(!unresolved||!data?.action||data.action.status==='pending'||data.action.status==='unknown')return;
     // The attempt has a final result, so the next click is a new one.
@@ -134,7 +122,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
 
   async function submit(change:Change) {
     if(pending.current)return;
-    pending.current=true;setBusy(change.path);setError(null);setNotice(null);
+    pending.current=true;setBusy(change.path);setError(null);setPollError(null);setNotice(null);
     const input=JSON.stringify(change);
     if(attempt.current?.input!==input)attempt.current={input,key:crypto.randomUUID()};
     const {key:idempotencyKey}=attempt.current;
@@ -195,11 +183,11 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
       {canWrite&&state==='open'&&!!view.methods.length&&<><label htmlFor="merge-method">{t('merge.method')}</label>
         <select id="merge-method" value={method} disabled={!!busy} onChange={event=>setChosen(event.target.value as Method)}>{view.methods.map(value=><option key={value} value={value}>{t(methodKeys[value])}</option>)}</select></>}
       {canWrite&&state==='open'&&!view.methods.length&&<p className="item-meta">{t('merge.noMethods')}</p>}
-      <RequestError error={error??(query.error&&explain(query.error))}/>
-      {mayNeedApproval(error??query.error)&&!checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
+      <RequestError error={error??pollError??(query.error&&explain(query.error))}/>
+      {mayNeedApproval(error??pollError??query.error)&&!checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
       <div className="dialog-actions">
         {link&&<a className="secondary-button" href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/>{t(view.mergeability==='conflict'?'merge.resolveOnGithub':'merge.viewPullRequest')}</a>}
-        {(state==='unresolved'||stalled||view.mergeability==='conflict'||checks?.state==='running')&&<button type="button" className="secondary-button" disabled={query.isFetching} onClick={()=>void reload()}>{query.isFetching&&spinner}{t(state==='unresolved'?'branchOp.check':'merge.checkAgain')}</button>}
+        {state==='unresolved'&&<button type="button" className="secondary-button" disabled={query.isFetching} onClick={()=>void reload()}>{query.isFetching&&spinner}{t('branchOp.check')}</button>}
         {canWrite&&state==='open'&&<button type="button" className="primary-button" aria-busy={!!busy} disabled={!!busy||query.isFetching||view.mergeability!=='clean'||!method} onClick={()=>{if(method)void submit({path:'merge',body:{method,head_sha:view.head_sha}});}}>{busy&&spinner}{busy?t('merge.merging'):t('merge.confirm',{base})}</button>}
         {canWrite&&state==='merged'&&task.status!=='done'&&<button type="button" className="primary-button" onClick={onDone}><Icon name="check"/>{t('merge.moveDone')}</button>}
       </div>

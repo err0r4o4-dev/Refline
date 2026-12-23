@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
-import { act,cleanup,fireEvent,render,screen } from '@testing-library/react';
+import { act,cleanup,render,screen } from '@testing-library/react';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import type { components } from '@/lib/api-types';
 import { BranchOperationCard,type BranchOperation } from './branch-operation';
@@ -57,25 +57,22 @@ it('waits for CI that has not started, then accepts that there is none',async()=
   expect(fetcher).toHaveBeenCalledTimes(count);
 });
 
-it('stops following CI half an hour after the merge and lets the user check',async()=>{
+it('follows slow CI until it finishes, however long ago the merge was',async()=>{
   vi.setSystemTime(Date.parse(mergedAt)+31*minute);
   await show(ci('running'),ci('failed'));
-  await pass(minute);
-  expect(fetcher).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button',{name:'Check again'}));
-  await pass(50);
+  expect(screen.queryByRole('button')).toBeNull();
+  await pass(10_050);
   expect(screen.getByText('CI failed: 1 of 1.')).toBeTruthy();
 });
 
-it('keeps the last result after a failed reading and continues on retry',async()=>{
+it('keeps the last result after a failed reading and continues by itself',async()=>{
   await show(ci('running'),new Error('offline'),ci('passed'));
   await pass(10_050);
   expect(screen.getByText('CI is still running.')).toBeTruthy();
-  await pass(minute);
-  expect(fetcher).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByRole('button',{name:'Retry'}));
-  await pass(50);
+  expect(screen.getByRole('alert')).toBeTruthy();
+  await pass(10_050);
   expect(screen.getByText('CI passed.')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('leads to the approval page when the App may not read CI',async()=>{
