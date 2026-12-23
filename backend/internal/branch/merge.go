@@ -43,6 +43,7 @@ type PullRequestProvider interface {
 	RefProvider
 	PullRequest(ctx context.Context, token, owner, repo string, number int64) (repository.PullRequest, error)
 	FindOpenPullRequest(ctx context.Context, token, owner, repo, head, base string) (repository.PullRequest, error)
+	LatestPullRequest(ctx context.Context, token, owner, repo, head, base string) (repository.PullRequest, error)
 	CreatePullRequest(ctx context.Context, token, owner, repo, head, base, title string) (repository.PullRequest, error)
 	MergePullRequest(ctx context.Context, token, owner, repo string, number int64, method, headSHA string) (string, error)
 	Compare(ctx context.Context, token, owner, repo, base, head string) (repository.Changes, error)
@@ -374,23 +375,10 @@ func (s *MergeService) record(ctx context.Context, b *subject, action *sqlc.Bran
 	if _, err := q.LockBranch(ctx, sqlc.LockBranchParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID}); err != nil {
 		return nil, nil, err
 	}
-	entry := func(actor uuid.UUID, name, result string, number int64) error {
-		metadata := map[string]string{"branch_name": b.row.BranchName, "base_branch": b.row.BaseBranch}
-		if number > 0 {
-			metadata["number"] = strconv.FormatInt(number, 10)
-		}
-		return activity.Record(ctx, q, activity.Entry{Workspace: b.row.WorkspaceID, Actor: actor, Action: name, ResourceType: "branch", Resource: b.row.ID, Repository: b.row.RepositoryID, Outcome: result, Metadata: metadata})
-	}
 	var stored *sqlc.PullRequest
 	if o.pull != nil {
-		var merged bool
-		if stored, merged, err = s.savePull(ctx, q, b, *o.pull, o.mergedBy); err != nil {
+		if stored, err = savePull(ctx, q, b, *o.pull, o.mergedBy); err != nil {
 			return nil, nil, err
-		}
-		if merged {
-			if err := entry(uuid.UUID(stored.MergedBy.Bytes), "branch.merged", "success", stored.Number); err != nil {
-				return nil, nil, err
-			}
 		}
 	}
 	if action == nil || o.status == "" {
@@ -414,9 +402,9 @@ func (s *MergeService) record(ctx context.Context, b *subject, action *sqlc.Bran
 	}
 	switch {
 	case finished.Kind == "open_pr" && finished.Status == "succeeded" && stored != nil:
-		err = entry(finished.RequestedBy, "branch.pr_opened", "success", stored.Number)
+		err = b.recordActivity(ctx, q, finished.RequestedBy, "branch.pr_opened", "success", stored.Number)
 	case finished.Kind == "merge" && finished.Status == "failed":
-		err = entry(finished.RequestedBy, "branch.merge_failed", "failure", 0)
+		err = b.recordActivity(ctx, q, finished.RequestedBy, "branch.merge_failed", "failure", 0)
 	}
 	if err != nil {
 		return nil, nil, err
@@ -424,16 +412,57 @@ func (s *MergeService) record(ctx context.Context, b *subject, action *sqlc.Bran
 	return &finished, stored, tx.Commit(ctx)
 }
 
-// savePull applies GitHub's report to the stored pull request. merged is true only for the first report of a merge.
-func (s *MergeService) savePull(ctx context.Context, q *sqlc.Queries, b *subject, pull repository.PullRequest, mergedBy uuid.UUID) (*sqlc.PullRequest, bool, error) {
+func (b *subject) recordActivity(ctx context.Context, q *sqlc.Queries, actor uuid.UUID, name, result string, number int64) error {
+	metadata := map[string]string{"branch_name": b.row.BranchName, "base_branch": b.row.BaseBranch}
+	if number > 0 {
+		metadata["number"] = strconv.FormatInt(number, 10)
+	}
+	return activity.Record(ctx, q, activity.Entry{Workspace: b.row.WorkspaceID, Actor: actor, Action: name, ResourceType: "branch", Resource: b.row.ID, Repository: b.row.RepositoryID, Outcome: result, Metadata: metadata})
+}
+
+// clockTolerance covers the difference between GitHub's clock, which reports whole seconds, and the database's.
+const clockTolerance = time.Minute
+
+// ApplyEvent stores what a verified webhook reports about a pull request, for every workspace that tracks its branch.
+// It uses the caller's transaction. Pull requests from forks and of branches that Refline did not create are ignored.
+func ApplyEvent(ctx context.Context, q *sqlc.Queries, installation, repositoryID int64, pull repository.PullRequest) error {
+	if pull.HeadRepositoryID != repositoryID {
+		return nil
+	}
+	rows, err := q.LockBranchesForPullRequest(ctx, sqlc.LockBranchesForPullRequestParams{GithubInstallationID: installation, GithubRepoID: repositoryID, BranchName: pull.HeadBranch, PullCreatedAt: pull.CreatedAt.Add(clockTolerance)})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		b := &subject{row: row, target: repository.BranchTarget{Remote: repository.Remote{ID: repositoryID}}}
+		if !b.matches(pull) {
+			// Only a pull request that was moved away from the recorded base is of interest.
+			_, err := q.GetPullRequestByNumber(ctx, sqlc.GetPullRequestByNumberParams{WorkspaceID: row.WorkspaceID, BranchID: row.ID, Number: pull.Number})
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if _, err := savePull(ctx, q, b, pull, uuid.Nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// savePull applies GitHub's report to the stored pull request and records the first report of a merge as activity.
+// The caller holds the branch lock. The result is nil when an outdated report concerns an unknown pull request.
+func savePull(ctx context.Context, q *sqlc.Queries, b *subject, pull repository.PullRequest, mergedBy uuid.UUID) (*sqlc.PullRequest, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	key := sqlc.GetPullRequestByNumberParams{WorkspaceID: b.row.WorkspaceID, BranchID: b.row.ID, Number: pull.Number}
 	previous, err := q.GetPullRequestByNumber(ctx, key)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, false, err
+		return nil, err
 	}
 	params := sqlc.UpsertPullRequestParams{ID: id, WorkspaceID: b.row.WorkspaceID, BranchID: b.row.ID, RepositoryID: b.row.RepositoryID, Number: pull.Number,
 		State: b.state(pull), HeadSha: pull.HeadSHA, ProviderUpdatedAt: pull.UpdatedAt}
@@ -442,22 +471,42 @@ func (s *MergeService) savePull(ctx context.Context, q *sqlc.Queries, b *subject
 		if mergedBy == uuid.Nil && pull.MergedBy > 0 {
 			mergedBy, err = q.FindMemberIDByGitHubID(ctx, sqlc.FindMemberIDByGitHubIDParams{WorkspaceID: b.row.WorkspaceID, GithubID: pull.MergedBy})
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return nil, false, err
+				return nil, err
 			}
 		}
 		params.MergedBy = pgtype.UUID{Bytes: mergedBy, Valid: mergedBy != uuid.Nil}
 	}
+	if params.State == "open" {
+		if err := q.CloseSupersededPullRequests(ctx, sqlc.CloseSupersededPullRequestsParams{WorkspaceID: b.row.WorkspaceID, BranchID: b.row.ID, Number: pull.Number, ProviderUpdatedAt: pull.UpdatedAt}); err != nil {
+			return nil, err
+		}
+		newer, err := q.HasOtherOpenPullRequest(ctx, sqlc.HasOtherOpenPullRequestParams{WorkspaceID: b.row.WorkspaceID, BranchID: b.row.ID, Number: pull.Number})
+		if err != nil {
+			return nil, err
+		}
+		if newer && previous.ID == uuid.Nil {
+			return nil, nil
+		}
+		if newer {
+			return &previous, nil
+		}
+	}
 	stored, err := q.UpsertPullRequest(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if stored, err = q.GetPullRequestByNumber(ctx, key); err != nil {
-			return nil, false, err
+			return nil, err
 		}
-		return &stored, false, nil
+		return &stored, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	return &stored, stored.State == "merged" && previous.State != "merged", nil
+	if stored.State == "merged" && previous.State != "merged" {
+		if err := b.recordActivity(ctx, q, uuid.UUID(stored.MergedBy.Bytes), "branch.merged", "success", stored.Number); err != nil {
+			return nil, err
+		}
+	}
+	return &stored, nil
 }
 
 func validTitle(title string) bool {

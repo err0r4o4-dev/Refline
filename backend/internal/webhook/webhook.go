@@ -20,7 +20,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"refline/backend/internal/activity"
+	"refline/backend/internal/branch"
 	"refline/backend/internal/database/sqlc"
+	"refline/backend/internal/github"
 	"refline/backend/internal/middleware"
 )
 
@@ -122,6 +124,7 @@ type payload struct {
 	Repository          remoteRepository   `json:"repository"`
 	RepositoriesAdded   []remoteRepository `json:"repositories_added"`
 	RepositoriesRemoved []remoteRepository `json:"repositories_removed"`
+	PullRequest         json.RawMessage    `json:"pull_request"`
 }
 
 type change func(context.Context, *sqlc.Queries) error
@@ -129,7 +132,7 @@ type change func(context.Context, *sqlc.Queries) error
 // plan returns nil for events and actions that Refline does not use.
 func plan(event string, data payload) (change, error) {
 	switch event {
-	case "installation", "installation_repositories", "repository", "member":
+	case "installation", "installation_repositories", "repository", "member", "pull_request":
 		if data.Installation.ID <= 0 {
 			return nil, errors.New("missing installation")
 		}
@@ -167,6 +170,17 @@ func plan(event string, data payload) (change, error) {
 				return err
 			}
 			return q.BumpMembershipEpoch(ctx, workspaces)
+		}, nil
+	case "pull_request.opened", "pull_request.reopened", "pull_request.synchronize", "pull_request.closed":
+		if data.Repository.ID <= 0 {
+			return nil, errors.New("invalid repository")
+		}
+		pull, err := github.EventPullRequest(data.PullRequest)
+		if err != nil || !between(pull.HeadBranch, 1, 255) {
+			return nil, errors.New("invalid pull request")
+		}
+		return func(ctx context.Context, q *sqlc.Queries) error {
+			return branch.ApplyEvent(ctx, q, data.Installation.ID, data.Repository.ID, pull)
 		}, nil
 	case "github_app_authorization.revoked":
 		if data.Sender.ID <= 0 {

@@ -17,7 +17,7 @@ type PullRequest struct {
 	MergeSHA               string // Empty unless Merged.
 	MergedAt               time.Time
 	MergedBy               int64 // GitHub user ID, or zero when unknown.
-	UpdatedAt              time.Time
+	CreatedAt, UpdatedAt   time.Time
 	Commits, Files         int
 }
 

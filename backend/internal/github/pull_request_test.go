@@ -92,6 +92,38 @@ func TestFindOpenPullRequest(t *testing.T) {
 	}
 }
 
+func TestLatestPullRequest(t *testing.T) {
+	latest := func(list, single string) (int64, error) {
+		pull, err := apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/repos/acme/api/pulls":
+				q := r.URL.Query()
+				if q.Get("head") != "acme:feature/x" || q.Get("base") != "main" || q.Get("state") != "all" || q.Get("sort") != "created" || q.Get("direction") != "desc" {
+					t.Errorf("query = %s", r.URL.RawQuery)
+				}
+				io.WriteString(w, list)
+			case "/repos/acme/api/pulls/7":
+				io.WriteString(w, single)
+			default:
+				t.Errorf("path = %s", r.URL.Path)
+			}
+		}).LatestPullRequest(context.Background(), "token", "acme", "api", "feature/x", "main")
+		if err == nil && (!pull.Merged || pull.MergedBy != 42 || pull.CreatedAt.IsZero()) {
+			t.Errorf("pull = %+v", pull)
+		}
+		return pull.Number, err
+	}
+	// A list never says who merged, or that a closed pull request was merged, so the full one is read.
+	single := pullJSON(`{"state":"closed","merged":true,"created_at":"2026-12-22T00:00:00Z","merged_at":"2026-12-23T01:00:00Z","merged_by":{"id":42}}`)
+	other := pullJSON(`{"number":9,"head":{"ref":"feature/other","sha":"` + headSHA + `"}}`)
+	if number, err := latest("["+other+","+pullJSON(`{"state":"closed"}`)+"]", single); err != nil || number != 7 {
+		t.Fatal(number, err)
+	}
+	if _, err := latest("["+other+"]", single); !errors.Is(err, apperr.ProviderNotFound) {
+		t.Fatal(err)
+	}
+}
+
 func TestCreatePullRequest(t *testing.T) {
 	create := func(status int, body string) error {
 		_, err := reply(t, "POST", "/repos/acme/api/pulls", status, body, func(r *http.Request) {

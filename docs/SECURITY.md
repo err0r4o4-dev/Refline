@@ -81,6 +81,7 @@ Planned for Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pu
 - Use the acting user's own token and require push access. Recheck membership, repository state and push access immediately before opening, merging or deleting. Never bypass GitHub branch protection.
 - Merge only the head SHA the user confirmed. Delete only a merged branch whose head is still the merged SHA.
 - Never present an unknown result as merged or deleted.
+- Use a `pull_request` event only after its signature is verified. Ignore forks, and name the person who merged only if they are an active member of that workspace.
 - Send only the title the user reviewed to a pull request. Never send the task description.
 - Accept only exact Discord and Slack webhook URL formats over HTTPS and rebuild the URL from validated parts. Do not follow redirects or return the provider response.
 - Encrypt webhook URLs, never return them after saving and never log them. Escape message text so that it cannot mention people or channels.

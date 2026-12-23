@@ -94,3 +94,36 @@ The merge dialog shows the combined check runs and commit statuses of an open pu
 - While CI runs or a conflict is unresolved, an open dialog in a visible tab reads the result every 10 seconds. It shows a failed reading and tries again. There is no **Check again** button.
 - After a merge, the branch card in the task detail panel shows CI of the merge commit on the base branch. It updates every 10 seconds while CI runs, and waits up to 2 minutes for CI to start.
 - A merged branch no longer shows the switch commands.
+
+## Step 3: merges made outside Refline (2026-12-24)
+
+Signed `pull_request` events now update the branch when someone opens, updates, closes or merges its pull request on GitHub. All checks used fake providers and disposable databases. The schema, the HTTP contract and the frontend did not change.
+
+### Results
+
+| Check | Result |
+| --- | --- |
+| `go test ./...`, `go vet ./...` (also with the `integration` tag), `go build ./cmd/api`, `sqlc diff` | Pass |
+| `go test -race ./...` | Not run locally, because no C compiler is installed |
+| `tests/foundation-smoke.ps1` | Pass on ports 13200, 18200 and 15533, including the new `PULL_REQUEST_EVENT` suite |
+| `tests/domain-e2e.ps1` | Pass, after a new frontend build |
+| Frontend `lint`, `typecheck`, `test` | Not run. No frontend file changed |
+
+### Behavior covered
+
+- A merge is recorded once, also for repeated and simultaneous events and when Refline made the merge itself.
+- The person who merged is named only if they are an active member of that workspace. Otherwise Activity shows GitHub.
+- Forks, other branches, bases, repositories and installations, disconnected repositories and unconfirmed branches are ignored.
+- Late events do not undo a merge or replace a newer pull request.
+- Every workspace that tracks the branch is updated, and archived tasks are included.
+- The merge view finds a pull request whose events were missed. Without the pull request permission it still shows the changes.
+
+### Defect found by these checks
+
+- A pull request older than the branch is ignored, because it belongs to an earlier branch with the same name. The first version compared GitHub's clock with the database's exactly and could ignore a current pull request. It now allows a difference of one minute.
+
+### Open before production
+
+- Subscribe the GitHub App to `Pull request` events, deploy, and confirm a live merge. Until then only opening the merge view detects a merge made on GitHub.
+- A pull request moved to another base is noticed at its next event or when the merge view opens, because `edited` events are not used.
+- No independent review was done for this step. The author reviewed the change.
