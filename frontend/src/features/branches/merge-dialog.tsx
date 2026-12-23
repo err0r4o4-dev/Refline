@@ -35,6 +35,9 @@ function explain(error:unknown):Error {
   return error instanceof APIError&&isMessageKey(key)?new APIError(error.status,key,error.code):error;
 }
 
+// GitHub answers these when the App lacks a permission that the owner of its installation has not approved yet.
+function mayNeedApproval(error?:Error|null) {return error instanceof APIError&&(error.code==='github_permission_required'||error.code==='github_denied');}
+
 function failure(code:string|null) {return explain(new APIError(409,'merge.error.github_rejected',code??''));}
 
 export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,onDone,onChanged,onDismiss}:{branch:BranchOperation;task:Task;remaining:number;canWrite:boolean;profile:Profile;onProfile:(profile:Profile)=>void;onDone:()=>void;onChanged:()=>Promise<void>;onDismiss:()=>void}) {
@@ -152,6 +155,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
     <p className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></p>
     {query.isPending&&<LoadingState inline label={t('merge.loading')}/>}
     {!view&&<RequestError error={query.error&&explain(query.error)} onRetry={()=>void reload()}/>}
+    {!view&&mayNeedApproval(query.error)&&<AppApproval branch={branch} userId={profile.user.id}/>}
     {view&&<div className="merge-state" key={state}>
       <p role="status" ref={status} tabIndex={-1} className="merge-summary" data-tone={state==='merged'||view.mergeability==='clean'?'success':view.mergeability==='conflict'?'danger':undefined}>{checking&&!stalled&&spinner}<span>{notice&&`${t(notice)} `}{summary}</span></p>
       {state==='merged'&&remaining>0&&<p className="item-meta">{t(remaining===1?'merge.remaining.one':'merge.remaining.many',{count:remaining})}</p>}
@@ -169,6 +173,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         <select id="merge-method" value={method} disabled={!!busy} onChange={event=>setChosen(event.target.value as Method)}>{view.methods.map(value=><option key={value} value={value}>{t(methodKeys[value])}</option>)}</select></>}
       {canWrite&&state==='open'&&!view.methods.length&&<p className="item-meta">{t('merge.noMethods')}</p>}
       <RequestError error={error??(query.error&&explain(query.error))}/>
+      {mayNeedApproval(error??query.error)&&<AppApproval branch={current} userId={profile.user.id}/>}
       <div className="dialog-actions">
         {link&&<a className="secondary-button" href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/>{t(view.mergeability==='conflict'?'merge.resolveOnGithub':'merge.viewPullRequest')}</a>}
         {(state==='unresolved'||stalled||view.mergeability==='conflict')&&<button type="button" className="secondary-button" disabled={query.isFetching} onClick={()=>void reload()}>{query.isFetching&&spinner}{t(state==='unresolved'?'branchOp.check':'merge.checkAgain')}</button>}
@@ -177,6 +182,33 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
       </div>
     </div>}
   </Dialog>;
+}
+
+// Only the owner of the App installation can approve, so the link must also be easy to pass on.
+function AppApproval({branch,userId}:{branch:BranchOperation;userId:string}) {
+  const t=useT();
+  const [copied,setCopied]=useState<boolean|null>(null);
+  const install=useQuery({queryKey:['app-approval-url',userId],retry:false,queryFn:async()=>{
+    const link=githubURL((await api<{url:string}>('workspaces/github/installation-url')).url);
+    if(!link)throw new Error('error.generic');
+    return link.href;
+  }});
+  const repository=githubURL(branch.html_url)?.pathname.split('/').slice(1,3).join('/')??t('merge.approval.thisRepository');
+  async function copy(url:string){
+    try{await navigator.clipboard.writeText(url);setCopied(true);}
+    catch{setCopied(false);}
+  }
+  return <div className="merge-approval">
+    <p>{t('merge.approval.help',{repository})}</p>
+    {install.isFetching&&<LoadingState inline label={t('common.loading')}/>}
+    {!install.isFetching&&<RequestError error={install.error} onRetry={()=>void install.refetch()}/>}
+    {install.data&&<div className="branch-operation-actions">
+      <a className="secondary-button" href={install.data} target="_blank" rel="noreferrer"><Icon name="external"/>{t('merge.approval.open')}</a>
+      <button type="button" className="secondary-button" onClick={()=>void copy(install.data)}><Icon name={copied?'check':'copy'}/>{t('merge.approval.copy')}</button>
+    </div>}
+    {copied!==null&&<p role="status" className="item-meta">{t(copied?'merge.approval.copied':'merge.approval.copyManual')}</p>}
+    {copied===false&&<pre className="branch-command"><code>{install.data}</code></pre>}
+  </div>;
 }
 
 function Changes({changes}:{changes:MergeChanges}) {

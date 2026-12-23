@@ -24,16 +24,17 @@ const task={id:'task',display_id:'REF-024',title:'Fix login',status:'review'} as
 const profile={user:{id:'user'},csrf_token:'csrf'} as Profile;
 
 type Reply={status?:number;body:unknown}|Error;
-let views:Reply[],posts:Reply[];
+const approvalURL='https://github.com/apps/refline-test/installations/new';
+let views:Reply[],posts:Reply[],approvals:Reply[];
 const fetcher=vi.fn<typeof fetch>();
 const callbacks={onProfile:vi.fn(),onDone:vi.fn(),onChanged:vi.fn(async()=>{}),onDismiss:vi.fn()};
 
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
 beforeEach(()=>{
-  vi.clearAllMocks();views=[];posts=[];
+  vi.clearAllMocks();views=[];posts=[];approvals=[{body:{url:approvalURL}}];
   // The last view repeats, so a test lists only the views that differ.
-  fetcher.mockImplementation(async(_,options)=>{
-    const reply=options?.method==='POST'?posts.shift():views.length>1?views.shift():views[0];
+  fetcher.mockImplementation(async(input,options)=>{
+    const reply=input==='/api/v1/workspaces/github/installation-url'?approvals.shift():options?.method==='POST'?posts.shift():views.length>1?views.shift():views[0];
     if(!reply)throw new Error('unexpected request');
     if(reply instanceof Error)throw reply;
     return Response.json(reply.body,{status:reply.status??200});
@@ -45,14 +46,18 @@ afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();});
 const calls=(method:string)=>fetcher.mock.calls.filter(([,options])=>options?.method===method);
 const keyOf=(call:Parameters<typeof fetch>)=>new Headers(call[1]?.headers).get('Idempotency-Key');
 const button=(name:string|RegExp)=>screen.getByRole<HTMLButtonElement>('button',{name});
+async function settle() {
+  for(let i=0;i<50&&screen.queryByText(/^Loading/);i++)await act(async()=>{await new Promise(resolve=>setTimeout(resolve,0));});
+}
 async function show(view:Reply|View,props:Partial<Parameters<typeof MergeDialog>[0]>={}) {
   views.unshift(view instanceof Error||'body' in view?view as Reply:{body:view});
   render(<QueryClientProvider client={new QueryClient()}><MergeDialog branch={branch} task={task} remaining={0} canWrite profile={profile} {...callbacks} {...props}/></QueryClientProvider>);
-  for(let i=0;i<50&&screen.queryByText('Loading changes…');i++)await act(async()=>{await new Promise(resolve=>setTimeout(resolve,0));});
+  await settle();
 }
 async function click(name:string|RegExp,times=1) {
   const target=button(name);
   await act(async()=>{for(let i=0;i<times;i++)fireEvent.click(target);await new Promise(resolve=>setTimeout(resolve,0));});
+  await settle();
 }
 
 it('has nothing to open without commits',async()=>{
@@ -225,6 +230,56 @@ it('mentions the App permission when GitHub denies a change',async()=>{
   posts=[{body:result('merge','failed',pull,'github_denied')}];
   await click('Merge into main');
   expect(screen.getByRole('alert').textContent).toContain('GitHub App');
+});
+
+it('leads from a denied change to the approval page and the repository it is for',async()=>{
+  await show(open);
+  expect(screen.queryByRole('link',{name:'Open approval page on GitHub'})).toBeNull();
+  posts=[{body:result('merge','failed',pull,'github_denied')},{body:result('merge','succeeded',merged)}];
+  await click('Merge into main');
+  expect(screen.getByRole('link',{name:'Open approval page on GitHub'}).getAttribute('href')).toBe(approvalURL);
+  expect(screen.getByText(/acme\/api/)).toBeTruthy();
+  await click('Merge into main');
+  expect(screen.queryByRole('link',{name:'Open approval page on GitHub'})).toBeNull();
+});
+
+it('leads to the approval page when the changes cannot be read',async()=>{
+  await show({status:409,body:{code:'github_permission_required',message:'denied'}},{canWrite:false});
+  expect(screen.getByRole('link',{name:'Open approval page on GitHub'}).getAttribute('href')).toBe(approvalURL);
+});
+
+it('does not suggest an approval for other refusals',async()=>{
+  await show(open);
+  posts=[{body:result('merge','failed',pull,'merge_blocked')}];
+  await click('Merge into main');
+  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(screen.queryByRole('link',{name:'Open approval page on GitHub'})).toBeNull();
+  expect(fetcher.mock.calls.some(([input])=>input==='/api/v1/workspaces/github/installation-url')).toBe(false);
+});
+
+it('copies the approval link for the owner, or shows it when copying is blocked',async()=>{
+  const writeText=vi.fn<(text:string)=>Promise<void>>().mockResolvedValueOnce().mockRejectedValueOnce(new Error('blocked'));
+  vi.stubGlobal('navigator',{clipboard:{writeText}});
+  await show({status:409,body:{code:'github_permission_required',message:'denied'}});
+  await click('Copy link');
+  expect(writeText).toHaveBeenCalledWith(approvalURL);
+  expect(screen.getByRole('status').textContent).toBe('Link copied');
+  expect(screen.queryByText(approvalURL)).toBeNull();
+  await click('Copy link');
+  expect(screen.getByText(approvalURL)).toBeTruthy();
+});
+
+it.each([
+  ['a failed request',{status:503,body:{code:'unavailable',message:'Service unavailable'}}],
+  ['a link outside GitHub',{body:{url:'https://github.com.evil.test/apps/x'}}],
+])('can load the approval link again after %s',async(_,reply)=>{
+  approvals=[reply,{body:{url:approvalURL}}];
+  await show(open);
+  posts=[{body:result('merge','failed',pull,'github_denied')}];
+  await click('Merge into main');
+  expect(screen.queryByRole('link',{name:'Open approval page on GitHub'})).toBeNull();
+  await click('Retry');
+  expect(screen.getByRole('link',{name:'Open approval page on GitHub'}).getAttribute('href')).toBe(approvalURL);
 });
 
 it('explains a refusal by GitHub and allows a new attempt',async()=>{
