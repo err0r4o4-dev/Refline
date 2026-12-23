@@ -147,7 +147,7 @@ The checkboxes below describe the planned steps and were not updated during impl
 Planned. Follow the [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md). Each step has its own implementation plan and is verified before the next one begins.
 
 1. Merge: [implementation plan](superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
-2. CI results.
+2. CI results: [implementation plan](superpowers/plans/2026-12-24-phase-10-step-2-ci-results.md).
 3. Merges made outside Refline.
 4. Branch deletion.
 5. Discord and Slack notifications.

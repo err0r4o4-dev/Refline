@@ -109,7 +109,8 @@ Step 1 is implemented and verified with fake providers only; it is not committed
 - [ ] Update the OpenAPI contract together with each step's endpoints, because the domain E2E requires every documented operation to work
 - [x] Fix audit items B9 and P3 before step 1
 - [ ] Verify live GitHub branch creation and App Contents write permission (open since Phase 07)
-- [ ] Add the GitHub App permissions for pull requests and CI results, and have existing installation owners approve them
+- [x] Add the GitHub App permission Pull requests write and approve it on the `err0r4o4-dev` installation (2026-12-24: PR #14 was opened and merged from Refline)
+- [ ] Add the GitHub App permissions Checks read and Commit statuses read for step 2, and have every installation owner approve them
 
 ### Step 1 — Merge
 
@@ -122,7 +123,13 @@ Step 1 is implemented and verified with fake providers only; it is not committed
 
 ### Step 2 — CI results
 
+Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step-2-ci-results.md).
+
+- [ ] Read check runs and commit statuses from GitHub, and never report an unreadable or partial result as passed
+- [ ] Add the CI result to the merge view and the OpenAPI contract
 - [ ] Show passed, failed and running checks before merging; warn on failure and respect GitHub branch protection
+- [ ] Lead users to the approval page when the App may not read CI results
+- [ ] Verify in the browser, then on a live pull request after the App permissions are approved
 
 ### Step 3 — Merges made outside Refline
 
