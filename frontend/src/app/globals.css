@@ -680,7 +680,8 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .merge-checks-summary { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-weight: 550; vertical-align: top; }
 .merge-checks .merge-changes { padding-top: 6px; }
 .merge-checks .merge-changes > p:first-child { margin-bottom: 6px; }
-.merge-checks-summary > .button-spinner { color: var(--accent-text); }
+.merge-check-state { display: inline-flex; align-items: center; gap: 6px; }
+.merge-check-state > .button-spinner { color: var(--accent-text); }
 .merge-check-name { display: inline-flex; align-items: center; gap: 8px; }
 .merge-check-name > :last-child { min-width: 0; }
 .check-logo { width: 16px; height: 16px; flex: 0 0 auto; fill: currentColor; }

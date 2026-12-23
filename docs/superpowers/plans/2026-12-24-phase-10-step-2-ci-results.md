@@ -183,4 +183,4 @@ Overall state, first match wins: any `failed` item, any `running` item, then `un
 
 ## Not covered by this plan
 
-CI logs, rerunning a job, automatic refresh while CI runs, CI on branch cards, and CI failure notifications. Deploying to production needs separate approval.
+CI logs, rerunning a job, CI on branch cards, and CI failure notifications. Deploying to production needs separate approval.

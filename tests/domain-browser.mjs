@@ -173,11 +173,12 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await ci('running');
     await click('Check again');
     await dialogSays('CI is still running.');
-    assert.ok(await evaluate(`getComputedStyle(${openDialog}.querySelector('.merge-checks-summary .button-spinner')).animationName==='loading-spin'`),'running CI shows a moving indicator');
+    assert.ok(await evaluate(`getComputedStyle(${openDialog}.querySelector('.merge-check-state .button-spinner')).animationName==='loading-spin'`),'running CI shows a moving indicator');
     await delay(250);
     await shot('merge-ci-running');
     await ci('failed');
-    await click('Check again');
+    // No click: the dialog follows running CI by itself.
+    await delay(10000);
     await dialogSays('CI failed: 1 of 2. You can still merge.');
     const merge=button('Merge into main');await waitFor(`!!(${merge})`);
     await evaluate(`(()=>{const target=${merge};target.click();target.click();return true})()`);

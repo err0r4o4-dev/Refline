@@ -334,7 +334,7 @@ it('always lists checks with their source, and spins only while running',async()
   const section=screen.getByText('foundation').closest('.merge-checks')!;
   expect(section.querySelector('details,summary')).toBeNull();
   expect([...section.querySelectorAll('li')].map(item=>item.querySelector('[data-provider]')?.getAttribute('data-provider')??null)).toEqual(['github_actions','vercel',null]);
-  expect(section.querySelectorAll('.merge-checks-summary .button-spinner')).toHaveLength(1);
+  expect([...section.querySelectorAll('li')].map(item=>!!item.querySelector('.button-spinner'))).toEqual([true,false,false]);
   cleanup();views=[];
   await show(open);
   expect(screen.getByText('build')).toBeTruthy();
@@ -372,6 +372,72 @@ it('keeps the CI result while polling and drops it when the head changes',async(
   await act(async()=>{answer(Response.json({...open,head_sha:next,checks:{...passed,state:'none',total:0,items:[]}}));await new Promise(resolve=>setTimeout(resolve,0));});
   await until(()=>!!screen.queryByText('This commit has no CI checks.'));
   expect(screen.getByText('This commit has no CI checks.')).toBeTruthy();
+});
+
+const running:Checks={state:'running',denied:false,total:1,items:[{name:'build',state:'running',url:null,provider:null}]};
+async function pass(ms:number) {await act(async()=>{vi.advanceTimersByTime(ms);});for(let i=0;i<5;i++)await act(async()=>{await new Promise(resolve=>setTimeout(resolve,0));});}
+
+it('follows running CI every 10 seconds until it finishes',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show({...open,checks:running});
+  await pass(9000);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  await pass(1000);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(button('Merge into main').disabled).toBe(false);
+  views=[{body:open}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText('CI passed.'));
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+  await pass(30000);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
+it('does not follow CI in a hidden tab',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show({...open,checks:running});
+  const hidden=vi.spyOn(document,'hidden','get').mockReturnValue(true);
+  await pass(20000);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  hidden.mockRestore();
+  await pass(10000);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it('stops following CI after a failure and continues on request',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show({...open,checks:running});
+  views=[new TypeError('Failed to fetch')];
+  await pass(10000);
+  await pass(20000);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(screen.getByText('build')).toBeTruthy();
+  views=[{body:{...open,checks:running}}];
+  await click('Check again');
+  await pass(10000);
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});
+
+it('says so when following CI brings new commits',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show({...open,checks:running});
+  views=[{body:{...open,head_sha:next,checks:running}}];
+  await pass(10000);
+  await until(()=>!!screen.getByRole('status').textContent?.includes('new commits'));
+  expect(screen.getByRole('status').textContent).toContain('new commits');
+});
+
+it('ignores a CI answer that arrives after a merge',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show({...open,checks:running});
+  let answer:(response:Response)=>void=()=>{};
+  fetcher.mockImplementation(async(_,options)=>options?.method==='POST'?Response.json(result('merge','succeeded',merged)):new Promise(resolve=>{answer=resolve;}));
+  await pass(10000);
+  await click('Merge into main');
+  await until(()=>!!screen.queryByText('Merged into main.'));
+  await act(async()=>{answer(Response.json({...open,checks:running}));});
+  await pass(0);
+  expect(screen.getByText('Merged into main.')).toBeTruthy();
 });
 
 it('shows no CI section without an open pull request',async()=>{

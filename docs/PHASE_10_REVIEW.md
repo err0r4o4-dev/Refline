@@ -87,3 +87,8 @@ The merge dialog shows the combined check runs and commit statuses of an open pu
 - Add Checks read and Commit statuses read to the GitHub App, and have installation owners approve them.
 - Confirm a passed, a failed and a running result on a live pull request.
 - No independent review was done for this step. The author reviewed the change.
+
+### Follow-up changes (2026-12-24)
+
+- The check list is always visible. Each check shows the logo of GitHub Actions or Vercel, and a spinner while it runs.
+- While CI runs, an open dialog in a visible tab reads the result every 10 seconds. It stops after a failure or 30 minutes, and **Check again** continues it.

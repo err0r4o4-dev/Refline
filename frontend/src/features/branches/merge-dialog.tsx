@@ -32,6 +32,8 @@ function pullRequestTitle({task_type:type,display_id,title}:Task) {
   return `${prefix}${display_id} ${title}`.slice(0,256);
 }
 const pollInterval=2000,pollLimit=20000;
+// Each reading costs several GitHub calls, so following CI is slower and ends after half an hour.
+const checksInterval=10000,checksLimit=30*60*1000;
 
 // Stable API codes are explained in the current language. Anything else keeps the server's message.
 function explain(error:unknown):Error {
@@ -112,6 +114,27 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
     },pollInterval);
     return ()=>{active=false;clearInterval(timer);};
   },[checking,stalled,path,key,client]);
+
+  // Follows running CI in the background, without disabling the buttons.
+  const following=checks?.state==='running'&&!checking&&!stalled&&!busy;
+  useEffect(()=>{
+    if(!following)return;
+    let active=true,running=false;
+    const started=Date.now();
+    const timer=setInterval(async()=>{
+      if(running||document.hidden)return;
+      if(Date.now()-started>checksLimit){setStalled(true);return;}
+      running=true;
+      try{
+        const next=await api<MergeView>(path);
+        if(!active)return;
+        if(client.getQueryData<MergeView>(key.split('/'))?.head_sha!==next.head_sha)setNotice('merge.headChanged');
+        client.setQueryData<MergeView>(key.split('/'),next);
+      }catch{if(active)setStalled(true);}
+      finally{running=false;}
+    },checksInterval);
+    return ()=>{active=false;clearInterval(timer);};
+  },[following,path,key,client]);
 
   async function reload(){
     setError(null);setNotice(null);setStalled(false);
@@ -236,10 +259,10 @@ function CheckResults({checks,canMerge}:{checks:MergeChecks;canMerge:boolean}) {
   const {state,total,items}=checks;
   const text=t(checkKeys[state],{failed:items.filter(item=>item.state==='failed').length,total});
   const hint=canMerge&&(state==='failed'?'merge.ci.failedHint':state==='running'&&'merge.ci.runningHint');
-  const summary=<span className="merge-checks-summary" data-tone={state==='failed'?'danger':state==='passed'?'success':undefined}>{state==='running'?<span className="button-spinner" aria-hidden="true"/>:<Icon name={checkIcons[state]}/>}<span>{hint?`${text} ${t(hint)}`:text}</span></span>;
+  const summary=<span className="merge-checks-summary" data-tone={state==='failed'?'danger':state==='passed'?'success':undefined}><Icon name={checkIcons[state]}/><span>{hint?`${text} ${t(hint)}`:text}</span></span>;
   return <div className="merge-checks" aria-live="polite" key={state}>
     {!items.length?<p>{summary}</p>:<div className="merge-changes"><p>{summary}</p>
-      <ul>{items.map((item,index)=>{const href=secureLink(item.url);return <li key={index}><span className="merge-check-name">{item.provider?<CheckLogo provider={item.provider}/>:<Icon name="box"/>}{href?<a href={href} target="_blank" rel="noreferrer">{item.name}</a>:<span>{item.name}</span>}</span><span className="item-meta">{t(checkItemKeys[item.state])}</span></li>;})}</ul>
+      <ul>{items.map((item,index)=>{const href=secureLink(item.url);return <li key={index}><span className="merge-check-name">{item.provider?<CheckLogo provider={item.provider}/>:<Icon name="box"/>}{href?<a href={href} target="_blank" rel="noreferrer">{item.name}</a>:<span>{item.name}</span>}</span><span className="item-meta merge-check-state">{item.state==='running'&&<span className="button-spinner" aria-hidden="true"/>}{t(checkItemKeys[item.state])}</span></li>;})}</ul>
       {total>items.length&&<p className="item-meta">{t('merge.truncated',{shown:items.length})}</p>}
     </div>}
   </div>;
