@@ -39,6 +39,9 @@ it('links the pull request and opens the merge dialog until the branch is merged
   expect(screen.getByText('#7 Merged')).toBeTruthy();
   expect(screen.queryByRole('link',{name:'#7 Merged'})).toBeNull();
   expect(screen.queryByRole('button',{name:'Merge'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Copy switch command'})).toBeNull();
+  expect(screen.queryByText(/git switch/)).toBeNull();
+  expect(screen.getByRole('link',{name:'Open on GitHub'})).toBeTruthy();
   rerender(<BranchOperationCard branch={{...branch,status:'failed'}} canWrite onMerge={onMerge}/>);
   expect(screen.queryByRole('button',{name:'Merge'})).toBeNull();
 });

@@ -39,7 +39,7 @@ Approved on 2026-12-23 and not implemented yet. See the [design](superpowers/spe
 | ID | Requirement | Acceptance criteria |
 | --- | --- | --- |
 | R13 | Merge | A member with push access opens a pull request for a branch created by Refline, reviews its commits, files and conflicts, chooses an allowed merge method and confirms the merge. Refline reports a merge only after GitHub confirms it, then offers to move the task to Done. |
-| R14 | CI results | The merge dialog shows failed, running, passed, missing or unavailable checks. A failure warns without blocking, unless GitHub blocks the merge. |
+| R14 | CI results | The merge dialog shows failed, running, passed, missing or unavailable checks. A failure warns without blocking, unless GitHub blocks the merge. After a merge, the task's branch card shows CI of the merge commit on the base branch. |
 | R15 | Merges outside Refline | A pull request merged on GitHub for a tracked branch updates its status in Refline. |
 | R16 | Branch deletion | A member with push access can delete a merged branch after confirmation. Deletion is refused if the branch has newer commits, is the default branch or is the base of an open pull request. |
 | R17 | Notifications | Owner/Admin can send selected events to one Discord and one Slack channel. All events are off by default, and a delivery failure never affects a merge. |

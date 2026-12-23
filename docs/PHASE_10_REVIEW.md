@@ -92,3 +92,5 @@ The merge dialog shows the combined check runs and commit statuses of an open pu
 
 - The check list is always visible. Each check shows the logo of GitHub Actions or Vercel, and a spinner while it runs.
 - While CI runs, an open dialog in a visible tab reads the result every 10 seconds. It stops after a failure or 30 minutes, and **Check again** continues it.
+- After a merge, the branch card in the task detail panel shows CI of the merge commit on the base branch. It updates every 10 seconds while CI runs, until 30 minutes after the merge, and waits up to 2 minutes for CI to start.
+- A merged branch no longer shows the switch commands.

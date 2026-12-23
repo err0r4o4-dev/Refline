@@ -649,8 +649,12 @@ func TestMergeServiceDisposable(t *testing.T) {
 			if result, err := f.merge(id); err != nil || result.Action.Status != "succeeded" {
 				t.Fatalf("merge with %s CI = %+v, %v", state, result, err)
 			}
-			if view := f.view(t, id); view.Checks != nil {
-				t.Fatal("CI was reported after the merge")
+			if quick, err := f.service.View(f.ctx, f.viewer.id, id, false); err != nil || quick.Checks != nil {
+				t.Fatal("polling must not read CI after the merge", err)
+			}
+			view := f.view(t, id)
+			if view.Checks == nil || view.Checks.State != state || view.HeadSHA != headSHA || f.pulls.checkedSHAs[len(f.pulls.checkedSHAs)-1] != mergeSHA {
+				t.Fatalf("CI after the merge = %+v for %v", view.Checks, f.pulls.checkedSHAs)
 			}
 		}
 		id := f.branch(t)

@@ -180,6 +180,8 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     // No click: the dialog follows running CI by itself.
     await delay(10000);
     await dialogSays('CI failed: 1 of 2. You can still merge.');
+    // CI of the merge commit is still running when the task shows it.
+    await ci('running');
     const merge=button('Merge into main');await waitFor(`!!(${merge})`);
     await evaluate(`(()=>{const target=${merge};target.click();target.click();return true})()`);
     await dialogSays('Merged into main.');
@@ -188,8 +190,19 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await shot('merge-merged');
     await click('Move task to Done');
     await waitFor(`!${openDialog}&&document.querySelector('[aria-label="Task status"]')?.value==='done'`);
-    await waitFor(`document.querySelector('.branch-operations')?.innerText.includes('Merged')`);
+    const card="[...document.querySelectorAll('.branch-operation')].find(item=>item.innerText.includes('Merged'))";
+    const cardSays=text=>waitFor(`(${card})?.innerText.includes(${JSON.stringify(text)})`);
+    await cardSays('CI on main after the merge');await cardSays('CI is still running.');
+    assert.ok(await evaluate(`!(${card}).innerText.includes('git switch')&&!(${card}).innerText.includes('Copy switch command')`),'a merged branch shows no git commands');
+    assert.ok(await evaluate(`getComputedStyle((${card}).querySelector('.merge-check-state .button-spinner')).animationName==='loading-spin'`),'running CI shows a moving indicator on the card');
+    await evaluate(`((${card}).scrollIntoView({block:'center'}),true)`);await delay(250);
     await shot('merge-task-done');
+    await ci('passed');
+    // No click: the card follows running CI by itself.
+    await delay(10000);
+    await cardSays('CI passed.');
+    await delay(250);
+    await shot('merge-task-ci-passed');
   }
   // An owner moves a manual workspace to GitHub-managed membership: preview, dismiss twice, then apply.
   async function optInGitHubManagement() {

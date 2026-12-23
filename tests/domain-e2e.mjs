@@ -175,6 +175,8 @@ function browser() {
   assert.equal(merged.action.status,'succeeded');assert.equal(merged.branch.pull_request.state,'merged');
   assert.equal(merged.branch.pull_request.merged_by,devProfile.user.id);
   assert.equal((await dev.request('POST',mergePath,200,{body:mergeBody,key:mergeKey})).result.action.id,merged.action.id);
+  const finished=(await dev.request('GET',mergePath,200)).result;
+  assert.equal(finished.changes,null);assert.deepEqual(finished.checks,reviewed.checks);
   await owner.request('GET',`${base}/branches?status=created`,200);
   await owner.request('GET',`${base}/activity?resource_type=branch`,200);
   // A second workspace is returned to manual membership so the browser can opt it into GitHub management.

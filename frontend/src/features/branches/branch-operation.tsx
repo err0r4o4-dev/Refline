@@ -10,6 +10,8 @@ import { useT } from '@/lib/i18n/provider';
 import type { MessageKey } from '@/lib/i18n/messages/en';
 import { usePages } from '@/lib/use-pages';
 import { api,type Member,type Repository } from '../auth/api';
+import { githubURL } from './github-url';
+import { MergedChecks } from './merged-checks';
 
 export type BranchOperation=components['schemas']['Branch'];
 export type BranchCreate=components['schemas']['BranchCreate'];
@@ -29,15 +31,9 @@ export function switchCommand(branch:BranchOperation) {
 
 export function mergeable(branch:BranchOperation) {return branch.status==='created'&&!branch.deleted_at&&branch.pull_request?.state!=='merged';}
 
-export function githubURL(value?:string|null) {
-  if(!value)return null;
-  try {const url=new URL(value);return url.origin==='https://github.com'&&!url.username&&!url.password?url:null;}
-  catch {return null;}
-}
-
 function githubLink(branch:BranchOperation) {return switchCommand(branch)?githubURL(branch.html_url):null;}
 
-export function BranchOperationCard({branch,repository,creator,canWrite=false,onRefresh,onMerge}:{branch:BranchOperation;repository?:string;creator?:string;canWrite?:boolean;onRefresh?:()=>Promise<void>;onMerge?:()=>void}) {
+export function BranchOperationCard({branch,repository,creator,userId,canWrite=false,onRefresh,onMerge}:{branch:BranchOperation;repository?:string;creator?:string;userId?:string;canWrite?:boolean;onRefresh?:()=>Promise<void>;onMerge?:()=>void}) {
   const t=useT();
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
@@ -45,8 +41,10 @@ export function BranchOperationCard({branch,repository,creator,canWrite=false,on
   const pending=useRef(false);
   const link=githubLink(branch);
   const context=repository??link?.pathname.split('/').slice(1,3).join('/')??t('repo.unavailable');
-  const command=switchCommand(branch);
   const pull=branch.pull_request;
+  const merged=pull?.state==='merged';
+  // A merged branch is finished, so there is nothing left to check out.
+  const command=merged?null:switchCommand(branch);
   const pullLink=githubURL(pull?.html_url);
   const pullLabel=pull&&`#${pull.number} ${t(pullKeys[pull.state])}`;
   const pullTone=pull?.state==='merged'?'success':pull?.state==='open'?'accent':undefined;
@@ -70,6 +68,7 @@ export function BranchOperationCard({branch,repository,creator,canWrite=false,on
     {branch.status==='conflict'&&<p className="form-error">{t('branchOp.conflict')}</p>}
     {branch.status==='failed'&&<p className="form-error">{t('branchOp.failed')}</p>}
     {command&&<><p className="item-meta">{t('branchOp.runLocal')}</p><pre className="branch-command"><code>{command}</code></pre></>}
+    {merged&&userId&&<MergedChecks branch={branch} userId={userId}/>}
     <div className="branch-operation-actions">
       {onMerge&&mergeable(branch)&&<button type="button" className={canWrite?'primary-button':'secondary-button'} onClick={onMerge}><Icon name="branch"/>{t(canWrite?'branchOp.merge':'branchOp.viewChanges')}</button>}
       {unresolved&&onRefresh&&<button type="button" className="secondary-button" disabled={busy} onClick={refresh}>{busy?t('branchOp.checking'):t('branchOp.check')}</button>}
@@ -88,7 +87,7 @@ export function BranchOperations({path,queryKey,workspaceId,userId,repositories,
     {list.isPending&&<LoadingState inline label={t('branchOp.loading')}/>}
     <RequestError error={list.error} onRetry={list.refetch}/>
     {list.isSuccess&&!list.items.length&&!list.hasNextPage&&<p className="item-meta">{emptyMessage??t('branchOp.empty')}</p>}
-    {list.items.map(branch=>{const repo=repositories.find(item=>item.id===branch.repository_id);return <BranchOperationCard key={branch.id} branch={branch} repository={repo?`${repo.owner_name}/${repo.repo_name}`:undefined} creator={members.items.find(item=>item.user.id===branch.created_by)?.user.username??t('branchOp.formerMember')} canWrite={canWrite} onMerge={onMerge&&(()=>onMerge(branch,list.items.filter(item=>item.id!==branch.id&&mergeable(item)).length))} onRefresh={async()=>{await api<BranchOperation>(`branches/${branch.id}`);await list.refetch();}}/>;})}
+    {list.items.map(branch=>{const repo=repositories.find(item=>item.id===branch.repository_id);return <BranchOperationCard key={branch.id} branch={branch} userId={userId} repository={repo?`${repo.owner_name}/${repo.repo_name}`:undefined} creator={members.items.find(item=>item.user.id===branch.created_by)?.user.username??t('branchOp.formerMember')} canWrite={canWrite} onMerge={onMerge&&(()=>onMerge(branch,list.items.filter(item=>item.id!==branch.id&&mergeable(item)).length))} onRefresh={async()=>{await api<BranchOperation>(`branches/${branch.id}`);await list.refetch();}}/>;})}
     <LoadMore query={list}/>
   </div>;
 }

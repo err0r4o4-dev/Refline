@@ -676,7 +676,7 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .merge-summary[data-tone='success'] { color: var(--done); }
 .merge-summary[data-tone='danger'], .diff-removed { color: var(--danger); }
 .diff-added { color: var(--done); }
-.merge-conflict, .merge-approval { display: grid; gap: 8px; }
+.merge-conflict, .merge-approval, .merged-checks { display: grid; gap: 8px; }
 .merge-checks-summary { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-weight: 550; vertical-align: top; }
 .merge-checks .merge-changes { padding-top: 6px; }
 .merge-checks .merge-changes > p:first-child { margin-bottom: 6px; }

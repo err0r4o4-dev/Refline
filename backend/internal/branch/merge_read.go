@@ -34,7 +34,8 @@ type MergeView struct {
 	Mergeability string              `json:"mergeability"`
 	Methods      []string            `json:"methods"`
 	Changes      *repository.Changes `json:"changes"`
-	// Checks is the CI result of HeadSHA. It is nil without an open pull request or without changes.
+	// Checks is the CI result of HeadSHA, or of the merge commit after a merge.
+	// It is nil without an open or merged pull request, or without changes.
 	Checks *repository.Checks `json:"checks"`
 }
 
@@ -113,6 +114,13 @@ func (s *MergeService) reconcile(ctx context.Context, b *subject) error {
 	return err
 }
 
+func (s *MergeService) checks(ctx context.Context, b *subject, sha string) *repository.Checks {
+	ctx, cancel := context.WithTimeout(ctx, checksTimeout)
+	defer cancel()
+	checks := s.provider.Checks(ctx, b.target.Token, b.owner(), b.repo(), sha)
+	return &checks
+}
+
 // View returns what a merge would do. Without changes it only refreshes the pull request, which suits polling.
 func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bool) (MergeView, error) {
 	ctx = repository.WithLookupMemo(ctx)
@@ -151,12 +159,7 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 				listed.FilesTruncated = listed.TotalFiles > len(listed.Files)
 				view.Changes = &listed
 			})
-			group.Go(func() {
-				ctx, cancel := context.WithTimeout(ctx, checksTimeout)
-				defer cancel()
-				checks := s.provider.Checks(ctx, token, owner, repo, pull.HeadSHA)
-				view.Checks = &checks
-			})
+			group.Go(func() { view.Checks = s.checks(ctx, b, pull.HeadSHA) })
 		}
 		group.Wait()
 		if methodsErr != nil {
@@ -167,6 +170,9 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 		}
 	case stored != nil && stored.State == "merged":
 		view.HeadSHA = stored.HeadSha
+		if changes && stored.MergeSha.Valid {
+			view.Checks = s.checks(ctx, b, stored.MergeSha.String)
+		}
 	case b.row.Status == "created" && !b.row.DeletedAt.Valid:
 		head, err := s.provider.BranchRef(ctx, token, owner, repo, b.row.BranchName)
 		if errors.Is(err, apperr.ProviderNotFound) {

@@ -1070,7 +1070,7 @@ export interface components {
             /** @description Methods the repository allows. Empty without an open pull request. */
             methods: ("merge" | "squash" | "rebase")[];
             changes: components["schemas"]["MergeChanges"] | null;
-            /** @description CI result of head_sha. Null without an open pull request, and when changes=false. */
+            /** @description CI result of head_sha, or of the merge commit on the base branch after a merge. Null without an open or merged pull request, when the merge commit is unknown, and when changes=false. */
             checks: components["schemas"]["MergeChecks"] | null;
         };
         PullRequestCreate: {

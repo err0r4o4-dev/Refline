@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- No migration, no stored CI state and no new dependency. Branch cards do not show CI, because lists make no extra GitHub calls.
+- No migration, no stored CI state and no new dependency. A branch card in the task detail panel shows CI only after its merge (added 2026-12-24). Cards of unmerged branches make no extra GitHub calls.
 - Webhook events, including `check_suite`, belong to steps 3 and 5. Do not add them here.
 - Use the acting user's token. Anyone who can open the merge view can see its CI result.
 - A failed or running result warns and never disables the merge button. GitHub branch protection still decides, through the existing `merge_blocked` error.
@@ -120,7 +120,7 @@ Overall state, first match wins: any `failed` item, any `running` item, then `un
 - Consumes: `repository.Checks` and `API.Checks` from Task 1
 - Produces: `PullRequestProvider.Checks(ctx context.Context, token, owner, repo, sha string) repository.Checks` and `MergeView.Checks *repository.Checks` with the JSON name `checks`
 
-`checks` is set only for an open pull request that targets the recorded base, and only when `changes` is true. It is null in every other case, so polling for mergeability adds no CI calls.
+`checks` is set only when `changes` is true, for an open pull request that targets the recorded base or, after a merge, for the merge commit. It is null in every other case, so polling for mergeability adds no CI calls.
 
 - [ ] **Step 1: Write failing integration tests.** Give `fixturePullRequests` a `checks repository.Checks` field and record the SHA it was asked for.
   - An open pull request returns the fake result, and the requested SHA equals `view.HeadSHA`.
@@ -183,4 +183,4 @@ Overall state, first match wins: any `failed` item, any `running` item, then `un
 
 ## Not covered by this plan
 
-CI logs, rerunning a job, CI on branch cards, and CI failure notifications. Deploying to production needs separate approval.
+CI logs, rerunning a job, CI on cards of unmerged branches, and CI failure notifications. Deploying to production needs separate approval.

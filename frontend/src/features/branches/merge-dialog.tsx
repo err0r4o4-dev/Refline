@@ -3,29 +3,26 @@
 import { useQuery,useQueryClient } from '@tanstack/react-query';
 import { useEffect,useRef,useState } from 'react';
 import { Dialog } from '@/components/dialog';
-import { Icon,type IconName } from '@/components/icon';
+import { Icon } from '@/components/icon';
 import { LoadingState } from '@/components/loading-state';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
 import { useT } from '@/lib/i18n/provider';
-import { isMessageKey } from '@/lib/i18n/locale';
 import type { MessageKey } from '@/lib/i18n/messages/en';
 import { api,APIError,withCurrentSession,type Profile } from '../auth/api';
 import type { Task } from '../tasks/task-model';
-import { CheckLogo } from './check-logo';
-import { githubURL,isSafeName,switchCommand,type BranchOperation } from './branch-operation';
+import { AppApproval,explain,mayNeedApproval } from './app-approval';
+import { isSafeName,switchCommand,type BranchOperation } from './branch-operation';
+import { CheckResults } from './check-results';
+import { githubURL } from './github-url';
 
 type MergeView=components['schemas']['MergeView'];
 type MergeChanges=components['schemas']['MergeChanges'];
-type MergeChecks=components['schemas']['MergeChecks'];
 type ActionResult=components['schemas']['BranchActionResult'];
 type Method=components['schemas']['BranchMerge']['method'];
 type Change={path:'pull-request';body:components['schemas']['PullRequestCreate']}|{path:'merge';body:components['schemas']['BranchMerge']};
 
 const methodKeys:Record<Method,MessageKey>={merge:'merge.method.merge',squash:'merge.method.squash',rebase:'merge.method.rebase'};
-const checkKeys:Record<MergeChecks['state'],MessageKey>={failed:'merge.ci.failed',running:'merge.ci.running',passed:'merge.ci.passed',none:'merge.ci.none',unavailable:'merge.ci.unavailable'};
-const checkIcons:Record<MergeChecks['state'],IconName>={failed:'close',running:'clock',passed:'check',none:'info',unavailable:'info'};
-const checkItemKeys:Record<MergeChecks['items'][number]['state'],MessageKey>={failed:'merge.ci.item.failed',running:'merge.ci.item.running',passed:'merge.ci.item.passed'};
 // Conventional Commits has no hotfix type and shortens feature. The other task types already match.
 function pullRequestTitle({task_type:type,display_id,title}:Task) {
   const prefix=type==='feature'?'feat: ':type==='hotfix'?'fix: ':type?`${type}: `:'';
@@ -34,16 +31,6 @@ function pullRequestTitle({task_type:type,display_id,title}:Task) {
 const pollInterval=2000,pollLimit=20000;
 // Each reading costs several GitHub calls, so following CI is slower and ends after half an hour.
 const checksInterval=10000,checksLimit=30*60*1000;
-
-// Stable API codes are explained in the current language. Anything else keeps the server's message.
-function explain(error:unknown):Error {
-  if(!(error instanceof Error))return new Error('error.generic');
-  const key=error instanceof APIError?`merge.error.${error.code}`:'';
-  return error instanceof APIError&&isMessageKey(key)?new APIError(error.status,key,error.code):error;
-}
-
-// GitHub answers these when the App lacks a permission that the owner of its installation has not approved yet.
-function mayNeedApproval(error?:Error|null) {return error instanceof APIError&&(error.code==='github_permission_required'||error.code==='github_denied');}
 
 function failure(code:string|null) {return explain(new APIError(409,'merge.error.github_rejected',code??''));}
 
@@ -218,54 +205,6 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
       </div>
     </div>}
   </Dialog>;
-}
-
-// Only the owner of the App installation can approve, so the link must also be easy to pass on.
-function AppApproval({branch,userId}:{branch:BranchOperation;userId:string}) {
-  const t=useT();
-  const [copied,setCopied]=useState<boolean|null>(null);
-  const install=useQuery({queryKey:['app-approval-url',userId],retry:false,queryFn:async()=>{
-    const link=githubURL((await api<{url:string}>('workspaces/github/installation-url')).url);
-    if(!link)throw new Error('error.generic');
-    return link.href;
-  }});
-  const repository=githubURL(branch.html_url)?.pathname.split('/').slice(1,3).join('/')??t('merge.approval.thisRepository');
-  async function copy(url:string){
-    try{await navigator.clipboard.writeText(url);setCopied(true);}
-    catch{setCopied(false);}
-  }
-  return <div className="merge-approval">
-    <p>{t('merge.approval.help',{repository})}</p>
-    {install.isFetching&&<LoadingState inline label={t('common.loading')}/>}
-    {!install.isFetching&&<RequestError error={install.error} onRetry={()=>void install.refetch()}/>}
-    {install.data&&<div className="branch-operation-actions">
-      <a className="secondary-button" href={install.data} target="_blank" rel="noreferrer"><Icon name="external"/>{t('merge.approval.open')}</a>
-      <button type="button" className="secondary-button" onClick={()=>void copy(install.data)}><Icon name={copied?'check':'copy'}/>{t('merge.approval.copy')}</button>
-    </div>}
-    {copied!==null&&<p role="status" className="item-meta">{t(copied?'merge.approval.copied':'merge.approval.copyManual')}</p>}
-    {copied===false&&<pre className="branch-command"><code>{install.data}</code></pre>}
-  </div>;
-}
-
-function secureLink(value:string|null) {
-  if(!value)return null;
-  try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password?url.href:null;}
-  catch{return null;}
-}
-
-// CI informs the decision. Whether it is required is up to the branch protection on GitHub.
-function CheckResults({checks,canMerge}:{checks:MergeChecks;canMerge:boolean}) {
-  const t=useT();
-  const {state,total,items}=checks;
-  const text=t(checkKeys[state],{failed:items.filter(item=>item.state==='failed').length,total});
-  const hint=canMerge&&(state==='failed'?'merge.ci.failedHint':state==='running'&&'merge.ci.runningHint');
-  const summary=<span className="merge-checks-summary" data-tone={state==='failed'?'danger':state==='passed'?'success':undefined}><Icon name={checkIcons[state]}/><span>{hint?`${text} ${t(hint)}`:text}</span></span>;
-  return <div className="merge-checks" aria-live="polite" key={state}>
-    {!items.length?<p>{summary}</p>:<div className="merge-changes"><p>{summary}</p>
-      <ul>{items.map((item,index)=>{const href=secureLink(item.url);return <li key={index}><span className="merge-check-name">{item.provider?<CheckLogo provider={item.provider}/>:<Icon name="box"/>}{href?<a href={href} target="_blank" rel="noreferrer">{item.name}</a>:<span>{item.name}</span>}</span><span className="item-meta merge-check-state">{item.state==='running'&&<span className="button-spinner" aria-hidden="true"/>}{t(checkItemKeys[item.state])}</span></li>;})}</ul>
-      {total>items.length&&<p className="item-meta">{t('merge.truncated',{shown:items.length})}</p>}
-    </div>}
-  </div>;
 }
 
 function Changes({changes}:{changes:MergeChanges}) {

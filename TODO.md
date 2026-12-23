@@ -130,6 +130,7 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 - [x] Show passed, failed and running checks before merging; warn on failure and respect GitHub branch protection
 - [x] Lead users to the approval page when the App may not read CI results
 - [x] Verify in the browser with fake providers ([evidence](docs/PHASE_10_REVIEW.md))
+- [x] Show CI of the merge commit on the task's branch card after a merge
 - [ ] Verify on a live pull request after the App permissions are approved
 
 ### Step 3 — Merges made outside Refline
