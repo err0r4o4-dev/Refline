@@ -1,10 +1,10 @@
 # API latency design
 
-Status — draft, waiting for the user's approval. No code, schema or GitHub App setting has been changed.
+Status — approved by the user on 2026-12-24. No code, schema or GitHub App setting has been changed.
 
 Date — 2026-12-24.
 
-Items marked **(proposed)** were decided by the author of this document. The user accepts them by approving it.
+Items marked **(proposed)** were decided by the author of this document. The user accepted them with the approval.
 
 ## Intent
 
