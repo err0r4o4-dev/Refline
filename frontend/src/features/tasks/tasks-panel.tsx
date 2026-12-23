@@ -14,6 +14,7 @@ import { usePages } from '@/lib/use-pages';
 import { api,APIError,withCurrentSession,type Member,type PanelProps,type Repository } from '../auth/api';
 import { BranchNameDialog,type Suggestion,type SuggestionInput } from '../branches/branch-name-dialog';
 import { BranchOperations,type BranchCreate,type BranchOperation } from '../branches/branch-operation';
+import { DeleteBranchDialog } from '../branches/delete-branch-dialog';
 import { MergeDialog } from '../branches/merge-dialog';
 import { WorkspaceMembers } from '../workspace/workspace-members';
 import { MoveTaskDialog } from './move-task-dialog';
@@ -51,6 +52,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   const [relocating,setRelocating]=useState<Task|null>(null);
   const [naming,setNaming]=useState<Task|null>(null);
   const [merging,setMerging]=useState<{branch:BranchOperation;remaining:number}|null>(null);
+  const [deleting,setDeleting]=useState<BranchOperation|null>(null);
   const [dragged,setDragged]=useState<string|null>(null);
   const [notice,setNotice]=useState('');
   const term=useDebounced(search.trim());
@@ -70,7 +72,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   // A link can name a task that is not in the loaded pages.
   const active=tasks.items.find(task=>task.id===selected)??(props.linkedTask?.id===selected&&!props.linkedTask.archived_at?props.linkedTask:undefined);
   // The overlay would open above these dialogs when the window crosses the breakpoint.
-  const dialogOpen=!!(editor||archiving||relocating||naming||merging);
+  const dialogOpen=!!(editor||archiving||relocating||naming||merging||deleting);
   const refresh=()=>client.invalidateQueries({queryKey:key});
   const save=useMutation({mutationFn:({task,input}:{task?:Task;input:TaskFormInput})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(task?`tasks/${task.id}`:`workspaces/${workspaceId}/tasks`,{method:task?'PATCH':'POST',body:task?taskChanges(task,input):input,csrf})),onSuccess:async result=>{setEditor(null);setNotice(t('tasks.saved'));if(result.repository_id!==repo)props.onRepositoryChange(result.repository_id);await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setEditor(null);setNotice(t('tasks.changedEdit'));await refresh();}}});
   const move=useMutation({mutationFn:({task,input}:{task:Task;input:TaskUpdate})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(`tasks/${task.id}`,{method:'PATCH',body:input,csrf})),onSuccess:result=>{setRelocating(null);setNotice(t('tasks.moved'));if(result.repository_id!==repo)props.onRepositoryChange(result.repository_id);},onError:error=>{if(relocating&&error instanceof APIError&&error.status===409){setRelocating(null);move.reset();setNotice(t('tasks.moveConflict'));void repositories.refetch();}},onSettled:async()=>{await refresh();}});
@@ -142,7 +144,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
       <div><dt><Icon name="database"/>{t('branchDlg.repository')}</dt><dd><span>{repositoryNotice(active)??taskRepo(active)}</span></dd></div>
     </dl>;
   const readOnlyNote=active&&active.repository_state!=='active'&&<p role="note" className="detail-note">{t('tasks.readOnly')}{writable?` ${t('tasks.readOnlyMove')}`:''}</p>;
-  const branch=active&&<><BranchOperations path={`tasks/${active.id}/branches`} queryKey={['branch-operations',profile.user.id,workspaceId,active.id]} workspaceId={workspaceId} userId={profile.user.id} repositories={repositories.items} canWrite={editable(active)} onMerge={(branch,remaining)=>setMerging({branch,remaining})}/>
+  const branch=active&&<><BranchOperations path={`tasks/${active.id}/branches`} queryKey={['branch-operations',profile.user.id,workspaceId,active.id]} workspaceId={workspaceId} userId={profile.user.id} repositories={repositories.items} canWrite={editable(active)} onMerge={(branch,remaining)=>setMerging({branch,remaining})} onDelete={setDeleting}/>
         {editable(active)&&<button type="button" className="primary-button" onClick={()=>{suggestion.reset();setNaming(active);}}><Icon name="branch"/>{t('branchDlg.create')}</button>}</>;
   const actions=active&&<>
     {writable&&!editable(active)&&<div className="item-actions"><button type="button" className="primary-button" onClick={()=>{move.reset();setRelocating(active);}}>{t('tasks.moveAnother')}</button></div>}
@@ -200,6 +202,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
     {archiving&&<ConfirmDialog title={t('tasks.archive.title')} message={t('tasks.archive.message',{id:archiving.display_id})} action={t('tasks.archive')} busy={archive.isPending} error={archive.error} onConfirm={()=>archive.mutate(archiving)} onDismiss={()=>setArchiving(null)}/>}
     {relocating&&<MoveTaskDialog task={relocating} repositories={repositories} busy={move.isPending} error={move.error} onDismiss={()=>{move.reset();setRelocating(null);}} onMove={repository_id=>{setNotice('');move.mutate({task:relocating,input:{version:relocating.version,repository_id}});}}/>}
     {naming&&<BranchNameDialog task={naming} repositories={repositories} userId={profile.user.id} busy={suggestion.isPending} error={suggestion.error} onDismiss={()=>{suggestion.reset();setNaming(null);}} onGenerate={input=>suggestion.mutateAsync({task:naming,input})} onCreate={(input,key)=>createBranch(naming,input,key)} onRefresh={async id=>{const result=await api<BranchOperation>(`branches/${id}`);await refreshBranches();return result;}}/>}
-    {merging&&active&&<MergeDialog branch={merging.branch} task={active} remaining={merging.remaining} canWrite={editable(active)} profile={profile} onProfile={onProfile} onChanged={async()=>{await Promise.all([refreshBranches(merging.branch.repository_id),refresh()]);}} onDone={()=>{setMerging(null);moveTask(active,'done');}} onDismiss={()=>setMerging(null)}/>}
+    {merging&&active&&<MergeDialog branch={merging.branch} task={active} remaining={merging.remaining} canWrite={editable(active)} profile={profile} onProfile={onProfile} onChanged={async()=>{await Promise.all([refreshBranches(merging.branch.repository_id),refresh()]);}} onDone={()=>{setMerging(null);moveTask(active,'done');}} onDelete={branch=>{setMerging(null);setDeleting(branch);}} onDismiss={()=>setMerging(null)}/>}
+    {deleting&&<DeleteBranchDialog branch={deleting} profile={profile} onProfile={onProfile} onChanged={()=>refreshBranches(deleting.repository_id)} onDismiss={()=>setDeleting(null)}/>}
   </section>;
 }

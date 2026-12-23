@@ -100,13 +100,13 @@ See [PLANS.md](docs/PLANS.md) for the implementation sequence.
 
 ## Phase 10 — Merge through pull requests
 
-Step 1 is implemented and verified with fake providers only; it is not committed, reviewed for production, migrated or deployed. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
+Steps 1 to 5 are implemented and verified with fake providers. Steps 3 to 5 are not in production. Only steps 4 and 5 have had an independent review. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
 
 ### Design and prerequisites
 
 - [x] Write and approve the design document (approved by the user on 2026-12-23)
 - [x] Update PRD, architecture, database and security documents (code review stays out of scope)
-- [ ] Update the OpenAPI contract together with each step's endpoints, because the domain E2E requires every documented operation to work
+- [x] Update the OpenAPI contract together with each step's endpoints, because the domain E2E requires every documented operation to work
 - [x] Fix audit items B9 and P3 before step 1
 - [ ] Verify live GitHub branch creation and App Contents write permission (open since Phase 07)
 - [x] Add the GitHub App permission Pull requests write and approve it on the `err0r4o4-dev` installation (2026-12-24: PR #14 was opened and merged from Refline)
@@ -141,18 +141,25 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 
 ### Step 4 — Branch deletion
 
-- [ ] Delete a merged branch after explicit confirmation, only if Refline created it, it is not a base branch and it has no commits added after the merge
+Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step-4-branch-deletion.md).
+
+- [x] Delete a merged branch after explicit confirmation, only if Refline created it, it is not a base branch and it has no commits added after the merge ([evidence](docs/PHASE_10_REVIEW.md), fake providers only)
+- [ ] Delete one merged branch live
 
 ### Step 5 — Discord and Slack notifications
 
-- [ ] Let Owner/Admin add a Discord or Slack webhook URL in Settings, stored encrypted and masked, with a test button
-- [ ] Notify on selected events (merged, conflict, CI failed), off by default, with limited retries that never block a merge
-- [ ] Reject webhook destinations other than Discord and Slack
+Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step-5-notifications.md).
+
+- [x] Let Owner/Admin add a Discord or Slack webhook URL in Settings, stored encrypted and masked, with a test button
+- [x] Notify on selected events (merged, conflict, CI failed), off by default, with limited retries that never block a merge
+- [x] Reject webhook destinations other than Discord and Slack
+- [ ] Subscribe the GitHub App to `Check suite` events, apply migration 00015 before deploying, and send a live test to Discord and Slack
 
 ### Validation
 
-- [ ] Unit, integration, contract and browser tests with fake providers for each step
-- [ ] Authorized independent review of permissions, merge, deletion and webhook URL handling before production use
+- [x] Unit, integration, contract and browser tests with fake providers for each step
+- [x] Authorized independent review of deletion and webhook URL handling ([result](docs/PHASE_10_REVIEW.md))
+- [ ] Authorized independent review of permissions and merge before production use
 
 ## Cloud migration tracking
 

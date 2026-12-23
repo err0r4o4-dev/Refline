@@ -17,8 +17,8 @@ All repository-scoped operations also require the necessary GitHub access.
 | Generate/manual-edit branch names | Yes | Yes | Yes | No |
 | Create branch | Yes | Yes | Yes | No |
 | Open a pull request, merge | Yes | Yes | Yes | No |
-| Delete a merged branch (planned) | Yes | Yes | Yes | No |
-| Manage Discord and Slack notifications (planned) | Yes | Yes | No | No |
+| Delete a merged branch | Yes | Yes | Yes | No |
+| Manage Discord and Slack notifications | Yes | Yes | No | No |
 | Invite/revoke pending invitations | Yes | Yes | No | No |
 | Manage members | Yes | Yes* | No | No |
 | Connect/disconnect repositories | Yes | Yes | No | No |
@@ -76,7 +76,7 @@ Require reviewed input and explicit confirmation before remote branch creation. 
 
 ## Merging, deletion and notifications
 
-Planned for Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) holds the full rules. Independent review is required before production use.
+Implemented in Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) holds the full rules. Independent review is required before production use.
 
 - Use the acting user's own token and require push access. Recheck membership, repository state and push access immediately before opening, merging or deleting. Never bypass GitHub branch protection.
 - Merge only the head SHA the user confirmed. Delete only a merged branch whose head is still the merged SHA.
@@ -109,8 +109,8 @@ Use TLS and suitable cookie configuration. Configure Cloudflare DNS initially an
 | Tenant isolation | Cross-tenant task, branch, member, repo and activity ID attempts |
 | GitHub | Revoked access, invalid webhook signature, repeated delivery, invitation partial success, distinct repository IDs, role escalation, read/write permission mismatch, unsupported provider permission, webhook-driven membership invalidation across instances, a webhook racing a roster import and a failed automatic sync that must not remove members |
 | Branches | Duplicate, simultaneous request, idempotency payload mismatch, timeout reconciliation |
-| Merge; deletion is planned | Moved head, moved base, conflict, blocked merge, lost response, double click, merge against delete, commits added after merge, base or default branch |
-| Notifications (planned) | Lookalike hosts, redirects, mention injection, duplicate events, URL absent from responses and logs |
+| Merge and deletion | Moved head, moved base, conflict, blocked merge, lost response, double click, merge against delete, commits added after merge, base or default branch |
+| Notifications | Lookalike hosts, redirects, mention injection, duplicate events, URL absent from responses and logs |
 | AI | Malformed output, invalid branch name, timeout, quota enforcement and manual fallback |
 | Logs | No credential/session/token exposure, safe error envelopes |
 | Database | Transaction rollback, composite FK isolation, migration rollback and restore test |

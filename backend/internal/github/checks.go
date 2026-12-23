@@ -28,6 +28,9 @@ func checkState(status, conclusion string) string {
 	return ""
 }
 
+// FailedConclusion reports whether a completed check suite counts as failed CI.
+func FailedConclusion(conclusion string) bool { return checkState("completed", conclusion) == "failed" }
+
 func statusState(state string) string {
 	switch state {
 	case "success":

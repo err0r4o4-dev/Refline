@@ -609,6 +609,15 @@ code { font-family: var(--mono); }
 .settings-row input:read-only { color: var(--text-muted); border-color: var(--border); }
 .settings-row .form-error { color: var(--danger); }
 .settings-row .live-example { margin-top: 8px; }
+.notify-heading { display: flex; align-self: start; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.settings-row.notify-options { grid-template-columns: minmax(0, 1fr); border-width: 0 0 1px; min-width: 0; }
+.notify-options legend { padding-top: 12px; font-weight: 550; }
+fieldset.settings-row.notify-options { padding-top: 4px; }
+.notify-options label { display: flex; align-items: center; gap: 10px; min-height: 28px; font-weight: 500; cursor: pointer; border-radius: 6px; transition: color 150ms, opacity 150ms; }
+.notify-options label:hover { color: var(--accent-text); }
+.notify-options label:active { opacity: .75; }
+.notify-options label:has(input:disabled) { color: var(--text-muted); cursor: default; }
+.settings-row.notify-options input { width: 16px; min-height: 0; height: 16px; flex: 0 0 auto; accent-color: var(--accent); }
 .settings-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding-top: 12px; }
 .settings-card > .settings-actions { padding-top: 0; }
 .theme-options { display: flex; flex-wrap: wrap; gap: 12px; }

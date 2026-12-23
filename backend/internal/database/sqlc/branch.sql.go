@@ -325,6 +325,41 @@ func (q *Queries) LockBranch(ctx context.Context, arg LockBranchParams) (Branch,
 	return i, err
 }
 
+const markBranchDeleted = `-- name: MarkBranchDeleted :one
+UPDATE branches SET deleted_at = COALESCE(deleted_at, now()), updated_at = now()
+WHERE workspace_id = $1 AND id = $2 RETURNING id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at
+`
+
+type MarkBranchDeletedParams struct {
+	WorkspaceID uuid.UUID
+	ID          uuid.UUID
+}
+
+func (q *Queries) MarkBranchDeleted(ctx context.Context, arg MarkBranchDeletedParams) (Branch, error) {
+	row := q.db.QueryRow(ctx, markBranchDeleted, arg.WorkspaceID, arg.ID)
+	var i Branch
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.TaskID,
+		&i.RepositoryID,
+		&i.BaseBranch,
+		&i.BaseSha,
+		&i.BranchName,
+		&i.IdempotencyKey,
+		&i.RequestFingerprint,
+		&i.Status,
+		&i.CreatedBy,
+		&i.AttemptedAt,
+		&i.RemoteSha,
+		&i.ErrorCode,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
 const observeBranch = `-- name: ObserveBranch :one
 UPDATE branches SET status = 'unknown', error_code = $1, updated_at = now()
 WHERE workspace_id = $2 AND id = $3

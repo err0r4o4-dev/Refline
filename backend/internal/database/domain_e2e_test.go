@@ -26,6 +26,7 @@ import (
 	"refline/backend/internal/health"
 	"refline/backend/internal/member"
 	"refline/backend/internal/middleware"
+	"refline/backend/internal/notify"
 	"refline/backend/internal/repository"
 	"refline/backend/internal/task"
 	"refline/backend/internal/webhook"
@@ -46,6 +47,16 @@ func (f domainBranchRefs) CreateBranchRef(ctx context.Context, token, owner, rep
 		f.mu.Unlock()
 	}
 	return f.fixtureBranchRefs.CreateBranchRef(ctx, token, owner, repo, name, sha)
+}
+
+// domainPullRequests has the commits of a pull request pushed to its branch before it opens, as on GitHub.
+type domainPullRequests struct{ *fixturePullRequests }
+
+func (f domainPullRequests) CreatePullRequest(ctx context.Context, token, owner, repo, head, base, title string) (repository.PullRequest, error) {
+	f.mu.Lock()
+	f.refs[owner+"/"+repo+"/"+head] = headSHA
+	f.mu.Unlock()
+	return f.fixturePullRequests.CreatePullRequest(ctx, token, owner, repo, head, base, title)
 }
 
 func (f domainGitHub) AuthorizeURL(state, verifier string) string {
@@ -165,9 +176,12 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	clean := true
 	pulls := &fixturePullRequests{fixtureBranchRefs: refs.fixtureBranchRefs, pulls: map[int64]*repository.PullRequest{}, ahead: 1, mergeable: &clean, methods: []string{"merge", "squash"},
 		checks: repository.Checks{State: "passed", Total: 1, Items: []repository.Check{{Name: "build", State: "passed"}}}}
-	branch.NewMergeService(pool, repositories, pulls, logger).WithSharedLimit(sharedLimit).Register(router, membership)
+	chat := &fixtureChat{status: http.StatusNoContent}
+	notifications := notify.NewService(pool, cipher, notify.NewSender(chat), logger).WithSharedLimit(sharedLimit)
+	notifications.Register(router, membership)
+	branch.NewMergeService(pool, repositories, domainPullRequests{pulls}, logger).WithSharedLimit(sharedLimit).WithNotifications(notifications).Register(router, membership)
 	activity.NewService(pool, repositories, logger).Register(router, membership)
-	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).Register(router)
+	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).WithNotifications(notifications).Register(router)
 	server := httptest.NewServer(router)
 	defer server.Close()
 	// Loopback-only fixture hook. A workspace can no longer be created without GitHub, so this restores the
@@ -223,7 +237,12 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	if refs.calls != 4 {
 		t.Fatalf("provider create calls = %d, want 4", refs.calls)
 	}
-	if pulls.creates != 2 || pulls.merges != 2 {
-		t.Fatalf("provider pull request calls = %d created, %d merged, want 2 each", pulls.creates, pulls.merges)
+	if pulls.creates != 2 || pulls.merges != 2 || pulls.deletes != 2 {
+		t.Fatalf("provider calls = %d pull requests created, %d merged, %d branches deleted, want 2 each", pulls.creates, pulls.merges, pulls.deletes)
+	}
+	// A test and a merge from the HTTP scenario, then a test from the browser.
+	messages := chat.sent()
+	if len(messages) != 3 || !strings.Contains(messages[0], "test message") || !strings.HasPrefix(messages[1], "Merged: ") || !strings.Contains(messages[2], "test message") {
+		t.Fatalf("chat messages = %q", messages)
 	}
 }

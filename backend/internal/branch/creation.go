@@ -96,7 +96,7 @@ func textPointer(value pgtype.Text) *string {
 }
 func branchView(row sqlc.Branch, owner, repo string, pulls map[uuid.UUID]sqlc.PullRequest) Operation {
 	item := Operation{ID: row.ID, WorkspaceID: row.WorkspaceID, TaskID: row.TaskID, RepositoryID: row.RepositoryID, BaseBranch: row.BaseBranch, BaseSHA: &row.BaseSha, BranchName: row.BranchName, Status: row.Status, RemoteSHA: textPointer(row.RemoteSha), ErrorCode: textPointer(row.ErrorCode), CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
-	if row.Status == "created" {
+	if row.Status == "created" && !row.DeletedAt.Valid {
 		parts := strings.Split(row.BranchName, "/")
 		for i := range parts {
 			parts[i] = url.PathEscape(parts[i])

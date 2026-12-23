@@ -48,6 +48,11 @@ type fixturePullRequests struct {
 	checks       repository.Checks
 	checkedSHAs  []string
 	slowChecks   bool // Answer only when the caller gives up.
+	deletes      int
+	used         bool  // Another open pull request uses the branch.
+	useErr       error // Refuse to list open pull requests.
+	onUse        func()
+	onDelete     func()
 }
 
 func (p *fixturePullRequests) add(head, base string) *repository.PullRequest {
@@ -178,6 +183,35 @@ func (p *fixturePullRequests) MergeMethods(context.Context, string, string, stri
 	return p.methods, nil
 }
 
+func (p *fixturePullRequests) BranchInUse(context.Context, string, string, string, string) (bool, error) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	if hook := p.onUse; hook != nil {
+		p.onUse = nil
+		hook()
+	}
+	return p.used, p.useErr
+}
+
+func (p *fixturePullRequests) DeleteBranchRef(_ context.Context, _, owner, repo, name string) error {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	p.deletes++
+	if p.onDelete != nil {
+		p.onDelete()
+	}
+	if p.reject != nil {
+		return p.reject
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.refs, owner+"/"+repo+"/"+name)
+	if p.loseResponse {
+		return apperr.ProviderUnavailable
+	}
+	return nil
+}
+
 func (p *fixturePullRequests) Checks(ctx context.Context, _, _, _, sha string) repository.Checks {
 	p.lock.Lock()
 	p.checkedSHAs = append(p.checkedSHAs, sha)
@@ -226,7 +260,7 @@ func (f *mergeFixture) branch(t *testing.T) uuid.UUID {
 	p := f.pulls
 	p.lock.Lock()
 	p.ahead, p.mergeable, p.methods, p.creates, p.merges, p.loseResponse, p.reject, p.denied, p.onMerge, p.beforeRead = 1, &clean, []string{"merge", "squash"}, 0, 0, false, nil, nil, nil, nil
-	p.missingBase = false
+	p.missingBase, p.deletes, p.used, p.useErr, p.onUse, p.onDelete = false, 0, false, nil, nil, nil
 	p.checks, p.checkedSHAs, p.slowChecks = repository.Checks{State: "passed", Total: 1, Items: []repository.Check{{Name: "build", State: "passed"}}}, nil, false
 	p.lock.Unlock()
 	f.tasks++

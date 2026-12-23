@@ -109,9 +109,9 @@ Measure search before adding text search indexes. Start with bounded, parameteri
 
 Use Goose up/down migrations and sqlc queries with pgx. Verify migration application, rollback and reapplication on a disposable PostgreSQL instance. No destructive changes against persistent data without authorization. Test UUID round trips, uniqueness, concurrent task numbers, tenant-inconsistent foreign keys, rollback of a multi-row operation and concurrent branch reservation.
 
-## Planned Phase 10 tables
+## Phase 10 tables
 
-These tables do not exist yet. The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) lists their fields.
+The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) lists their fields.
 
 | Migration | Change | Invariants |
 | --- | --- | --- |
@@ -119,8 +119,9 @@ These tables do not exist yet. The [design](superpowers/specs/2026-12-23-merge-t
 | 00012 | `branch_actions` | Durable attempts to open, merge or delete. Unique (workspace_id, idempotency_key). At most one pending or unknown action per branch. |
 | 00012 | `request_rate_limits.scope` | Also accepts `branch_merge`. |
 | 00012 | `branches.deleted_at` | Nullable. `branches.status` still describes creation only, and the name stays reserved. |
-| 00013 | `notification_channels` | One channel per workspace and provider. The URL is encrypted. |
-| 00013 | `notification_deliveries` | Outbox with a unique deduplication key per channel. Rows are kept for 30 days. |
+| 00015 | `notification_channels` | One channel per workspace and provider. The URL is encrypted. |
+| 00015 | `notification_deliveries` | Outbox with a unique deduplication key per channel. Rows are kept for 30 days. |
+| 00015 | `request_rate_limits.scope` | Also accepts `notification_change` and `notification_test`. |
 
 Both migrations only add objects. Rolling one back deletes the history stored in its tables.
 

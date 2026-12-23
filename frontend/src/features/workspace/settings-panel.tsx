@@ -10,20 +10,22 @@ import { useT } from '@/lib/i18n/provider';
 import type { PanelProps,Theme } from '../auth/api';
 import { RepositoriesPanel } from '../repository/repositories-panel';
 import type { Account } from './account-header';
+import { NotificationSettings } from './notification-settings';
 import { useWorkspaceSettings } from './use-workspace-settings';
 
-type SettingsTab='general'|'integrations'|'profile';
+type SettingsTab='general'|'integrations'|'notifications'|'profile';
 type Props=PanelProps&{account:Account};
 
 export function SettingsPanel(props:Props&{initialTab?:'integrations'}) {
   const t=useT();
   const [tab,setTab]=useState<SettingsTab>(props.initialTab??'general');
-  const tabs=[{id:'general',label:t('settings.general'),icon:'sliders'},{id:'integrations',label:t('settings.integrations'),icon:'link'},{id:'profile',label:t('settings.profile'),icon:'user'}] as const;
+  const tabs=[{id:'general',label:t('settings.general'),icon:'sliders'},{id:'integrations',label:t('settings.integrations'),icon:'link'},{id:'notifications',label:t('settings.notifications'),icon:'bell'},{id:'profile',label:t('settings.profile'),icon:'user'}] as const;
   return <section aria-labelledby="settings-title">
     <div className="workspace-heading"><h1 id="settings-title">{t('nav.settings')}</h1></div>
     <Tabs name="settings" label={t('nav.settings')} tabs={tabs} value={tab} onChange={setTab}>
       {tab==='general'&&<><GeneralSettings {...props}/><Appearance {...props}/></>}
       {tab==='integrations'&&<RepositoriesPanel {...props}/>}
+      {tab==='notifications'&&<NotificationSettings {...props}/>}
       {tab==='profile'&&<ProfileSettings {...props}/>}
     </Tabs>
   </section>;

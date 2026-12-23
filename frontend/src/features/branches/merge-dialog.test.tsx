@@ -29,7 +29,7 @@ type Reply={status?:number;body:unknown}|Error;
 const approvalURL='https://github.com/apps/refline-test/installations/new';
 let views:Reply[],posts:Reply[],approvals:Reply[];
 const fetcher=vi.fn<typeof fetch>();
-const callbacks={onProfile:vi.fn(),onDone:vi.fn(),onChanged:vi.fn(async()=>{}),onDismiss:vi.fn()};
+const callbacks={onProfile:vi.fn(),onDone:vi.fn(),onDelete:vi.fn(),onChanged:vi.fn(async()=>{}),onDismiss:vi.fn()};
 
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
 beforeEach(()=>{
@@ -158,6 +158,20 @@ it('merges the reviewed head with an allowed method and offers Done',async()=>{
   expect(callbacks.onDone).not.toHaveBeenCalled();
   await click('Move task to Done');
   expect(callbacks.onDone).toHaveBeenCalledOnce();
+});
+
+it('offers to delete a merged branch only to writers and only once',async()=>{
+  const view={...open,branch:{...branch,pull_request:merged},mergeability:'none' as const,methods:[],changes:null};
+  await show(view);
+  await click('Delete branch');
+  expect(callbacks.onDelete).toHaveBeenCalledWith(view.branch);
+  expect(calls('POST')).toHaveLength(0);
+  cleanup();views=[];
+  await show(view,{canWrite:false});
+  expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
+  cleanup();views=[];
+  await show({...view,branch:{...view.branch,deleted_at:'2026-12-22T00:00:00Z'}});
+  expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
 });
 
 it('does not offer Done for a finished task',async()=>{

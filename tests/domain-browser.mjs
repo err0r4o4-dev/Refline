@@ -17,7 +17,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
   const socket=new WebSocket(tabs.find(tab=>tab.type==='page').webSocketDebuggerUrl);
   await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject;});
   let id=0,loginName='',interceptError;
-  const requests=new Map(),branchPosts=[],pullPosts=[];
+  const requests=new Map(),branchPosts=[],pullPosts=[],deletePosts=[];
   const send=(method,params={})=>new Promise((resolve,reject)=>{
     const requestId=++id;
     const timer=setTimeout(()=>{requests.delete(requestId);reject(Error(`Browser command timed out: ${method}`));},10000);
@@ -46,6 +46,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
       const {request}=message.params;
       if(request.method==='POST'&&request.url.startsWith(`${origin}/api/v1/tasks/`)&&new URL(request.url).pathname.endsWith('/branches'))branchPosts.push(request.url);
       if(request.method==='POST'&&/\/api\/v1\/branches\/[^/]+\/(pull-request|merge)$/.test(new URL(request.url).pathname))pullPosts.push(request.url);
+      if(request.method==='POST'&&/\/api\/v1\/branches\/[^/]+\/delete$/.test(new URL(request.url).pathname))deletePosts.push(request.url);
     }
   };
   const evaluate=async expression=>{
@@ -207,6 +208,108 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await delay(250);
     await shot('merge-task-ci-passed');
   }
+  const layouts=[['1280',1280,800,false],['390',390,844,true],['360',360,740,true]];
+  const setLocale=value=>send('Network.setCookie',{name:'refline-locale',value,url:origin});
+  const setTheme=theme=>evaluate(`(()=>{const root=document.documentElement;root.dataset.theme=${JSON.stringify(theme)};root.style.colorScheme=${JSON.stringify(theme)};return true})()`);
+  // Properties that animate inside the element while the action runs and shortly after.
+  const animated=(action,inside)=>evaluate(`(async()=>{const seen=new Set();${action};const end=performance.now()+500;while(performance.now()<end){for(const item of document.getAnimations())if(item.transitionProperty&&item.effect.target.closest(${JSON.stringify(inside)}))seen.add(item.transitionProperty);await new Promise(requestAnimationFrame);}return [...seen]})()`);
+  async function checkMotion(action,inside) {
+    const seen={};
+    for(const value of ['reduce','no-preference']) {
+      await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value}]});
+      seen[value]=await animated(action,inside);
+      await press('Escape',27);
+      await waitFor(`!document.querySelector(${JSON.stringify(inside)})`);
+    }
+    assert.ok(seen.reduce.includes('opacity')&&!seen.reduce.includes('translate')&&!seen.reduce.includes('scale'),`reduced motion animates ${seen.reduce}`);
+    assert.ok(seen['no-preference'].includes('opacity')&&seen['no-preference'].includes('translate'),`motion animates ${seen['no-preference']}`);
+  }
+  // The merged branch is deleted from its card, after every refusal to do so by accident.
+  async function deleteBranch(title) {
+    const card="[...document.querySelectorAll('.branch-operation')].find(item=>item.innerText.includes('fix/002-browser'))";
+    const target=`[...(${card})?.querySelectorAll('button')??[]].find(item=>['Delete branch','ลบ branch'].includes(item.textContent.trim()))`;
+    const danger=`${openDialog}?.querySelector('.danger-button')`;
+    for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
+      await size(width,height,mobile);await setLocale(locale);
+      await navigate(`${workspace}/board`);
+      if(mobile)await evaluate("[...document.querySelectorAll('.status-tabs button')].at(-1).click();true");
+      await openTask(title);
+      await waitFor(`!!(${target})`);
+      await evaluate(`(${target}).click();true`);
+      await waitFor(`!!(${danger})`);
+      for(const theme of ['light','dark']) {
+        await setTheme(theme);await delay(250);
+        assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: delete dialog overflows`);
+        await shot(`delete-branch-${name}-${locale}-${theme}`);
+      }
+    }
+    await size(1280,800,false);await setLocale('en');
+    await navigate(`${workspace}/board`);await openTask(title);
+    await waitFor(`!!(${target})`);
+    await checkMotion(`(${target}).click()`,'.merge-dialog');
+    await evaluate(`(${target}).focus();true`);
+    await press('Enter',13,'\r');
+    await waitFor(`!!(${danger})`);
+    assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)&&document.activeElement!==${danger}`),'the dialog must open on a safe control');
+    await press('Escape',27);
+    await waitFor(`!${openDialog}`);
+    assert.ok(await evaluate(`document.activeElement===${target}`),'focus must return to the delete button');
+    assert.equal(deletePosts.length,0,'Opening the dialog must not delete');
+    await evaluate(`(${target}).click();true`);
+    await waitFor(`!!(${danger})`);
+    await evaluate(`(()=>{const target=${danger};target.click();target.click();return true})()`);
+    await dialogSays('The branch was deleted on GitHub.');
+    assert.equal(deletePosts.length,1,'Double click must submit exactly one deletion');
+    assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must stay in the dialog after a deletion');
+    await shot('delete-branch-deleted');
+    await click('Done');
+    await waitFor(`!${openDialog}&&(${card})?.innerText.includes('Deleted')&&!(${target})`);
+    await shot('delete-branch-card');
+  }
+  async function notificationSettings() {
+    const hook=`https://hooks.slack.com/services/T${'1'.repeat(9)}/B${'2'.repeat(9)}/${'f'.repeat(24)}`;
+    const openTab=async()=>{
+      await navigate(`${workspace}/settings`);
+      await waitFor("!!document.querySelector('#settings-tab-notifications')");
+      await evaluate("document.querySelector('#settings-tab-notifications').click();true");
+    };
+    await openTab();
+    await waitFor("document.body.innerText.includes('Only owners and admins can change these settings.')");
+    assert.ok(await evaluate("!document.querySelector('#slack-url')"),'a member must not see the channel forms');
+    await login('owner');
+    await openTab();
+    const slack="document.querySelector('form[aria-labelledby=\"slack-title\"]')";
+    await waitFor(`!!${slack}`);
+    assert.equal(await evaluate(`${slack}.querySelectorAll('fieldset input:checked').length`),0,'every event starts off');
+    await fill('#slack-url',hook);
+    await evaluate(`${slack}.querySelector('fieldset input').click();true`);
+    await click('Save changes',slack);
+    await waitFor(`${slack}.innerText.includes('Slack settings saved')`);
+    assert.ok(await evaluate(`document.querySelector('#slack-url').value===''&&!document.documentElement.outerHTML.includes(${JSON.stringify(hook)})`),'the saved URL must not stay in the page');
+    await click('Send test',slack);
+    await waitFor(`${slack}.innerText.includes('Test message sent to Slack')`);
+    for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
+      await size(width,height,mobile);await setLocale(locale);
+      await openTab();
+      await waitFor(`!!${slack}`);
+      for(const theme of ['light','dark']) {
+        await setTheme(theme);await delay(250);
+        assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: notification settings overflow`);
+        await evaluate(`${slack}.scrollIntoView({block:'end'});true`);
+        await shot(`notifications-${name}-${locale}-${theme}`);
+      }
+    }
+    await size(1280,800,false);await setLocale('en');
+    await openTab();
+    await waitFor(`!!${slack}&&!!(${button('Remove',slack)})`);
+    await checkMotion(button('Remove',slack)+'.click()','.workspace-dialog');
+    await click('Remove',slack);
+    await dialogSays('Refline deletes the saved URL');
+    await shot('notifications-remove');
+    await click('Remove');
+    await waitFor(`!${openDialog}&&${slack}.innerText.includes('Slack removed')&&${slack}.innerText.includes('Not connected')`);
+    await login('browserdev');
+  }
   // An owner moves a manual workspace to GitHub-managed membership: preview, dismiss twice, then apply.
   async function optInGitHubManagement() {
     const optIn=`/workspaces/${optInWorkspaceId}`;
@@ -289,6 +392,8 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.equal(branchPosts.length,2);
     await click('Close');
     await mergeBranch('Browser domain updated');
+    await deleteBranch('Browser domain updated');
+    await notificationSettings();
     await login('viewer');
     await navigate(`${workspace}/board`);
     await openTask('Browser domain updated');
@@ -301,7 +406,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await evaluate('document.querySelector(\'dialog[aria-label="Archive task"] .danger-button\').click();true');
     await waitFor(`!(${titleButton('Browser domain updated')})`);
     if(optInWorkspaceId) await optInGitHubManagement();
-    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive, AI suggestion, reviewed branch, pull request, conflict, merge, duplicate click, uncertain result and viewer denial');
+    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive, AI suggestion, reviewed branch, pull request, conflict, merge, branch deletion, notification settings, duplicate click, uncertain result and viewer denial');
   } finally {
     try {await send('Browser.close');} finally {socket.close();}
   }

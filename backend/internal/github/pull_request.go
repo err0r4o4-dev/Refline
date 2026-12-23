@@ -150,6 +150,39 @@ func (a *API) MergePullRequest(ctx context.Context, token, owner, repo string, n
 	return result.GetSHA(), nil
 }
 
+// BranchInUse reports whether an open pull request merges the branch or merges into it.
+func (a *API) BranchInUse(ctx context.Context, token, owner, repo, branch string) (bool, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return false, err
+	}
+	var found [2]bool
+	var errs [2]error
+	var group sync.WaitGroup
+	for i, options := range []gh.PullRequestListOptions{{Base: branch}, {Head: owner + ":" + branch}} {
+		options.State, options.ListOptions = "open", gh.ListOptions{PerPage: 1}
+		group.Go(func() {
+			items, _, err := client.PullRequests.List(ctx, owner, repo, &options)
+			found[i], errs[i] = len(items) > 0, failure(err)
+		})
+	}
+	group.Wait()
+	if errs[0] != nil {
+		return false, errs[0]
+	}
+	return found[0] || found[1], errs[1]
+}
+
+// DeleteBranchRef deletes a branch. GitHub cannot make this depend on the current head, so callers check it just before.
+func (a *API) DeleteBranchRef(ctx context.Context, token, owner, repo, branch string) error {
+	client, err := a.as(token)
+	if err != nil {
+		return err
+	}
+	_, err = client.Git.DeleteRef(ctx, owner, repo, "heads/"+branch)
+	return failure(err)
+}
+
 func commits(items []*gh.RepositoryCommit) []repository.Commit {
 	result := make([]repository.Commit, 0, min(len(items), repository.MaxChanges))
 	for _, item := range items[:min(len(items), repository.MaxChanges)] {

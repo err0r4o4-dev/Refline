@@ -225,3 +225,46 @@ func TestMergeMethods(t *testing.T) {
 		t.Fatalf("methods without settings = %v, %v", methods, err)
 	}
 }
+
+func TestDeleteBranchRef(t *testing.T) {
+	for status, want := range map[int]error{204: nil, 422: apperr.ProviderRejected, 403: apperr.ProviderDenied, 404: apperr.ProviderNotFound, 500: apperr.ProviderUnavailable} {
+		err := reply(t, "DELETE", "/repos/acme/api/git/refs/heads/feature/x", status, "", nil).DeleteBranchRef(context.Background(), "token", "acme", "api", "feature/x")
+		if !errors.Is(err, want) {
+			t.Fatalf("%d = %v, want %v", status, err, want)
+		}
+	}
+}
+
+func TestBranchInUse(t *testing.T) {
+	for name, test := range map[string]struct {
+		base, head string
+		status     int
+		used       bool
+		want       error
+	}{
+		"unused":     {"[]", "[]", 200, false, nil},
+		"base":       {"[" + pullJSON(`{"base":{"ref":"feature/x"}}`) + "]", "[]", 200, true, nil},
+		"head":       {"[]", "[" + pullJSON("") + "]", 200, true, nil},
+		"unreadable": {"[]", "[]", 500, false, apperr.ProviderUnavailable},
+	} {
+		api := apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
+			query := r.URL.Query()
+			if r.URL.Path != "/repos/acme/api/pulls" || query.Get("state") != "open" {
+				t.Errorf("%s: request = %s", name, r.URL)
+			}
+			if query.Get("base") == "feature/x" {
+				io.WriteString(w, test.base)
+				return
+			}
+			if query.Get("head") != "acme:feature/x" {
+				t.Errorf("%s: request = %s", name, r.URL)
+			}
+			w.WriteHeader(test.status)
+			io.WriteString(w, test.head)
+		})
+		used, err := api.BranchInUse(context.Background(), "token", "acme", "api", "feature/x")
+		if used != test.used || !errors.Is(err, test.want) {
+			t.Fatalf("%s = %v, %v", name, used, err)
+		}
+	}
+}

@@ -170,6 +170,17 @@ function browser() {
   await viewer.request('POST',mergePath,403,{body:{method:'merge',head_sha:reviewed.head_sha},key:randomUUID()});
   const moved=(await dev.request('POST',mergePath,409,{body:{method:'merge',head_sha:'f'.repeat(40)},key:randomUUID()})).result;
   assert.equal(moved.code,'head_changed');
+  const channels=`${base}/notifications`,hook=`https://discord.com/api/webhooks/${'1'.repeat(18)}/${'f'.repeat(24)}`;
+  for(const [person,status] of [[dev,403],[viewer,403],[outsider,404]])await person.request('GET',channels,status);
+  assert.deepEqual((await owner.request('GET',channels,200)).result.items,[]);
+  await dev.request('PUT',`${channels}/discord`,403,{body:{url:hook,events:['merged'],enabled:true}});
+  await owner.request('PUT',`${channels}/discord`,404,{body:{events:['merged'],enabled:true}});
+  await owner.request('PUT',`${channels}/slack`,400,{body:{url:hook,events:['merged'],enabled:true}});
+  const connectedChat=await owner.request('PUT',`${channels}/discord`,200,{body:{url:hook,events:['merged'],enabled:true}});
+  assert.ok(!JSON.stringify(connectedChat.result).includes('webhooks'),'the saved URL must not be returned');
+  assert.equal((await owner.request('POST',`${channels}/discord/test`,200)).result.result,'sent');
+  const deletePath=`/branches/${created.id}/delete`,deleteBody={head_sha:reviewed.head_sha};
+  assert.equal((await dev.request('POST',deletePath,409,{body:deleteBody,key:randomUUID()})).result.code,'pull_request_not_merged');
   const mergeKey=randomUUID(),mergeBody={method:'squash',head_sha:reviewed.head_sha};
   const merged=(await dev.request('POST',mergePath,200,{body:mergeBody,key:mergeKey})).result;
   assert.equal(merged.action.status,'succeeded');assert.equal(merged.branch.pull_request.state,'merged');
@@ -177,6 +188,13 @@ function browser() {
   assert.equal((await dev.request('POST',mergePath,200,{body:mergeBody,key:mergeKey})).result.action.id,merged.action.id);
   const finished=(await dev.request('GET',mergePath,200)).result;
   assert.equal(finished.changes,null);assert.deepEqual(finished.checks,reviewed.checks);
+  await viewer.request('POST',deletePath,403,{body:deleteBody,key:randomUUID()});
+  const deleteKey=randomUUID();
+  const deleted=(await dev.request('POST',deletePath,200,{body:deleteBody,key:deleteKey})).result;
+  assert.equal(deleted.action.status,'succeeded');assert.ok(deleted.branch.deleted_at);assert.equal(deleted.branch.html_url,null);
+  assert.equal((await dev.request('POST',deletePath,200,{body:deleteBody,key:deleteKey})).result.action.id,deleted.action.id);
+  await owner.request('DELETE',`${channels}/discord`,204);
+  assert.deepEqual((await owner.request('GET',channels,200)).result.items,[]);
   await owner.request('GET',`${base}/branches?status=created`,200);
   await owner.request('GET',`${base}/activity?resource_type=branch`,200);
   // A second workspace is returned to manual membership so the browser can opt it into GitHub management.

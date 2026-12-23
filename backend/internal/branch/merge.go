@@ -22,6 +22,7 @@ import (
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/database/sqlc"
 	"refline/backend/internal/middleware"
+	"refline/backend/internal/notify"
 	"refline/backend/internal/repository"
 )
 
@@ -50,9 +51,11 @@ type PullRequestProvider interface {
 	PullRequestChanges(ctx context.Context, token, owner, repo string, number int64) (repository.Changes, error)
 	MergeMethods(ctx context.Context, token, owner, repo string) ([]string, error)
 	Checks(ctx context.Context, token, owner, repo, sha string) repository.Checks
+	BranchInUse(ctx context.Context, token, owner, repo, branch string) (bool, error)
+	DeleteBranchRef(ctx context.Context, token, owner, repo, branch string) error
 }
 
-// MergeService opens and merges pull requests for branches that Refline created.
+// MergeService opens and merges pull requests, and deletes merged branches, for branches that Refline created.
 type MergeService struct {
 	pool        *pgxpool.Pool
 	q           *sqlc.Queries
@@ -61,6 +64,7 @@ type MergeService struct {
 	branches    *CreationService
 	logger      *slog.Logger
 	sharedLimit *middleware.SharedLimit
+	notifier    *notify.Service
 }
 
 func NewMergeService(pool *pgxpool.Pool, access CreationAccess, provider PullRequestProvider, logger *slog.Logger) *MergeService {
@@ -69,6 +73,12 @@ func NewMergeService(pool *pgxpool.Pool, access CreationAccess, provider PullReq
 
 func (s *MergeService) WithSharedLimit(limit *middleware.SharedLimit) *MergeService {
 	s.sharedLimit = limit
+	return s
+}
+
+// WithNotifications sends due messages after a request. Without it, events are only stored.
+func (s *MergeService) WithNotifications(notifier *notify.Service) *MergeService {
+	s.notifier = notifier
 	return s
 }
 
@@ -98,6 +108,7 @@ func denied(err error) error {
 
 // subject is a branch that the actor may read, together with the evidence for that access.
 type subject struct {
+	actor  uuid.UUID
 	row    sqlc.Branch
 	task   sqlc.Task
 	proofs map[uuid.UUID]repository.Proof
@@ -125,7 +136,7 @@ func (s *MergeService) load(ctx context.Context, actor, id uuid.UUID) (*subject,
 	if err != nil {
 		return nil, err
 	}
-	b := &subject{row: row, task: task, target: target, proofs: map[uuid.UUID]repository.Proof{row.RepositoryID: target.Proof}}
+	b := &subject{actor: actor, row: row, task: task, target: target, proofs: map[uuid.UUID]repository.Proof{row.RepositoryID: target.Proof}}
 	if task.RepositoryID != row.RepositoryID {
 		proof, err := s.access.ReadableInstallation(ctx, actor, row.WorkspaceID, task.RepositoryID)
 		if err != nil {
@@ -292,6 +303,12 @@ func (s *MergeService) result(ctx context.Context, actor uuid.UUID, b *subject, 
 	if err := s.branches.checkReadContext(ctx, actor, b.task, b.proofs); err != nil {
 		return ActionResult{}, err
 	}
+	// Another request can have finished the action after this one read the branch.
+	row, err := s.q.FindMemberBranch(ctx, sqlc.FindMemberBranchParams{ActorID: actor, BranchID: b.row.ID})
+	if err != nil {
+		return ActionResult{}, notFound(err)
+	}
+	b.row = row
 	pulls, err := pullRequests(ctx, s.q, b.row.WorkspaceID, b.row.ID)
 	if err != nil {
 		return ActionResult{}, err
@@ -334,8 +351,12 @@ func (s *MergeService) reserve(ctx context.Context, actor uuid.UUID, b *subject,
 		return sqlc.BranchAction{}, false, err
 	}
 	if a.pull != nil {
-		if stored == nil || stored.ID != a.pull.ID || stored.State != "open" {
-			return sqlc.BranchAction{}, false, errPullNotOpen
+		state, refused := "open", errPullNotOpen
+		if a.kind == "delete" {
+			state, refused = "merged", errNotMerged
+		}
+		if stored == nil || stored.ID != a.pull.ID || stored.State != state {
+			return sqlc.BranchAction{}, false, refused
 		}
 		pullID = pgtype.UUID{Bytes: a.pull.ID, Valid: true}
 	} else if stored != nil && stored.State == "open" {
@@ -372,7 +393,7 @@ func (s *MergeService) record(ctx context.Context, b *subject, action *sqlc.Bran
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := s.q.WithTx(tx)
-	if _, err := q.LockBranch(ctx, sqlc.LockBranchParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID}); err != nil {
+	if b.row, err = q.LockBranch(ctx, sqlc.LockBranchParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID}); err != nil {
 		return nil, nil, err
 	}
 	var stored *sqlc.PullRequest
@@ -405,6 +426,12 @@ func (s *MergeService) record(ctx context.Context, b *subject, action *sqlc.Bran
 		err = b.recordActivity(ctx, q, finished.RequestedBy, "branch.pr_opened", "success", stored.Number)
 	case finished.Kind == "merge" && finished.Status == "failed":
 		err = b.recordActivity(ctx, q, finished.RequestedBy, "branch.merge_failed", "failure", 0)
+	case finished.Kind == "delete" && finished.Status == "succeeded":
+		if b.row, err = q.MarkBranchDeleted(ctx, sqlc.MarkBranchDeletedParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID}); err == nil {
+			err = b.recordActivity(ctx, q, finished.RequestedBy, "branch.deleted", "success", 0)
+		}
+	case finished.Kind == "delete" && finished.Status == "failed":
+		err = b.recordActivity(ctx, q, finished.RequestedBy, "branch.delete_failed", "failure", 0)
 	}
 	if err != nil {
 		return nil, nil, err
@@ -503,6 +530,9 @@ func savePull(ctx context.Context, q *sqlc.Queries, b *subject, pull repository.
 	}
 	if stored.State == "merged" && previous.State != "merged" {
 		if err := b.recordActivity(ctx, q, uuid.UUID(stored.MergedBy.Bytes), "branch.merged", "success", stored.Number); err != nil {
+			return nil, err
+		}
+		if err := notify.Enqueue(ctx, q, "merged", stored.ID); err != nil {
 			return nil, err
 		}
 	}

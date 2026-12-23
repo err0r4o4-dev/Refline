@@ -104,15 +104,16 @@ Use bounded provider requests. Persist operation state across restart. Retry onl
 
 ## Pull requests and merging
 
-Planned for Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) holds the full behavior.
+Implemented in Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) holds the full behavior.
 
 - Refline merges only through a pull request from a branch it created into that branch's recorded base.
 - Opening, merging and deleting each follow the branch creation pattern: check access, reserve a durable action, call GitHub once, then record the confirmed result. A branch can have only one pending or unknown action.
 - A merge request carries the head SHA the user reviewed, so GitHub rejects it if the branch has moved.
 - An unknown result is reconciled by reading GitHub. A repeated merge cannot apply twice.
 - Signed `pull_request` events (opened, reopened, synchronize, closed) update the pull request of every matching branch in an active repository. A match needs the same installation, repository, branch and base, a head in the same repository, and a pull request newer than the branch. A merge is final, and an older report never replaces a newer one. Opening the merge view corrects a missed event. A direct push without a pull request is not detected.
-- Notifications use a PostgreSQL outbox. The backend has no background worker, so retries run during later webhook deliveries and merge requests.
-- The GitHub App needs Pull requests write, Contents write, Checks read and Commit statuses read, plus the `pull_request` and `check_suite` events. None of these is verified against a live App.
+- A branch is deleted only after its pull request is merged and while its head is still the merged commit. The default branch and a branch used by another open pull request are refused.
+- Notifications use a PostgreSQL outbox. An event stores its messages in its own transaction, and the request sends them after the commit. The backend has no background worker, so retries run during later webhook deliveries and merge requests.
+- The GitHub App needs Pull requests write, Contents write, Checks read and Commit statuses read, plus the `pull_request` and `check_suite` events. The live App is not subscribed to either event yet (checked 2026-12-24).
 
 ## Naming policy
 

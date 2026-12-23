@@ -41,6 +41,9 @@
       "name": "Branches"
     },
     {
+      "name": "Notifications"
+    },
+    {
       "name": "Activity"
     },
     {
@@ -2287,6 +2290,83 @@
         }
       }
     },
+    "/branches/{branch_id}/delete": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "operationId": "deleteBranch",
+        "summary": "Delete a merged branch on GitHub",
+        "description": "Explicit user action. Refused when the branch is not merged, has newer commits, is the default branch or is used by another open pull request. A branch that is already gone is recorded as deleted. An uncertain provider result is persisted and never repeated automatically.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BranchId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchDelete"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed deletion or confirmed failure, including a replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Pending or uncertain external outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/workspaces/{workspace_id}/branches": {
       "get": {
         "tags": [
@@ -2827,6 +2907,229 @@
                     "pending_invitations",
                     "sent_invitations"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/workspaces/{workspace_id}/notifications": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "listNotificationChannels",
+        "summary": "List notification channels",
+        "description": "Owner and Admin only. The webhook URL is never returned.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannelList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/workspaces/{workspace_id}/notifications/{provider}": {
+      "put": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "saveNotificationChannel",
+        "summary": "Add or change a notification channel",
+        "description": "Owner and Admin only. Without a url the saved one is kept, so the first request must contain it. The URL is stored encrypted.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/NotificationProvider"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationChannelSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannel"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "removeNotificationChannel",
+        "summary": "Remove a notification channel",
+        "description": "Owner and Admin only. Also removes its waiting messages.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/NotificationProvider"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/workspaces/{workspace_id}/notifications/{provider}/test": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "testNotificationChannel",
+        "summary": "Send a test message",
+        "description": "Owner and Admin only. At most 5 per workspace and minute.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/NotificationProvider"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationTest"
                 }
               }
             }
@@ -4485,6 +4788,20 @@
           "head_sha"
         ]
       },
+      "BranchDelete": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "head_sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "Merged head that the user saw. The deletion is refused if the branch has moved."
+          }
+        },
+        "required": [
+          "head_sha"
+        ]
+      },
       "BranchActionResult": {
         "type": "object",
         "additionalProperties": false,
@@ -4839,6 +5156,134 @@
           "items",
           "next_cursor"
         ]
+      },
+      "NotificationProvider": {
+        "type": "string",
+        "enum": [
+          "discord",
+          "slack"
+        ]
+      },
+      "NotificationEvent": {
+        "type": "string",
+        "enum": [
+          "merged",
+          "conflict",
+          "ci_failed"
+        ]
+      },
+      "NotificationChannel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/NotificationProvider"
+          },
+          "events": {
+            "type": "array",
+            "maxItems": 3,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/NotificationEvent"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "disabled_reason": {
+            "description": "Why Refline turned the channel off: the provider denied the URL, the webhook is gone, or the stored URL cannot be read.",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "denied",
+                  "gone",
+                  "unreadable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url_saved_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "provider",
+          "events",
+          "enabled",
+          "disabled_reason",
+          "url_saved_at"
+        ]
+      },
+      "NotificationChannelList": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/NotificationChannel"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "NotificationChannelSave": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "writeOnly": true,
+            "description": "Incoming webhook URL of discord.com or hooks.slack.com. Never returned."
+          },
+          "events": {
+            "type": "array",
+            "maxItems": 3,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/NotificationEvent"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "events",
+          "enabled"
+        ]
+      },
+      "NotificationTest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "failed",
+              "disabled"
+            ],
+            "description": "disabled means that the URL no longer works and Refline turned the channel off."
+          },
+          "channel": {
+            "$ref": "#/components/schemas/NotificationChannel"
+          }
+        },
+        "required": [
+          "result",
+          "channel"
+        ]
       }
     },
     "responses": {
@@ -5024,6 +5469,14 @@
           "type": "string",
           "format": "uuid",
           "description": "Internal UUID v7."
+        }
+      },
+      "NotificationProvider": {
+        "name": "provider",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/NotificationProvider"
         }
       }
     }

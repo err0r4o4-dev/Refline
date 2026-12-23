@@ -504,6 +504,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branch_id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete a merged branch on GitHub
+         * @description Explicit user action. Refused when the branch is not merged, has newer commits, is the default branch or is used by another open pull request. A branch that is already gone is recorded as deleted. An uncertain provider result is persisted and never repeated automatically.
+         */
+        post: operations["deleteBranch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{workspace_id}/branches": {
         parameters: {
             query?: never;
@@ -623,6 +643,70 @@ export interface paths {
         put?: never;
         /** Let an owner opt an existing workspace into GitHub-managed membership. With apply false it only previews the effect. */
         post: operations["enableGitHubManagement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspace_id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List notification channels
+         * @description Owner and Admin only. The webhook URL is never returned.
+         */
+        get: operations["listNotificationChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspace_id}/notifications/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add or change a notification channel
+         * @description Owner and Admin only. Without a url the saved one is kept, so the first request must contain it. The URL is stored encrypted.
+         */
+        put: operations["saveNotificationChannel"];
+        post?: never;
+        /**
+         * Remove a notification channel
+         * @description Owner and Admin only. Also removes its waiting messages.
+         */
+        delete: operations["removeNotificationChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspace_id}/notifications/{provider}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test message
+         * @description Owner and Admin only. At most 5 per workspace and minute.
+         */
+        post: operations["testNotificationChannel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1082,6 +1166,10 @@ export interface components {
             /** @description Head that the user reviewed. The merge is refused if the branch has moved. */
             head_sha: string;
         };
+        BranchDelete: {
+            /** @description Merged head that the user saw. The deletion is refused if the branch has moved. */
+            head_sha: string;
+        };
         BranchActionResult: {
             action: components["schemas"]["BranchAction"];
             branch: components["schemas"]["Branch"];
@@ -1149,6 +1237,36 @@ export interface components {
         ActivityPage: {
             items: components["schemas"]["Activity"][];
             next_cursor: string | null;
+        };
+        /** @enum {string} */
+        NotificationProvider: "discord" | "slack";
+        /** @enum {string} */
+        NotificationEvent: "merged" | "conflict" | "ci_failed";
+        NotificationChannel: {
+            provider: components["schemas"]["NotificationProvider"];
+            events: components["schemas"]["NotificationEvent"][];
+            enabled: boolean;
+            /** @description Why Refline turned the channel off: the provider denied the URL, the webhook is gone, or the stored URL cannot be read. */
+            disabled_reason: ("denied" | "gone" | "unreadable") | null;
+            /** Format: date-time */
+            url_saved_at: string;
+        };
+        NotificationChannelList: {
+            items: components["schemas"]["NotificationChannel"][];
+        };
+        NotificationChannelSave: {
+            /** @description Incoming webhook URL of discord.com or hooks.slack.com. Never returned. */
+            url?: string;
+            events: components["schemas"]["NotificationEvent"][];
+            enabled: boolean;
+        };
+        NotificationTest: {
+            /**
+             * @description disabled means that the URL no longer works and Refline turned the channel off.
+             * @enum {string}
+             */
+            result: "sent" | "failed" | "disabled";
+            channel: components["schemas"]["NotificationChannel"];
         };
     };
     responses: {
@@ -1238,6 +1356,7 @@ export interface components {
         RepositoryId: string;
         TaskId: string;
         BranchId: string;
+        NotificationProvider: components["schemas"]["NotificationProvider"];
     };
     requestBodies: never;
     headers: never;
@@ -2570,6 +2689,54 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    deleteBranch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable UUID for an intended operation. Replay with the same input resolves the stored operation. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                branch_id: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchDelete"];
+            };
+        };
+        responses: {
+            /** @description Confirmed deletion or confirmed failure, including a replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            /** @description Pending or uncertain external outcome */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     listWorkspaceBranches: {
         parameters: {
             query?: {
@@ -2823,6 +2990,140 @@ export interface operations {
                             new_role: string | null;
                         }[];
                     };
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listNotificationChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannelList"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    saveNotificationChannel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+                provider: components["parameters"]["NotificationProvider"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationChannelSave"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannel"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    removeNotificationChannel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+                provider: components["parameters"]["NotificationProvider"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    testNotificationChannel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+                provider: components["parameters"]["NotificationProvider"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTest"];
                 };
             };
             400: components["responses"]["InvalidInput"];

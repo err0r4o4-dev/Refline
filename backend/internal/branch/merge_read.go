@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/database/sqlc"
+	"refline/backend/internal/notify"
 	"refline/backend/internal/repository"
 )
 
@@ -101,6 +102,14 @@ func (s *MergeService) reconcile(ctx context.Context, b *subject) error {
 		if b.state(pull) == "merged" {
 			o.status = "succeeded"
 		}
+	case "delete":
+		head, err := s.head(ctx, b)
+		if err != nil {
+			return err
+		}
+		if head == "" {
+			o.status = "succeeded"
+		}
 	default:
 		return nil
 	}
@@ -174,6 +183,12 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 			view.Mergeability = "conflict"
 			if *pull.Mergeable {
 				view.Mergeability = "clean"
+			}
+		}
+		if view.Mergeability == "conflict" && stored != nil {
+			// GitHub sends no event for a conflict, so reading it here is the only chance to report it.
+			if err := notify.Enqueue(ctx, s.q, "conflict", stored.ID); err != nil {
+				s.logger.Warn("conflict notification not stored", "branch", b.row.ID)
 			}
 		}
 		var methodsErr, changesErr error

@@ -34,7 +34,7 @@ const followInterval=10000;
 
 function failure(code:string|null) {return explain(new APIError(409,'merge.error.github_rejected',code??''));}
 
-export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,onDone,onChanged,onDismiss}:{branch:BranchOperation;task:Task;remaining:number;canWrite:boolean;profile:Profile;onProfile:(profile:Profile)=>void;onDone:()=>void;onChanged:()=>Promise<void>;onDismiss:()=>void}) {
+export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,onDone,onDelete,onChanged,onDismiss}:{branch:BranchOperation;task:Task;remaining:number;canWrite:boolean;profile:Profile;onProfile:(profile:Profile)=>void;onDone:()=>void;onDelete:(branch:BranchOperation)=>void;onChanged:()=>Promise<void>;onDismiss:()=>void}) {
   const t=useT();
   const client=useQueryClient();
   const path=`branches/${branch.id}/merge`;
@@ -189,6 +189,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         {link&&<a className="secondary-button" href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/>{t(view.mergeability==='conflict'?'merge.resolveOnGithub':'merge.viewPullRequest')}</a>}
         {state==='unresolved'&&<button type="button" className="secondary-button" disabled={query.isFetching} onClick={()=>void reload()}>{query.isFetching&&spinner}{t('branchOp.check')}</button>}
         {canWrite&&state==='open'&&<button type="button" className="primary-button" aria-busy={!!busy} disabled={!!busy||query.isFetching||view.mergeability!=='clean'||!method} onClick={()=>{if(method)void submit({path:'merge',body:{method,head_sha:view.head_sha}});}}>{busy&&spinner}{busy?t('merge.merging'):t('merge.confirm',{base})}</button>}
+        {canWrite&&state==='merged'&&!current.deleted_at&&<button type="button" className="secondary-button" onClick={()=>onDelete(current)}><Icon name="trash"/>{t('deleteBranch.action')}</button>}
         {canWrite&&state==='merged'&&task.status!=='done'&&<button type="button" className="primary-button" onClick={onDone}><Icon name="check"/>{t('merge.moveDone')}</button>}
       </div>
     </div>}
