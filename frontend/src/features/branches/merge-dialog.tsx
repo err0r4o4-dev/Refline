@@ -3,7 +3,7 @@
 import { useQuery,useQueryClient } from '@tanstack/react-query';
 import { useEffect,useRef,useState } from 'react';
 import { Dialog } from '@/components/dialog';
-import { Icon } from '@/components/icon';
+import { Icon,type IconName } from '@/components/icon';
 import { LoadingState } from '@/components/loading-state';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
@@ -16,11 +16,15 @@ import { githubURL,isSafeName,switchCommand,type BranchOperation } from './branc
 
 type MergeView=components['schemas']['MergeView'];
 type MergeChanges=components['schemas']['MergeChanges'];
+type MergeChecks=components['schemas']['MergeChecks'];
 type ActionResult=components['schemas']['BranchActionResult'];
 type Method=components['schemas']['BranchMerge']['method'];
 type Change={path:'pull-request';body:components['schemas']['PullRequestCreate']}|{path:'merge';body:components['schemas']['BranchMerge']};
 
 const methodKeys:Record<Method,MessageKey>={merge:'merge.method.merge',squash:'merge.method.squash',rebase:'merge.method.rebase'};
+const checkKeys:Record<MergeChecks['state'],MessageKey>={failed:'merge.ci.failed',running:'merge.ci.running',passed:'merge.ci.passed',none:'merge.ci.none',unavailable:'merge.ci.unavailable'};
+const checkIcons:Record<MergeChecks['state'],IconName>={failed:'close',running:'clock',passed:'check',none:'info',unavailable:'info'};
+const checkItemKeys:Record<MergeChecks['items'][number]['state'],MessageKey>={failed:'merge.ci.item.failed',running:'merge.ci.item.running',passed:'merge.ci.item.passed'};
 // Conventional Commits has no hotfix type and shortens feature. The other task types already match.
 function pullRequestTitle({task_type:type,display_id,title}:Task) {
   const prefix=type==='feature'?'feat: ':type==='hotfix'?'fix: ':type?`${type}: `:'';
@@ -69,6 +73,8 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const checking=state==='open'&&view?.mergeability==='checking';
   const method=chosen&&view?.methods.includes(chosen)?chosen:view?.methods[0];
   const link=githubURL(pull?.html_url);
+  const checks=state==='open'?view?.checks:null;
+  const checksDenied=checks?.state==='unavailable'&&checks.denied;
   const local=switchCommand(current);
 
   // Reading the view can discover a change made on GitHub, so the lists behind the dialog need it too.
@@ -94,8 +100,12 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         const next=await api<MergeView>(`${path}?changes=false`);
         if(!active)return;
         const previous=client.getQueryData<MergeView>(key.split('/'));
-        if(previous?.head_sha===next.head_sha)client.setQueryData<MergeView>(key.split('/'),{...next,changes:previous.changes});
-        else await client.invalidateQueries({queryKey:key.split('/')});
+        if(previous?.head_sha===next.head_sha)client.setQueryData<MergeView>(key.split('/'),{...next,changes:previous.changes,checks:previous.checks});
+        else{
+          // The shown CI result belongs to the previous head.
+          client.setQueryData<MergeView>(key.split('/'),old=>old&&{...old,checks:null});
+          await client.invalidateQueries({queryKey:key.split('/')});
+        }
       }catch{if(active)setStalled(true);}
       finally{running=false;}
     },pollInterval);
@@ -124,7 +134,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
       if(action.status==='failed')setError(failure(action.error_code));
       known.current=result.branch.pull_request?.state;
       await onChanged();
-      if(change.path==='merge'&&action.status==='succeeded')client.setQueryData<MergeView>(queryKey,old=>old&&{...old,branch:result.branch,action,mergeability:'none',methods:[],changes:null});
+      if(change.path==='merge'&&action.status==='succeeded')client.setQueryData<MergeView>(queryKey,old=>old&&{...old,branch:result.branch,action,mergeability:'none',methods:[],changes:null,checks:null});
       else if(action.status==='unknown'||action.status==='pending')client.setQueryData<MergeView>(queryKey,old=>old&&{...old,branch:result.branch,action});
       else{setStalled(false);await query.refetch();}
     }catch(reason){
@@ -164,6 +174,8 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         {local&&isSafeName(base)&&<><p className="item-meta">{t('merge.conflictLocal')}</p><pre className="branch-command"><code>{`${local}\ngit merge origin/${base}`}</code></pre></>}
       </div>}
       {view.changes&&view.changes.total_commits>0&&<Changes changes={view.changes}/>}
+      {checks&&<CheckResults checks={checks} canMerge={canWrite&&view.mergeability==='clean'&&!!view.methods.length}/>}
+      {checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
       {canWrite&&state==='none'&&view.mergeability==='none'&&!!view.head_sha&&view.changes?.total_commits!==0&&<form onSubmit={event=>{event.preventDefault();if(title.trim())void submit({path:'pull-request',body:{title:title.trim()}});}}>
         <label htmlFor="pull-request-title">{t('merge.prTitle')}</label>
         <input id="pull-request-title" value={title} maxLength={256} disabled={!!busy} autoComplete="off" onChange={event=>setTitle(event.target.value)}/>
@@ -173,10 +185,10 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         <select id="merge-method" value={method} disabled={!!busy} onChange={event=>setChosen(event.target.value as Method)}>{view.methods.map(value=><option key={value} value={value}>{t(methodKeys[value])}</option>)}</select></>}
       {canWrite&&state==='open'&&!view.methods.length&&<p className="item-meta">{t('merge.noMethods')}</p>}
       <RequestError error={error??(query.error&&explain(query.error))}/>
-      {mayNeedApproval(error??query.error)&&<AppApproval branch={current} userId={profile.user.id}/>}
+      {mayNeedApproval(error??query.error)&&!checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
       <div className="dialog-actions">
         {link&&<a className="secondary-button" href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/>{t(view.mergeability==='conflict'?'merge.resolveOnGithub':'merge.viewPullRequest')}</a>}
-        {(state==='unresolved'||stalled||view.mergeability==='conflict')&&<button type="button" className="secondary-button" disabled={query.isFetching} onClick={()=>void reload()}>{query.isFetching&&spinner}{t(state==='unresolved'?'branchOp.check':'merge.checkAgain')}</button>}
+        {(state==='unresolved'||stalled||view.mergeability==='conflict'||checks?.state==='running')&&<button type="button" className="secondary-button" disabled={query.isFetching} onClick={()=>void reload()}>{query.isFetching&&spinner}{t(state==='unresolved'?'branchOp.check':'merge.checkAgain')}</button>}
         {canWrite&&state==='open'&&<button type="button" className="primary-button" aria-busy={!!busy} disabled={!!busy||query.isFetching||view.mergeability!=='clean'||!method} onClick={()=>{if(method)void submit({path:'merge',body:{method,head_sha:view.head_sha}});}}>{busy&&spinner}{busy?t('merge.merging'):t('merge.confirm',{base})}</button>}
         {canWrite&&state==='merged'&&task.status!=='done'&&<button type="button" className="primary-button" onClick={onDone}><Icon name="check"/>{t('merge.moveDone')}</button>}
       </div>
@@ -208,6 +220,27 @@ function AppApproval({branch,userId}:{branch:BranchOperation;userId:string}) {
     </div>}
     {copied!==null&&<p role="status" className="item-meta">{t(copied?'merge.approval.copied':'merge.approval.copyManual')}</p>}
     {copied===false&&<pre className="branch-command"><code>{install.data}</code></pre>}
+  </div>;
+}
+
+function secureLink(value:string|null) {
+  if(!value)return null;
+  try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password?url.href:null;}
+  catch{return null;}
+}
+
+// CI informs the decision. Whether it is required is up to the branch protection on GitHub.
+function CheckResults({checks,canMerge}:{checks:MergeChecks;canMerge:boolean}) {
+  const t=useT();
+  const {state,total,items}=checks;
+  const text=t(checkKeys[state],{failed:items.filter(item=>item.state==='failed').length,total});
+  const hint=canMerge&&(state==='failed'?'merge.ci.failedHint':state==='running'&&'merge.ci.runningHint');
+  const summary=<span className="merge-checks-summary" data-tone={state==='failed'?'danger':state==='passed'?'success':undefined}><Icon name={checkIcons[state]}/><span>{hint?`${text} ${t(hint)}`:text}</span></span>;
+  return <div className="merge-checks" aria-live="polite" key={state}>
+    {!items.length?<p>{summary}</p>:<details className="merge-changes" open={state==='failed'}><summary>{summary}</summary>
+      <ul>{items.map((item,index)=>{const href=secureLink(item.url);return <li key={index}>{href?<a href={href} target="_blank" rel="noreferrer">{item.name}</a>:<span>{item.name}</span>}<span className="item-meta">{t(checkItemKeys[item.state])}</span></li>;})}</ul>
+      {total>items.length&&<p className="item-meta">{t('merge.truncated',{shown:items.length})}</p>}
+    </details>}
   </div>;
 }
 

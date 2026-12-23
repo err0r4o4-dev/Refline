@@ -125,11 +125,12 @@ Step 1 is implemented and verified with fake providers only; it is not committed
 
 Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step-2-ci-results.md).
 
-- [ ] Read check runs and commit statuses from GitHub, and never report an unreadable or partial result as passed
-- [ ] Add the CI result to the merge view and the OpenAPI contract
-- [ ] Show passed, failed and running checks before merging; warn on failure and respect GitHub branch protection
-- [ ] Lead users to the approval page when the App may not read CI results
-- [ ] Verify in the browser, then on a live pull request after the App permissions are approved
+- [x] Read check runs and commit statuses from GitHub, and never report an unreadable or partial result as passed
+- [x] Add the CI result to the merge view and the OpenAPI contract
+- [x] Show passed, failed and running checks before merging; warn on failure and respect GitHub branch protection
+- [x] Lead users to the approval page when the App may not read CI results
+- [x] Verify in the browser with fake providers ([evidence](docs/PHASE_10_REVIEW.md))
+- [ ] Verify on a live pull request after the App permissions are approved
 
 ### Step 3 — Merges made outside Refline
 

@@ -42,3 +42,19 @@ type Changes struct {
 	TotalFiles     int           `json:"total_files"`
 	FilesTruncated bool          `json:"files_truncated"`
 }
+
+// Check is one check run or commit status. State is failed, running or passed.
+type Check struct {
+	Name  string  `json:"name"`
+	State string  `json:"state"`
+	URL   *string `json:"url"`
+}
+
+// Checks is the CI result of one commit. State is failed, running, passed, none or unavailable.
+type Checks struct {
+	State string `json:"state"`
+	// Denied means that GitHub refused a read, so the App may lack a permission.
+	Denied bool    `json:"denied"`
+	Total  int     `json:"total"`
+	Items  []Check `json:"items"`
+}

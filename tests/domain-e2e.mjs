@@ -155,7 +155,7 @@ function browser() {
   assert.equal(created.pull_request,null);
   const mergePath=`/branches/${created.id}/merge`,openPath=`/branches/${created.id}/pull-request`;
   const before=(await viewer.request('GET',mergePath,200)).result;
-  assert.equal(before.mergeability,'none');assert.equal(before.changes.total_commits,1);
+  assert.equal(before.mergeability,'none');assert.equal(before.checks,null);assert.equal(before.changes.total_commits,1);
   await viewer.request('POST',openPath,403,{body:{title:'Login'},key:randomUUID()});
   await dev.request('POST',openPath,400,{body:{title:' '},key:randomUUID()});
   const openKey=randomUUID();
@@ -164,7 +164,9 @@ function browser() {
   await dev.request('POST',openPath,200,{body:{title:'REF-001 Fix login'},key:openKey});
   const reviewed=(await dev.request('GET',mergePath,200)).result;
   assert.equal(reviewed.mergeability,'clean');assert.deepEqual(reviewed.methods,['merge','squash']);
-  assert.equal((await dev.request('GET',`${mergePath}?changes=false`,200)).result.changes,null);
+  assert.deepEqual(reviewed.checks,{state:'passed',denied:false,total:1,items:[{name:'build',state:'passed',url:null}]});
+  const polled=(await dev.request('GET',`${mergePath}?changes=false`,200)).result;
+  assert.equal(polled.changes,null);assert.equal(polled.checks,null);
   await viewer.request('POST',mergePath,403,{body:{method:'merge',head_sha:reviewed.head_sha},key:randomUUID()});
   const moved=(await dev.request('POST',mergePath,409,{body:{method:'merge',head_sha:'f'.repeat(40)},key:randomUUID()})).result;
   assert.equal(moved.code,'head_changed');

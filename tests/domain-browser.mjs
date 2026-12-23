@@ -104,6 +104,10 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     const response=await fetch(`${fixtureOrigin}/mergeable?value=${value}`,{method:'POST',signal:AbortSignal.timeout(5000)});
     assert.equal(response.status,204);
   }
+  async function ci(state) {
+    const response=await fetch(`${fixtureOrigin}/checks?state=${state}`,{method:'POST',signal:AbortSignal.timeout(5000)});
+    assert.equal(response.status,204);
+  }
   // One branch from its first pull request, through a conflict, to a merge that finishes the task.
   async function mergeBranch(title) {
     const board=async()=>{await navigate(`${workspace}/board`);await openTask(title);};
@@ -121,6 +125,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await click('Merge');
     await click('Open pull request');
     await dialogSays('No conflicts with main.');
+    await dialogSays('CI passed.');
     assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must stay in the dialog when its content changes');
     assert.equal(pullPosts.length,1);
     await shot('merge-clean');
@@ -133,6 +138,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.ok(await evaluate(`!(${button('Merge into main')})&&!document.querySelector('#merge-method')`),'Viewer must not have merge controls');
     await login('browserdev');
     await mergeable(false);
+    await ci('failed');
     for(const [name,width,height,mobile] of [['1280',1280,800,false],['390',390,844,true],['360',360,740,true]])for(const locale of ['en','th'])for(const theme of ['light','dark']) {
       await size(width,height,mobile);
       await send('Network.setCookie',{name:'refline-locale',value:locale,url:origin});
@@ -144,6 +150,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
       await evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)};true`);
       await delay(250);
       assert.ok((await evaluate(commands)).endsWith('git switch fix/002-browser\ngit merge origin/main'),'conflict guidance names both branches');
+      assert.equal(await evaluate(`${openDialog}.querySelector('.merge-checks a')?.innerText`),'lint',`${name} ${locale} ${theme}: the failed check is listed`);
       assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: merge dialog overflows`);
       await shot(`merge-conflict-${name}-${locale}-${theme}`);
     }
@@ -163,7 +170,12 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.ok(full.includes('opacity')&&full.includes('translate'),`motion animates ${full}`);
     assert.ok(await evaluate(`[...${openDialog}.querySelectorAll('button')].find(item=>item.textContent.trim()==='Merge into main').disabled`),'a conflict must block the merge');
     await mergeable(true);
+    await ci('running');
     await click('Check again');
+    await dialogSays('CI is still running.');
+    await ci('failed');
+    await click('Check again');
+    await dialogSays('CI failed: 1 of 2. You can still merge.');
     const merge=button('Merge into main');await waitFor(`!!(${merge})`);
     await evaluate(`(()=>{const target=${merge};target.click();target.click();return true})()`);
     await dialogSays('Merged into main.');

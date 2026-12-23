@@ -11,14 +11,16 @@ import { MergeDialog } from './merge-dialog';
 type View=components['schemas']['MergeView'];
 type Result=components['schemas']['BranchActionResult'];
 type Pull=components['schemas']['PullRequest'];
+type Checks=components['schemas']['MergeChecks'];
 
 const head='1'.repeat(40),next='2'.repeat(40);
 const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null};
 const pull:Pull={number:7,state:'open',head_sha:head,html_url:'https://github.com/acme/api/pull/7',merged_at:null,merged_by:null};
 const merged:Pull={...pull,state:'merged',merged_at:'2026-12-21T00:00:00Z',merged_by:'user'};
 const changes={commits:[{sha:head,title:'<b>Add</b> login',author:'alice'}],files:[{path:'src/login.ts',status:'added',additions:3,deletions:1}],total_commits:1,total_files:1,files_truncated:false};
-const none:View={branch,action:null,head_sha:head,mergeability:'none',methods:[],changes};
-const open:View={branch:{...branch,pull_request:pull},action:null,head_sha:head,mergeability:'clean',methods:['squash','rebase'],changes};
+const none:View={branch,action:null,head_sha:head,mergeability:'none',methods:[],changes,checks:null};
+const passed:Checks={state:'passed',denied:false,total:1,items:[{name:'build',state:'passed',url:null}]};
+const open:View={branch:{...branch,pull_request:pull},action:null,head_sha:head,mergeability:'clean',methods:['squash','rebase'],changes,checks:passed};
 const result=(kind:'open_pr'|'merge',status:'succeeded'|'failed'|'unknown',pullRequest:Pull|null,error_code:string|null=null):Result=>({action:{id:'action',kind,status,error_code},branch:{...branch,pull_request:pullRequest}});
 const task={id:'task',display_id:'REF-024',title:'Fix login',status:'review'} as unknown as Task;
 const profile={user:{id:'user'},csrf_token:'csrf'} as Profile;
@@ -46,9 +48,10 @@ afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();});
 const calls=(method:string)=>fetcher.mock.calls.filter(([,options])=>options?.method===method);
 const keyOf=(call:Parameters<typeof fetch>)=>new Headers(call[1]?.headers).get('Idempotency-Key');
 const button=(name:string|RegExp)=>screen.getByRole<HTMLButtonElement>('button',{name});
-async function settle() {
-  for(let i=0;i<50&&screen.queryByText(/^Loading/);i++)await act(async()=>{await new Promise(resolve=>setTimeout(resolve,0));});
+async function until(done:()=>boolean) {
+  for(let i=0;i<50&&!done();i++)await act(async()=>{await new Promise(resolve=>setTimeout(resolve,0));});
 }
+const settle=()=>until(()=>!screen.queryByText(/^Loading/));
 async function show(view:Reply|View,props:Partial<Parameters<typeof MergeDialog>[0]>={}) {
   views.unshift(view instanceof Error||'body' in view?view as Reply:{body:view});
   render(<QueryClientProvider client={new QueryClient()}><MergeDialog branch={branch} task={task} remaining={0} canWrite profile={profile} {...callbacks} {...props}/></QueryClientProvider>);
@@ -294,6 +297,78 @@ it('explains a refusal by GitHub and allows a new attempt',async()=>{
 it('explains a missing App permission',async()=>{
   await show({status:409,body:{code:'github_permission_required',message:'denied'}});
   expect(screen.getByRole('alert').textContent).toContain('owner of the GitHub App installation');
+});
+
+it.each<[string,Checks,string]>([
+  ['passed',passed,'CI passed.'],
+  ['failed',{state:'failed',denied:false,total:3,items:[{name:'lint',state:'failed',url:null},{name:'build',state:'passed',url:null},{name:'e2e',state:'passed',url:null}]},'CI failed: 1 of 3. You can still merge.'],
+  ['running',{state:'running',denied:false,total:1,items:[{name:'build',state:'running',url:null}]},'CI is still running. You can wait or merge now.'],
+  ['none',{state:'none',denied:false,total:0,items:[]},'This commit has no CI checks.'],
+  ['unavailable',{state:'unavailable',denied:false,total:0,items:[]},'Could not read the CI result. Check it on GitHub before merging.'],
+])('explains CI without blocking the merge: %s',async(_,checks,text)=>{
+  await show({...open,checks});
+  expect(screen.getByText(text)).toBeTruthy();
+  expect(button('Merge into main').disabled).toBe(false);
+  expect(screen.queryByRole('link',{name:'Open approval page on GitHub'})).toBeNull();
+});
+
+it('does not promise a merge that is not possible',async()=>{
+  const checks:Checks={state:'failed',denied:false,total:1,items:[{name:'lint',state:'failed',url:null}]};
+  await show({...open,mergeability:'conflict',checks});
+  expect(screen.getByText('CI failed: 1 of 1.')).toBeTruthy();
+  cleanup();views=[];
+  await show({...open,checks:{...checks,state:'running'}},{canWrite:false});
+  expect(screen.getByText('CI is still running.')).toBeTruthy();
+});
+
+it('names failed checks literally and links only to https',async()=>{
+  await show({...open,checks:{state:'failed',denied:false,total:2,items:[{name:'<b>lint</b>',state:'failed',url:'https://ci.test/1'},{name:'unit',state:'failed',url:'javascript:alert(1)'}]}});
+  expect(screen.getByRole('link',{name:'<b>lint</b>'}).getAttribute('href')).toBe('https://ci.test/1');
+  expect(screen.getByText('unit')).toBeTruthy();
+  expect(screen.queryByRole('link',{name:'unit'})).toBeNull();
+});
+
+it('leads to the approval page when the App may not read CI',async()=>{
+  await show({...open,checks:{state:'unavailable',denied:true,total:0,items:[]}});
+  expect(screen.getByRole('link',{name:'Open approval page on GitHub'}).getAttribute('href')).toBe(approvalURL);
+  expect(button('Merge into main').disabled).toBe(false);
+});
+
+it('checks a running CI result again on request',async()=>{
+  await show({...open,checks:{state:'running',denied:false,total:1,items:[{name:'build',state:'running',url:null}]}});
+  views=[{body:open}];
+  await click('Check again');
+  expect(fetcher.mock.calls.at(-1)?.[0]).toBe('/api/v1/branches/branch/merge');
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Check again'})).toBeNull();
+});
+
+it('keeps the CI result while polling and drops it when the head changes',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show({...open,mergeability:'checking'});
+  const poll=async()=>{await act(async()=>{vi.advanceTimersByTime(2000);await new Promise(resolve=>setTimeout(resolve,0));});};
+  views=[{body:{...open,mergeability:'checking',changes:null,checks:null}}];
+  await poll();
+  await until(()=>fetcher.mock.calls.length===2);
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+  let answer:(response:Response)=>void=()=>{};
+  fetcher.mockImplementation(async input=>String(input).endsWith('changes=false')?Response.json({...open,mergeability:'checking',head_sha:next,changes:null,checks:null}):new Promise(resolve=>{answer=resolve;}));
+  await poll();
+  await until(()=>!screen.queryByText('CI passed.'));
+  expect(screen.queryByText('CI passed.')).toBeNull();
+  await act(async()=>{answer(Response.json({...open,head_sha:next,checks:{...passed,state:'none',total:0,items:[]}}));await new Promise(resolve=>setTimeout(resolve,0));});
+  await until(()=>!!screen.queryByText('This commit has no CI checks.'));
+  expect(screen.getByText('This commit has no CI checks.')).toBeTruthy();
+});
+
+it('shows no CI section without an open pull request',async()=>{
+  await show({...none,checks:passed});
+  expect(screen.queryByText('CI passed.')).toBeNull();
+  cleanup();views=[];
+  await show(open);
+  posts=[{body:result('merge','succeeded',merged)}];
+  await click('Merge into main');
+  expect(screen.queryByText('CI passed.')).toBeNull();
 });
 
 it('shows a viewer the changes without actions',async()=>{

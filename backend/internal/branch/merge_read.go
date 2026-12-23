@@ -34,7 +34,12 @@ type MergeView struct {
 	Mergeability string              `json:"mergeability"`
 	Methods      []string            `json:"methods"`
 	Changes      *repository.Changes `json:"changes"`
+	// Checks is the CI result of HeadSHA. It is nil without an open pull request or without changes.
+	Checks *repository.Checks `json:"checks"`
 }
+
+// checksTimeout leaves time for the rest of the view when CI results are slow.
+const checksTimeout = 4 * time.Second
 
 func pullRequests(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, branches ...uuid.UUID) (map[uuid.UUID]sqlc.PullRequest, error) {
 	rows, err := q.CurrentPullRequests(ctx, sqlc.CurrentPullRequestsParams{WorkspaceID: workspace, BranchIds: branches})
@@ -145,6 +150,12 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 				listed.TotalCommits, listed.TotalFiles = max(pull.Commits, len(listed.Commits)), max(pull.Files, len(listed.Files))
 				listed.FilesTruncated = listed.TotalFiles > len(listed.Files)
 				view.Changes = &listed
+			})
+			group.Go(func() {
+				ctx, cancel := context.WithTimeout(ctx, checksTimeout)
+				defer cancel()
+				checks := s.provider.Checks(ctx, token, owner, repo, pull.HeadSHA)
+				view.Checks = &checks
 			})
 		}
 		group.Wait()
