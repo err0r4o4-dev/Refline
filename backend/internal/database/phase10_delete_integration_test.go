@@ -348,6 +348,13 @@ func TestBranchDeletionDisposable(t *testing.T) {
 		f.exec(`INSERT INTO pull_requests(id,workspace_id,branch_id,repository_id,number,state,head_sha,provider_updated_at)
 			SELECT uuidv7(),workspace_id,id,repository_id,$2,'closed',$3,now() FROM branches WHERE id=$1`, id, f.pulls.next, headSHA)
 		setRef(id, refSHA)
+		// The dialog and the card must show the merge that the server decides by.
+		if view := f.view(t, id); view.Branch.PullRequest.State != "merged" || view.HeadSHA != headSHA || view.Changes != nil {
+			t.Fatalf("view = %+v", view)
+		}
+		if single, err := f.creation.Get(f.ctx, f.viewer.id, id); err != nil || single.PullRequest.State != "merged" {
+			t.Fatalf("branch = %+v, %v", single, err)
+		}
 		_, _, err := f.service.Delete(f.ctx, f.member.id, id, uuid.New(), refSHA, name(id))
 		wantCode(t, err, "branch_has_new_commits")
 		kept(t, id)

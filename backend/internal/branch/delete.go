@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/database/sqlc"
 	"refline/backend/internal/repository"
@@ -52,14 +51,10 @@ func (s *MergeService) merged(ctx context.Context, q *sqlc.Queries, row sqlc.Bra
 	if stored.State == "open" {
 		return nil, errInUse
 	}
-	pull, err := q.MergedPullRequest(ctx, sqlc.MergedPullRequestParams{WorkspaceID: row.WorkspaceID, BranchID: row.ID})
-	if errors.Is(err, pgx.ErrNoRows) {
+	if stored.State != "merged" {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	return &pull, nil
+	return stored, nil
 }
 
 // missedMerge records a merge that GitHub knows and Refline does not, even when a later pull request was closed.

@@ -89,7 +89,8 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
         attempt.current=null;
         // The branch may have changed on GitHub, or was deleted already.
         if(reason.status===409)await onChanged();
-        if(outdated(reason.code))await reload();
+        // The server can find a merge that the loaded commits did not show.
+        if(outdated(reason.code)||(!merged&&reason.code==='branch_has_new_commits'))await reload();
       }
       setError(explain(reason));
     }finally{pending.current=false;setBusy(false);}

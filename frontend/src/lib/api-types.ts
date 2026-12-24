@@ -1102,7 +1102,7 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
-            /** @description Open or most recent pull request of the branch. */
+            /** @description The open pull request of the branch, or else a merged one, or else the newest. */
             pull_request: components["schemas"]["PullRequest"] | null;
             deleted_at: string | null;
         };

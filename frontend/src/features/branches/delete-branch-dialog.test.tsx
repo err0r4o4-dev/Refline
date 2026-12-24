@@ -231,6 +231,16 @@ it('follows a merge that Refline had missed',async()=>{
   expect(bodyOf(0)).toEqual({head_sha:head});
 });
 
+it('shows the merge when the server finds one during the deletion',async()=>{
+  await unmerged([view(),view({branch,changes:null})]);
+  type('fix/024-login');
+  posts=[{status:409,body:{code:'branch_has_new_commits',message:'refused'}}];
+  await click('Delete branch');
+  expect(await screen.findByText(/already merged into main/)).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByRole('alert').textContent).toContain('commits that were not merged');
+});
+
 it.each([
   ['open',{branch:{...branch,pull_request:{...branch.pull_request!,state:'open' as const}},mergeability:'clean' as const}],
   ['moved to another base',{branch:{...branch,pull_request:{...branch.pull_request!,state:'closed' as const}},mergeability:'retargeted' as const}],

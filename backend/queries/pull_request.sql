@@ -57,13 +57,10 @@ ORDER BY b.id FOR UPDATE OF b;
 SELECT * FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND number = $3;
 
 -- name: CurrentPullRequests :many
+-- An open one, else a merged one, else the newest. A later pull request that was closed does not undo a merge.
 SELECT DISTINCT ON (branch_id) * FROM pull_requests
 WHERE workspace_id = sqlc.arg(workspace_id) AND branch_id = ANY(sqlc.arg(branch_ids)::uuid[])
-ORDER BY branch_id, (state = 'open') DESC, number DESC;
-
--- name: MergedPullRequest :one
--- A later pull request that was closed does not undo a merge.
-SELECT * FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND state = 'merged' ORDER BY number DESC LIMIT 1;
+ORDER BY branch_id, (state = 'open') DESC, (state = 'merged') DESC, number DESC;
 
 -- name: FindMemberIDByGitHubID :one
 SELECT u.id FROM users u JOIN workspace_members m ON m.user_id = u.id

@@ -84,7 +84,7 @@ type Operation struct {
 	CreatedBy    uuid.UUID `json:"created_by"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
-	// PullRequest is the open or most recent pull request of the branch.
+	// PullRequest is the open pull request of the branch, or else a merged one, or else the newest.
 	PullRequest *PullRequestView `json:"pull_request"`
 	DeletedAt   *time.Time       `json:"deleted_at"`
 }

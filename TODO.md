@@ -158,7 +158,8 @@ Implemented on 2026-12-25 and verified with fake providers only ([evidence](docs
 - [x] Task 5: pass the quality gates and the browser check
 - [x] Task 6 (approved): migration 00018 lets a deleted branch's name be used again
 - [x] Authorized independent review (2026-12-25, reading only): no critical finding. The important finding and five minor ones are fixed, and the fixes were not reviewed again
-- [ ] Decide on the two open minor findings: the dialog after a merge that is followed by a closed pull request, and the order of more than 100 commits
+- [x] Show a merge in the dialog and on the card when a later pull request was closed
+- [ ] Decide on the last open minor finding: with more than 100 unmerged commits, the dialog lists the oldest 100
 - [ ] Delete one empty and one unmerged branch live
 
 ### Step 5 — Discord and Slack notifications

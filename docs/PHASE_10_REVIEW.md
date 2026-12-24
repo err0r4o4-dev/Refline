@@ -181,7 +181,7 @@ A separate reviewer read the code on 2026-12-25 and ran nothing. It found no cri
 
 - Important, fixed: a missed merge stayed hidden when a later pull request was closed. A deletion now searches the closed pull requests of the branch, and stops if there are more than it can read.
 - Minor, fixed: a comparison without a total counted as "no commits"; a recorded deletion was offered again; opening a reopened pull request of an earlier branch was reported as a success; the dialog could call a creator a former member before the members were loaded; the rollback notes were incomplete.
-- Minor, open: if a recorded merge is followed by a closed pull request, the dialog shows the branch as unmerged. The server still decides correctly, so no work is lost, but the dialog can offer a deletion that is always refused.
+- Minor, fixed later on 2026-12-25 and not reviewed again: if a merge was followed by a closed pull request, the dialog showed the branch as unmerged and could offer a deletion that was always refused. The card, both dialogs and the server now all prefer an open pull request, then a merged one, then the newest.
 - Minor, open: with more than 100 unmerged commits, the dialog lists the oldest 100 and says that the list is cut. The count is correct.
 
 ### Open before production

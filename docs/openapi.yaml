@@ -4447,7 +4447,7 @@
             "format": "date-time"
           },
           "pull_request": {
-            "description": "Open or most recent pull request of the branch.",
+            "description": "The open pull request of the branch, or else a merged one, or else the newest.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PullRequest"

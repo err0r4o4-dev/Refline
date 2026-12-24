@@ -40,7 +40,7 @@ func (q *Queries) CloseSupersededPullRequests(ctx context.Context, arg CloseSupe
 const currentPullRequests = `-- name: CurrentPullRequests :many
 SELECT DISTINCT ON (branch_id) id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending FROM pull_requests
 WHERE workspace_id = $1 AND branch_id = ANY($2::uuid[])
-ORDER BY branch_id, (state = 'open') DESC, number DESC
+ORDER BY branch_id, (state = 'open') DESC, (state = 'merged') DESC, number DESC
 `
 
 type CurrentPullRequestsParams struct {
@@ -48,6 +48,7 @@ type CurrentPullRequestsParams struct {
 	BranchIds   []uuid.UUID
 }
 
+// An open one, else a merged one, else the newest. A later pull request that was closed does not undo a merge.
 func (q *Queries) CurrentPullRequests(ctx context.Context, arg CurrentPullRequestsParams) ([]PullRequest, error) {
 	rows, err := q.db.Query(ctx, currentPullRequests, arg.WorkspaceID, arg.BranchIds)
 	if err != nil {
@@ -350,40 +351,6 @@ func (q *Queries) LockBranchesForPullRequest(ctx context.Context, arg LockBranch
 		return nil, err
 	}
 	return items, nil
-}
-
-const mergedPullRequest = `-- name: MergedPullRequest :one
-SELECT id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND state = 'merged' ORDER BY number DESC LIMIT 1
-`
-
-type MergedPullRequestParams struct {
-	WorkspaceID uuid.UUID
-	BranchID    uuid.UUID
-}
-
-// A later pull request that was closed does not undo a merge.
-func (q *Queries) MergedPullRequest(ctx context.Context, arg MergedPullRequestParams) (PullRequest, error) {
-	row := q.db.QueryRow(ctx, mergedPullRequest, arg.WorkspaceID, arg.BranchID)
-	var i PullRequest
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.BranchID,
-		&i.RepositoryID,
-		&i.Number,
-		&i.State,
-		&i.HeadSha,
-		&i.MergeSha,
-		&i.MergedAt,
-		&i.MergedBy,
-		&i.ProviderUpdatedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.MergeChecks,
-		&i.MergeChecksAt,
-		&i.MergeMovePending,
-	)
-	return i, err
 }
 
 const reserveBranchAction = `-- name: ReserveBranchAction :one
