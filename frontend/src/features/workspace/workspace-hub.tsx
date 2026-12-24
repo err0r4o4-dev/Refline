@@ -18,6 +18,7 @@ import { OverviewPanel } from '../overview/overview-panel';
 import { TasksPanel } from '../tasks/tasks-panel';
 import type { Task } from '../tasks/task-model';
 import { useAccount } from './account-header';
+import { useKeptFocus } from './keep-focus';
 import { recordOpened } from './last-opened';
 import type { Section } from './sections';
 import { SettingsPanel } from './settings-panel';
@@ -34,6 +35,7 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initi
   const account=useAccount({profile,onProfile:setProfile});
   const workspaceList=usePages<Workspace>(['workspaces',profile.user.id],'workspaces');
   const workspace=useQuery({queryKey:['workspace',profile.user.id,id],queryFn:()=>api<Workspace>(`workspaces/${id}`)});
+  const main=useKeptFocus(id,section);
   const loaded=workspace.isSuccess;
   const userId=profile.user.id;
   useEffect(()=>{if(loaded)recordOpened(userId,id);},[loaded,userId,id]);
@@ -68,7 +70,7 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initi
         </div>
         <RequestError error={account.changeTheme.error}/><RequestError error={account.logout.error}/>
       </header>
-      <main className="hub-main">
+      <main ref={main} tabIndex={-1} className="hub-main">
         {workspace.isPending&&<LoadingState label={t('workspace.loading')}/>}
         {workspace.error&&<div className="hub-page"><RequestError error={workspace.error} onRetry={()=>workspace.refetch()}/></div>}
         {workspace.data&&((tasks||section==='branches')&&selecting?<LoadingState label={t('workspace.loadingRepositories')}/>:tasks

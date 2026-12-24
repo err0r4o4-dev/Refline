@@ -41,7 +41,7 @@ export function WorkspaceCard({workspace,userId,onDetails}:{workspace:Workspace;
   const members=useMembers(userId,workspace.id);
   return <article className="workspace-card">
     <span className="workspace-tile" data-tone={tone(workspace.id)} aria-hidden="true"><Icon name="box"/></span>
-    <div><h3><Link aria-label={t('workspaces.openNamed',{name:workspace.name})} href={`/workspaces/${workspace.id}/overview`}>{workspace.name}</Link></h3><p>{t(roleKeys[workspace.role])} · {workspace.task_prefix}</p></div>
+    <div><h3><Link aria-label={t('workspaces.openNamed',{name:workspace.name})} href={`/workspaces/${workspace.id}/overview`}>{workspace.name}<LinkPending/></Link></h3><p>{t(roleKeys[workspace.role])} · {workspace.task_prefix}</p></div>
     <button type="button" className="icon-button" title={t('workspaces.details.view')} aria-label={t('workspaces.details.viewNamed',{name:workspace.name})} onClick={event=>onDetails(event.currentTarget)}><Icon name="more"/></button>
     <div className="workspace-card-footer">{members.items.length>0&&<AvatarGroup people={members.items.map(item=>({id:item.user.id,name:item.user.username,imageUrl:item.user.avatar_url}))} max={3} label={t('workspaces.membersOf',{name:workspace.name})}/>}<Icon name="arrowRight"/></div>
   </article>;

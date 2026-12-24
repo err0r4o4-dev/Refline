@@ -17,7 +17,7 @@ Phase 01 planning evidence is recorded in [PHASE_01_REVIEW.md](docs/PHASE_01_REV
 - [x] Configure Docker Compose on 3100, 8100 and 5433
 - [x] Add baseline lint, tests, builds, migrations and CI
 
-Phase 02 local verification and independent review are recorded in [PHASE_02_REVIEW.md](docs/PHASE_02_REVIEW.md). CI is defined and its local checks passed. Hosted CI execution remains pending authorized Git operations.
+Phase 02 local verification and independent review are recorded in [PHASE_02_REVIEW.md](docs/PHASE_02_REVIEW.md). Hosted CI runs on pull requests and on `develop`, and last passed on `develop` at `b952d97` (2026-12-24).
 
 ## Phase 03 — Auth and workspace
 
@@ -84,15 +84,15 @@ Phase 08 local verification and independent review are recorded in [PHASE_08_REV
 
 ## Phase 09 — Deployment
 
-- [ ] Limit login starts per client using a trusted client address
-- [ ] Confirm hosting budget, Vercel/Railway/Cloudflare setup
-- [x] Interim hosting target: self-hosting with `docker compose` behind a Cloudflare Tunnel on the free tier, public at `https://refline.thirawat.dev` (CNAME to tunnel `refline`, `cloudflared` runs as the Windows service `Cloudflared`, ingress to `http://localhost:3100`). Tunnel health check returned HTTP 200 on 2026-12-21. Vercel + Railway remains the planned production target
+- [ ] Verify the login limit per client on the hosted site. The code and local tests are complete: Vercel supplies the client address and the frontend signs it for the API
+- [ ] Confirm hosting budget and the Vercel, Neon and Cloudflare setup
+- [x] Interim hosting target: self-hosting with `docker compose` behind a Cloudflare Tunnel on the free tier, public at `https://refline.thirawat.dev` (CNAME to tunnel `refline`, `cloudflared` runs as the Windows service `Cloudflared`, ingress to `http://localhost:3100`). Tunnel health check returned HTTP 200 on 2026-12-21. Vercel and Neon replaced it on the same day
 - [x] Production frontend build for the interim site: `frontend/Dockerfile` has `build` and `production` stages (`next build` and `next start`), started with `docker compose -f compose.yaml -f compose.production.yaml up -d --build frontend`. Plain `docker compose up --build` still uses the `development` stage. Image build, both `docker compose config` checks and local HTTP checks passed on 2026-12-21; no frontend lint, typecheck or tests were run
 - [x] Cloudflare Access (self-hosted application `refline`, policy `Allow me`, One-time PIN) restricts `refline.thirawat.dev`; unauthenticated requests to `/` and the health endpoint return a 302 to the Access login (checked 2026-12-21)
 - [x] Move from the interim self-hosted site to the cloud: Vercel and Neon replaced the planned Vercel + Railway setup on 2026-12-21. The independent security review below is still open
 - [ ] Verify the Windows service starts after a reboot with Docker running (a stopped Docker returns 502). Only needed while the self-hosted site is kept for rollback
 - [x] Interim domain configuration: `APP_ORIGIN` and `GITHUB_CALLBACK_URL` point to `https://refline.thirawat.dev` (values confirmed in the running containers), and GitHub login was tested successfully by the user on 2026-12-21. PostgreSQL stays bound to `127.0.0.1`
-- [ ] Production configuration for the final Vercel/Railway domain: GitHub OAuth callback URL, allowed origins, HTTPS and secure cookies, real secrets from environment variables only, PostgreSQL private
+- [ ] Verify the production configuration on Vercel and Neon: GitHub OAuth callback URL, allowed origins, HTTPS and secure cookies, real secrets from environment variables only, PostgreSQL private
 - [ ] Restore and rollback validation
 - [ ] Authorized live smoke tests and production release
 
@@ -100,7 +100,7 @@ See [PLANS.md](docs/PLANS.md) for the implementation sequence.
 
 ## Phase 10 — Merge through pull requests
 
-Steps 1 to 5 are implemented and verified with fake providers. Steps 3 to 5 are not in production. Only steps 4 and 5 have had an independent review. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
+Steps 1 to 5 are implemented and verified with fake providers. No step is in production, because `main` does not contain Phase 10. Steps 1, 4 and 5 have had an independent review. The fixes from the step 1 review were not reviewed again, and steps 2 and 3 have had no review. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
 
 ### Design and prerequisites
 
@@ -153,7 +153,7 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 - [x] Let Owner/Admin add a Discord or Slack webhook URL in Settings, stored encrypted and masked, with a test button
 - [x] Notify on selected events (merged, conflict, CI failed), off by default, with limited retries that never block a merge
 - [x] Reject webhook destinations other than Discord and Slack
-- [ ] Subscribe the GitHub App to `Check suite` events, apply migration 00015 before deploying, and send a live test to Discord and Slack
+- [ ] Subscribe the GitHub App to `Check suite` events, apply migrations 00012 to 00016 before deploying, and send a live test to Discord and Slack
 
 ### UI and API audit follow-up (2026-12-24)
 
@@ -169,11 +169,11 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 
 - [x] Unit, integration, contract and browser tests with fake providers for each step
 - [x] Authorized independent review of deletion and webhook URL handling ([result](docs/PHASE_10_REVIEW.md))
-- [ ] Authorized independent review of permissions and merge before production use
+- [ ] Authorized independent review before production use: steps 2 and 3, the fixes from the step 1 review, and the merge code and permissions as they are now
 
 ### Merged status and automatic Done
 
-Follow the [design](docs/superpowers/specs/2026-12-24-merged-status-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-merged-status.md). Nothing is committed or released.
+Follow the [design](docs/superpowers/specs/2026-12-24-merged-status-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-merged-status.md). Merged into `develop` by PR #19 on 2026-12-24, with hosted CI passed. Not released: `main` does not contain it.
 
 - [x] Move a task to Merged after its merge, and to Done when all CI of the merge commit passes (fake GitHub only)
 - [x] Show the CI state on the board, in the details and in the merge dialog, with a confirmed manual move
@@ -202,13 +202,16 @@ The 2026-12-23 findings and their open work are recorded in [AUDIT_2026-12-23.md
 
 ## API latency
 
-Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-api-latency.md). All three steps are implemented. Nothing is committed or released.
+Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-api-latency.md). All three steps are implemented. Merged into `develop` by PR #19 on 2026-12-24, with hosted CI passed. Not released: `main` does not contain it.
 
 - [x] Step 1: check repository access for workspace lists with fewer GitHub rounds
 - [x] Step 2: let lists reuse confirmed read access for up to 60 seconds ([measurement](docs/AUDIT_2026-12-23.md#overview-after-remembering-list-access), fake GitHub only)
 - [x] Pass the Go gates, foundation smoke and domain E2E for steps 1 and 2
 - [x] Authorized independent review of step 2: approved, no critical or important finding
-- [ ] Compare the wall clock in the membership check cache (`backend/internal/repository/reconcile_cache.go`). It compares only the monotonic clock, so a suspended server instance could reuse a check for longer than 60 seconds (older code)
+- [x] Compare the wall clock in the membership check cache (`backend/internal/repository/reconcile_cache.go`), so a suspended server instance cannot reuse a check for longer than 60 seconds
+- [ ] Independent review of that change, because it affects authorization
+- [x] Rate limit follow-up (`a9907aa`): stop GitHub requests of a limited token until the announced time, limit workspace requests to 120 a minute per user, and pause polling after a 429
+- [ ] Independent review of the rate limit follow-up. None is recorded
 - [x] Step 3: show feedback on sidebar links and the workspace link (Task 6)
 - [x] Step 3: refresh Board and My Tasks 30 seconds after the last answer (Task 7)
 - [x] Step 3: check the 11 browser items on the local fixture with a fake GitHub, all passed (Task 8). The two last code changes, for a 404 and for errors in the full task view, came after this check and have component tests only
@@ -217,11 +220,11 @@ Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and
 - [ ] Check with the real GitHub, and confirm that `member` webhooks reach production
 - [ ] Decide on the release. See the [release and undo order](docs/PLANS.md#release-and-undo-order)
 
-Follow-ups, known and accepted for now:
+Follow-ups, checked in Chrome on 2026-12-24 with a fake API at 1280, 390 and 360 pixels. A real screen reader was not used:
 
-- [ ] Keep the keyboard focus after a section change. It goes to the page body (not caused by this work)
-- [ ] Tell screen readers that a page is loading. The spinner in a link is only visual
-- [ ] Show feedback in the workspace switcher and on the workspace cards while a page loads
+- [x] Keep the keyboard focus after a section or workspace change: on the section link, or on the page content if that link is not visible
+- [x] Tell screen readers that a page is loading, if it takes longer than half a second
+- [x] Show feedback in the workspace switcher and on the workspace cards while a page loads
 
 ## Next features
 

@@ -3,8 +3,10 @@
 import Link from 'next/link';
 import { useEffect,useId,useRef,useState } from 'react';
 import { Icon } from '@/components/icon';
+import { LinkPending } from '@/components/link-pending';
 import { useT } from '@/lib/i18n/provider';
 import type { Workspace } from '../auth/api';
+import { keepFocus } from './keep-focus';
 import type { Section } from './sections';
 
 export function WorkspaceSwitcher({items,current,id,section,onNavigate}:{items:Workspace[];current?:Workspace;id:string;section:Section;onNavigate?:()=>void}) {
@@ -28,7 +30,7 @@ export function WorkspaceSwitcher({items,current,id,section,onNavigate}:{items:W
     </button>
     <div id={panelId} className="workspace-switcher-panel" hidden={!open}>
       <p className="workspace-switcher-label">{t('workspace.many')}</p>
-      {options.map(item=><Link key={item.id} href={`/workspaces/${item.id}/${section}`} className="workspace-switcher-item" aria-current={item.id===id?'true':undefined} onClick={()=>{setOpen(false);onNavigate?.();}}><span>{item.name}</span>{item.id===id&&<Icon name="check"/>}</Link>)}
+      {options.map(item=><Link key={item.id} href={`/workspaces/${item.id}/${section}`} className="workspace-switcher-item" aria-current={item.id===id?'true':undefined} onNavigate={()=>{keepFocus(item.id,section);if(item.id===id){setOpen(false);onNavigate?.();}}}><span>{item.name}</span>{item.id===id?<Icon name="check"/>:<LinkPending/>}</Link>)}
     </div>
   </div>;
 }

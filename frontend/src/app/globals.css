@@ -869,6 +869,9 @@ a.chip:active, .merge-changes summary:active, .sidebar-nav a:active { opacity: .
 .link-pending[data-pending] { opacity: 1; transition-delay: 100ms; }
 .link-pending:not([data-pending]) { animation-play-state: paused; }
 .sidebar-nav .link-pending { margin-left: auto; }
+.workspace-card .link-pending { margin-left: 8px; vertical-align: -2px; }
+/* Takes the focus only from a script, after a page change. */
+.hub-main:focus { outline: none; }
 /* The arrow and the spinner share one place. */
 .link-arrow { display: inline-grid; place-items: center; }
 .link-arrow > * { grid-area: 1 / 1; }

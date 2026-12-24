@@ -141,6 +141,49 @@ it('shows the new section with the narrow-screen menu closed',async()=>{
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+async function showSections(){
+  vi.mocked(loadProfile).mockResolvedValue(profile);
+  const page=(section:Section)=>WorkspaceSection({params:Promise.resolve({workspaceId:id,section}),searchParams:Promise.resolve({})});
+  const {rerender}=mount();
+  const show=async(section:Section)=>{rerender(await page(section));await screen.findByRole('navigation',{name:'Workspace'});};
+  await show('board');
+  return show;
+}
+const sectionLink=(name:string)=>within(screen.getByRole('navigation',{name:'Workspace'})).getByRole('link',{name});
+
+it('keeps the focus on the selected section link after the section changes',async()=>{
+  const show=await showSections();
+  sectionLink('Members').focus();
+  fireEvent.click(sectionLink('Members'));
+  await show('members');
+  expect(document.activeElement).toBe(sectionLink('Members'));
+});
+
+it('moves the focus to the page when the section link is not visible',async()=>{
+  const show=await showSections();
+  const menu=await openMenu();
+  fireEvent.click(menu.getByRole('link',{name:'Members'}));
+  // A narrow screen hides the sidebar, and a browser does not focus a hidden link.
+  const focus=vi.spyOn(HTMLAnchorElement.prototype,'focus').mockImplementation(()=>{});
+  await show('members');
+  focus.mockRestore();
+  expect(document.activeElement).toBe(screen.getByRole('main'));
+});
+
+it('leaves the focus alone when no section link was selected',async()=>{
+  const show=await showSections();
+  await show('members');
+  expect(document.activeElement).toBe(document.body);
+});
+
+it('has a place to announce a page load in the sidebar and in the menu',async()=>{
+  mount();
+  await screen.findByRole('navigation',{name:'Workspace'});
+  expect(screen.getByRole('complementary',{name:'Sidebar'}).querySelectorAll('[role="status"]')).toHaveLength(1);
+  await openMenu();
+  expect(screen.getByRole('dialog',{name:'Menu'}).querySelectorAll('.navigation-status')).toHaveLength(1);
+});
+
 it('focuses the task search with the shortcut except while a dialog is open',async()=>{
   mount();
   const search=screen.getByRole('searchbox',{name:'Search tasks'});

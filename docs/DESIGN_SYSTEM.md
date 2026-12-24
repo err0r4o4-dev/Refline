@@ -120,6 +120,7 @@ On small screens, support 44px touch controls where practical. Keep long branch 
 
 - Theme preference supports Light, Dark and System with no avoidable flash.
 - Keyboard order follows the visual reading order and dialogs restore focus.
+- A link that opens another page shows `LinkPending`. After a section or workspace change, the focus returns to the section link or the page content, and `NavigationStatus` announces a slow load.
 - Use semantic landmarks, labels and accessible names for icon buttons.
 - Meet WCAG AA contrast targets (4.5:1 for normal text, 3:1 for large text and meaningful UI boundaries).
 - Include loading, empty, offline/dependency failure, permissions error, conflict, pending and success states.

@@ -39,10 +39,13 @@ func newAccessCache(ttl time.Duration) *accessCache {
 	return &accessCache{ttl: ttl, now: time.Now, seen: map[accessKey]accessEntry{}, gen: map[uuid.UUID]uint64{}}
 }
 
-// expired also compares the wall clock, because the monotonic clock can stand still while a server instance is suspended.
-func (c *accessCache) expired(at, now time.Time) bool {
-	return now.Sub(at) >= c.ttl || now.Round(0).Sub(at.Round(0)) >= c.ttl || at.After(now)
+// outlived reports whether a check made at the given time is too old to reuse. It also compares the wall clock, because the
+// monotonic clock can stand still while a server instance is suspended.
+func outlived(at, now time.Time, ttl time.Duration) bool {
+	return now.Sub(at) >= ttl || now.Round(0).Sub(at.Round(0)) >= ttl || at.After(now)
 }
+
+func (c *accessCache) expired(at, now time.Time) bool { return outlived(at, now, c.ttl) }
 
 // get returns the wanted repositories only when each has a current entry recorded at this epoch. The caller owns the map.
 func (c *accessCache) get(actor, workspace uuid.UUID, epoch int64, wanted []accessRef) (map[accessRef]Remote, bool) {

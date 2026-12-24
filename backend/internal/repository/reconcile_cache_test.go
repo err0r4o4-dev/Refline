@@ -3,6 +3,7 @@ package repository
 import (
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/google/uuid"
 )
@@ -35,6 +36,34 @@ func TestFreshnessSkipsRecentReconciliationOnly(t *testing.T) {
 	clock = clock.Add(time.Minute)
 	if got := f.due(actor, epochs(0, a)); len(got) != 1 {
 		t.Fatal("an expired entry is due again")
+	}
+}
+
+// afterSuspension moves only the wall clock of a time, as a suspended server instance does. The time package offers no way
+// to build such a value, so this edits its wall seconds, which start at bit 30 when a monotonic reading is present.
+func afterSuspension(t *testing.T, at time.Time, seconds uint64) time.Time {
+	t.Helper()
+	later := at
+	*(*uint64)(unsafe.Pointer(&later)) += seconds << 30
+	if later.Sub(at) != 0 || later.Round(0).Sub(at.Round(0)) != time.Duration(seconds)*time.Second {
+		t.Fatal("the layout of time.Time changed, so this helper must change too")
+	}
+	return later
+}
+
+func TestFreshnessExpiresWhileTheInstanceIsSuspended(t *testing.T) {
+	f := newFreshness(time.Minute)
+	clock := time.Now()
+	f.now = func() time.Time { return clock }
+	actor, ws := uuid.New(), uuid.New()
+	f.mark(actor, ws, f.generation(ws), 0, clock)
+	clock = afterSuspension(t, clock, 59)
+	if got := f.due(actor, epochs(0, ws)); len(got) != 0 {
+		t.Fatal("a reconciliation younger than the TTL is reusable")
+	}
+	clock = afterSuspension(t, clock, 1)
+	if got := f.due(actor, epochs(0, ws)); len(got) != 1 {
+		t.Fatal("a reconciliation older than the TTL on the wall clock must be due")
 	}
 }
 

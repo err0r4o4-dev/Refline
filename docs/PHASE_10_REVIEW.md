@@ -207,4 +207,4 @@ Five low findings were fixed too. The one about a repeated request that returns 
 - Apply migrations 00014 and 00015 before deploying the new backend. Without 00015, recording a merge fails.
 - Delete one real branch, and send one real message to Discord and to Slack.
 - The live App has write access to Administration, Actions, Checks and Commit statuses. This design needs only read access to Checks and Commit statuses, and does not use Actions. Consider reducing them.
-- The permissions and the merge of step 1 still need an independent review.
+- Step 1 was reviewed on 2026-12-23, but its fixes were not reviewed again. The merge code and permissions as they are now, and steps 2 and 3, still need an independent review.
