@@ -5,6 +5,8 @@ import { LoadingState } from '@/components/loading-state';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
 import { useT } from '@/lib/i18n/provider';
+import { limited,limitedPause } from '@/lib/rate-limit';
+import { useActive } from '@/lib/use-active';
 import { api } from '../auth/api';
 import { AppApproval,explain,mayNeedApproval } from './app-approval';
 import type { BranchOperation } from './branch-operation';
@@ -15,6 +17,7 @@ const interval=10_000,startLimit=2*60_000,unreadableLimit=30*60_000;
 // CI of the merge commit on the base branch. It starts after the merge, so an early empty result is not final.
 export function MergedChecks({branch,userId}:{branch:BranchOperation;userId:string}) {
   const t=useT();
+  const present=useActive();
   const mergedAt=branch.pull_request?.merged_at;
   const query=useQuery({
     queryKey:['merged-checks',userId,branch.id],
@@ -25,8 +28,8 @@ export function MergedChecks({branch,userId}:{branch:BranchOperation;userId:stri
       return {checks,waiting,following:waiting||checks?.state==='running'||(checks?.state==='unavailable'&&!checks.denied&&age<unreadableLimit)};
     },
     retry:false,
-    // The interval pauses in a hidden tab and continues after a failure.
-    refetchInterval:({state})=>state.status==='error'||state.data?.following?interval:false,
+    // The interval pauses in a hidden tab and for an idle user, and continues after a failure.
+    refetchInterval:({state})=>!present?false:limited(state.error)?limitedPause:state.status==='error'||state.data?.following?interval:false,
   });
   const {data,error}=query;
   if(data&&!data.checks&&!error)return null;

@@ -23,6 +23,55 @@ func statuses(items ...string) string {
 	return fmt.Sprintf(`{"state":"pending","total_count":%d,"statuses":[%s]}`, len(items), strings.Join(items, ","))
 }
 
+func suite(app, status, conclusion string, runs int) string {
+	return fmt.Sprintf(`{"status":%q,"conclusion":%q,"latest_check_runs_count":%d,"app":{"slug":%q,"name":%q}}`, status, conclusion, runs, app, app)
+}
+
+func suites(items ...string) string {
+	return fmt.Sprintf(`{"total_count":%d,"check_suites":[%s]}`, len(items), strings.Join(items, ","))
+}
+
+// A job that waits for another job has no check run yet, so passed runs alone do not prove that CI has finished.
+func TestChecksWaitsForSuites(t *testing.T) {
+	passed := runs(run("build", "completed", "success"))
+	for _, test := range []struct {
+		name, runs, suites, state string
+		status                    int
+	}{
+		{"unfinished Actions suite", passed, suites(suite("github-actions", "in_progress", "", 1)), "running", 200},
+		{"Actions suite without runs", passed, suites(suite("github-actions", "completed", "success", 1), suite("github-actions", "queued", "", 0)), "running", 200},
+		{"held Actions suite before any run", runs(), suites(suite("github-actions", "queued", "", 0)), "running", 200},
+		{"unfinished suite of another app", passed, suites(suite("other-ci", "in_progress", "", 1)), "running", 200},
+		{"app that never reports", passed, suites(suite("other-app", "queued", "", 0)), "passed", 200},
+		{"suite failed after the runs were read", passed, suites(suite("github-actions", "completed", "failure", 2)), "failed", 200},
+		{"all suites finished", passed, suites(suite("github-actions", "completed", "success", 1)), "passed", 200},
+		{"more suites than one page", passed, `{"total_count":101,"check_suites":[]}`, "unavailable", 200},
+		{"suites cannot be read", passed, "{}", "unavailable", 500},
+		{"suites cannot be read without runs", runs(), "{}", "unavailable", 500},
+		{"a known failure needs no suites", runs(run("build", "completed", "failure")), "{}", "failed", 500},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/check-runs"):
+					io.WriteString(w, test.runs)
+				case strings.HasSuffix(r.URL.Path, "/check-suites"):
+					w.WriteHeader(test.status)
+					io.WriteString(w, test.suites)
+				default:
+					io.WriteString(w, statuses())
+				}
+			}).Checks(context.Background(), "token", "acme", "api", headSHA)
+			if got.State != test.state {
+				t.Fatalf("checks = %+v", got)
+			}
+			if (got.State == "running" || got.State == "failed") && (len(got.Items) == 0 || got.Items[0].State != got.State) {
+				t.Fatalf("the reason is not listed: %+v", got.Items)
+			}
+		})
+	}
+}
+
 func TestChecks(t *testing.T) {
 	hundred := make([]string, 100)
 	for i := range hundred {
@@ -58,6 +107,8 @@ func TestChecks(t *testing.T) {
 				case "/repos/acme/api/commits/" + headSHA + "/check-runs":
 				case "/repos/acme/api/commits/" + headSHA + "/status":
 					status, body = test.statusStatus, test.statuses
+				case "/repos/acme/api/commits/" + headSHA + "/check-suites":
+					status, body = 200, suites()
 				default:
 					t.Errorf("unexpected request %s", r.URL.Path)
 				}
@@ -85,6 +136,10 @@ func checksOf(t *testing.T, runs string) repository.Checks {
 	return apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/check-runs") {
 			io.WriteString(w, runs)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/check-suites") {
+			io.WriteString(w, suites())
 			return
 		}
 		io.WriteString(w, statuses())

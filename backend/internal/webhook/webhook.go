@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,6 +26,7 @@ import (
 	"refline/backend/internal/github"
 	"refline/backend/internal/middleware"
 	"refline/backend/internal/notify"
+	"refline/backend/internal/settle"
 )
 
 const (
@@ -46,6 +48,7 @@ type Handler struct {
 	logger   *slog.Logger
 	slots    chan struct{}
 	notifier *notify.Service
+	settler  *settle.Service
 }
 
 func NewHandler(pool *pgxpool.Pool, secret []byte, logger *slog.Logger) *Handler {
@@ -55,6 +58,12 @@ func NewHandler(pool *pgxpool.Pool, secret []byte, logger *slog.Logger) *Handler
 // WithNotifications sends due messages after a delivery is stored.
 func (h *Handler) WithNotifications(notifier *notify.Service) *Handler {
 	h.notifier = notifier
+	return h
+}
+
+// WithSettler moves tasks after a merge and after CI of a merge commit.
+func (h *Handler) WithSettler(settler *settle.Service) *Handler {
+	h.settler = settler
 	return h
 }
 
@@ -74,59 +83,78 @@ func (h *Handler) verify(signature string, body []byte) bool {
 }
 
 func (h *Handler) receive(w http.ResponseWriter, r *http.Request) {
-	applied, ok := h.store(w, r)
+	applied, finished, ok := h.store(w, r)
 	if !ok {
 		return
 	}
-	// The slot is free again here, so a slow chat provider cannot make GitHub's next deliveries fail.
+	// The slot is free again here, so a slow provider cannot make GitHub's next deliveries fail. Messages are sent while
+	// CI is read, because both have to fit into the time of this request.
+	var group sync.WaitGroup
 	if applied {
-		h.notifier.Flush(r.Context())
+		group.Go(func() { h.notifier.Flush(r.Context()) })
 	}
+	if h.settler != nil && (applied || finished.sha != "") {
+		h.settle(r.Context(), finished)
+	}
+	group.Wait()
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// settle has no effect on the answer: the event is stored, and an open board or the next event repeats a failed step.
+func (h *Handler) settle(ctx context.Context, finished commit) {
+	if err := h.settler.Moves(ctx); err != nil {
+		h.logger.Warn("merged tasks not moved", "error_class", middleware.ErrorClass(err))
+	}
+	if finished.sha == "" {
+		return
+	}
+	if err := h.settler.Commit(ctx, finished.installation, finished.repository, finished.sha); err != nil {
+		h.logger.Warn("CI of a merge not read", "error_class", middleware.ErrorClass(err))
+	}
 }
 
 // store verifies one delivery and applies it, unless Refline does not use the event. When ok is false, it has
 // already answered the request.
-func (h *Handler) store(w http.ResponseWriter, r *http.Request) (applied, ok bool) {
+func (h *Handler) store(w http.ResponseWriter, r *http.Request) (applied bool, finished commit, ok bool) {
 	select {
 	case h.slots <- struct{}{}:
 		defer func() { <-h.slots }()
 	default:
 		middleware.Error(w, 429, "rate_limited", "Try again later")
-		return false, false
+		return false, commit{}, false
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil {
 		middleware.Error(w, 400, "invalid_input", "Invalid webhook body")
-		return false, false
+		return false, commit{}, false
 	}
 	if !h.verify(r.Header.Get("X-Hub-Signature-256"), body) {
 		middleware.Error(w, 401, "invalid_signature", "Invalid webhook signature")
-		return false, false
+		return false, commit{}, false
 	}
 	delivery, event := r.Header.Get("X-GitHub-Delivery"), r.Header.Get("X-GitHub-Event")
 	if !deliveryPattern.MatchString(delivery) || event == "" {
 		middleware.Error(w, 400, "invalid_input", "Invalid webhook headers")
-		return false, false
+		return false, commit{}, false
 	}
 	var data payload
 	if json.Unmarshal(body, &data) != nil {
 		middleware.Error(w, 400, "invalid_input", "Invalid webhook payload")
-		return false, false
+		return false, commit{}, false
 	}
 	change, err := plan(event, data)
 	if err != nil {
 		middleware.Error(w, 400, "invalid_input", "Invalid webhook payload")
-		return false, false
+		return false, commit{}, false
 	}
 	if change != nil {
 		if err := h.process(r.Context(), delivery, event, change); err != nil {
 			middleware.LogFailure(h.logger, w, "webhook", err)
 			middleware.Error(w, 503, "service_unavailable", "Webhook processing unavailable")
-			return false, false
+			return false, commit{}, false
 		}
 	}
-	return change != nil, true
+	return change != nil, finishedCommit(event, data), true
 }
 
 type remoteRepository struct {
@@ -154,6 +182,27 @@ type payload struct {
 		HeadSHA    string `json:"head_sha"`
 		Conclusion string `json:"conclusion"`
 	} `json:"check_suite"`
+	// SHA and State belong to a commit status.
+	SHA   string `json:"sha"`
+	State string `json:"state"`
+}
+
+// commit is a commit for which a check suite or a commit status has just finished.
+type commit struct {
+	installation, repository int64
+	sha                      string
+}
+
+// finishedCommit returns an empty commit for other events. The event was validated by plan.
+func finishedCommit(event string, data payload) commit {
+	sha := ""
+	switch {
+	case event == "check_suite" && data.Action == "completed":
+		sha = data.CheckSuite.HeadSHA
+	case event == "status" && data.State != "pending":
+		sha = data.SHA
+	}
+	return commit{installation: data.Installation.ID, repository: data.Repository.ID, sha: sha}
 }
 
 type change func(context.Context, *sqlc.Queries) error
@@ -161,10 +210,16 @@ type change func(context.Context, *sqlc.Queries) error
 // plan returns nil for events and actions that Refline does not use.
 func plan(event string, data payload) (change, error) {
 	switch event {
-	case "installation", "installation_repositories", "repository", "member", "pull_request", "check_suite":
+	case "installation", "installation_repositories", "repository", "member", "pull_request", "check_suite", "status":
 		if data.Installation.ID <= 0 {
 			return nil, errors.New("missing installation")
 		}
+	}
+	if event == "status" {
+		if data.Repository.ID <= 0 || !headPattern.MatchString(data.SHA) {
+			return nil, errors.New("invalid commit status")
+		}
+		return nil, nil
 	}
 	switch event + "." + data.Action {
 	case "installation.deleted":

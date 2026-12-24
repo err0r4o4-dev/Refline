@@ -28,6 +28,7 @@ import (
 	"refline/backend/internal/middleware"
 	"refline/backend/internal/notify"
 	"refline/backend/internal/repository"
+	"refline/backend/internal/settle"
 	"refline/backend/internal/task"
 	"refline/backend/internal/webhook"
 	"refline/backend/internal/workspace"
@@ -179,7 +180,9 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	chat := &fixtureChat{status: http.StatusNoContent}
 	notifications := notify.NewService(pool, cipher, notify.NewSender(chat), logger).WithSharedLimit(sharedLimit)
 	notifications.Register(router, membership)
-	branch.NewMergeService(pool, repositories, domainPullRequests{pulls}, logger).WithSharedLimit(sharedLimit).WithNotifications(notifications).Register(router, membership)
+	settler := settle.NewService(pool, repositories, domainPullRequests{pulls}, logger)
+	settler.Register(router, membership)
+	branch.NewMergeService(pool, repositories, domainPullRequests{pulls}, logger).WithSharedLimit(sharedLimit).WithNotifications(notifications).WithSettler(settler).Register(router, membership)
 	activity.NewService(pool, repositories, logger).Register(router, membership)
 	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).WithNotifications(notifications).Register(router)
 	server := httptest.NewServer(router)
@@ -202,6 +205,11 @@ func TestFullStackDomainDisposable(t *testing.T) {
 			pulls.lock.Lock()
 			pulls.checks = repository.Checks{State: state, Total: 2, Items: []repository.Check{{Name: "lint", State: state, URL: &link, Provider: &actions}, {Name: "build", State: "passed", Provider: &vercel}}}
 			pulls.lock.Unlock()
+			// Stands for the time between two checks, so the next open board reads the new state.
+			if _, err := pool.Exec(r.Context(), "UPDATE pull_requests SET merge_checks_at=now()-interval '1 hour' WHERE merge_checks_at IS NOT NULL"); err != nil {
+				http.Error(w, "fixture failed", http.StatusInternalServerError)
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}

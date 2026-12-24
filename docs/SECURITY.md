@@ -81,6 +81,8 @@ Implemented in Phase 10. The [design](superpowers/specs/2026-12-23-merge-through
 
 - Use the acting user's own token and require push access. Recheck membership, repository state and push access immediately before opening, merging or deleting. Never bypass GitHub branch protection.
 - Merge only the head SHA the user confirmed. Delete only a merged branch whose head is still the merged SHA.
+- Use an installation token only to read CI of a merge commit that Refline already tracks. Request it for one repository with Checks read and Commit statuses read, keep it in memory only, and never log it. It never answers a user's request, so it cannot give a member access that they lack. Only the server start reads the App private key, and an invalid key stops the start with an error that does not contain it.
+- The browser never sends a CI result. A webhook event is never proof of one either, so the server always reads the commit itself.
 - Never present an unknown result as merged or deleted.
 - Use a `pull_request` event only after its signature is verified. Ignore forks, and name the person who merged only if they are an active member of that workspace.
 - Send only the title the user reviewed to a pull request. Never send the task description.
@@ -111,6 +113,7 @@ Use TLS and suitable cookie configuration. Configure Cloudflare DNS initially an
 | GitHub | Revoked access, invalid webhook signature, repeated delivery, invitation partial success, distinct repository IDs, role escalation, read/write permission mismatch, unsupported provider permission, webhook-driven membership invalidation across instances, a webhook racing a roster import and a failed automatic sync that must not remove members |
 | Branches | Duplicate, simultaneous request, idempotency payload mismatch, timeout reconciliation |
 | Merge and deletion | Moved head, moved base, conflict, blocked merge, lost response, double click, merge against delete, commits added after merge, base or default branch |
+| CI after a merge | Forged or unrelated event, other installation or workspace, repeated and simultaneous events, incomplete reading, manual move during a check, token scope, no key or token in logs and errors |
 | Notifications | Lookalike hosts, redirects, mention injection, duplicate events, URL absent from responses and logs |
 | AI | Malformed output, invalid branch name, timeout, quota enforcement and manual fallback |
 | Logs | No credential/session/token exposure, safe error envelopes |
@@ -120,4 +123,4 @@ Use fake providers in routine tests. Real external integration checks need user 
 
 ## Hosted AI and request limits
 
-Cloudflare Workers AI is the proposed hosted naming provider; the existing 9Router remains available locally. The hosted adapter requires an operator confirmation of Workers Free and a bounded database-backed global request budget. The provider account, quota, model license and privacy terms must be verified before enabling hosted inference. Provider cooldown is persisted without logging response content. Multi-instance limits for OAuth starts, branch creation and invitations use PostgreSQL counters. Hosted OAuth starts use the server-only LOGIN_PROXY_HMAC_KEY and a timestamped signature over a keyed client-IP pseudonym. Direct unsigned login starts are rejected when the Vercel trust boundary is enabled. Actual trusted edge header behavior and hosted security checks remain release requirements.
+Cloudflare Workers AI is the proposed hosted naming provider; the existing 9Router remains available locally. The hosted adapter requires an operator confirmation of Workers Free and a bounded database-backed global request budget. The provider account, quota, model license and privacy terms must be verified before enabling hosted inference. Provider cooldown is persisted without logging response content. Multi-instance limits for OAuth starts, branch creation, merges, notification settings and invitations use PostgreSQL counters. Reads, including workspace requests, are limited to 120 a minute per user and server instance. They stay process-local, because a shared counter would add a database write to every read. Hosted OAuth starts use the server-only LOGIN_PROXY_HMAC_KEY and a timestamped signature over a keyed client-IP pseudonym. Direct unsigned login starts are rejected when the Vercel trust boundary is enabled. Actual trusted edge header behavior and hosted security checks remain release requirements.

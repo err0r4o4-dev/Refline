@@ -173,6 +173,15 @@ it('forwards the merge view and both pull request changes',async()=>{
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
 
+it('forwards the CI check of merged tasks as POST only',async()=>{
+  const path='workspaces/019abc00-0000-7000-8000-000000000002/merge-checks';
+  const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response('{"changed":false}',{status:200,headers:{'content-type':'application/json'}}));
+  const send=async(method:string)=>(await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/${path}`,{method}),path.split('/'),origin,fetcher)).status;
+  expect(await send('POST')).toBe(200);
+  expect(await send('GET')).toBe(405);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 it('forwards branch deletion and the notification settings of known providers only',async()=>{
   const id='019abc00-0000-7000-8000-000000000002';
   const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response('{}',{status:200,headers:{'content-type':'application/json'}}));

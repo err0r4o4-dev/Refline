@@ -293,6 +293,27 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 	if json.Unmarshal(list.Body.Bytes(), &page) != nil || len(page.Items) != 0 {
 		t.Fatal("tenant workspace list leaked")
 	}
+	t.Run("workspace requests are limited per user", func(t *testing.T) {
+		router := health.NewRouter(pool, logger)
+		workspace.NewService(pool, logger).RegisterReadAndUpdate(router, handler.Require)
+		call := func(path string, session *http.Cookie) int {
+			r := httptest.NewRequest("GET", path, nil)
+			r.AddCookie(session)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			return w.Code
+		}
+		limited := 0
+		// More than two full windows, because the minute can change during the loop.
+		for range 250 {
+			if call("/api/v1/workspaces", second) == 429 {
+				limited++
+			}
+		}
+		if limited == 0 || call("/api/v1/workspaces", rotated) != 200 {
+			t.Fatalf("limited %d requests, or limited another user", limited)
+		}
+	})
 	assertStatus(request("POST", "/api/v1/workspaces", `{"name":"duplicate","slug":"one"}`, second, other.CSRFToken, origin), 409)
 	if _, err := pool.Exec(ctx, "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'owner')", space.ID, other.User.ID); !violates(err, "23505", "workspace_one_active_owner") {
 		t.Fatal("second owner accepted")

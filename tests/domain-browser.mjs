@@ -109,6 +109,63 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     const response=await fetch(`${fixtureOrigin}/checks?state=${state}`,{method:'POST',signal:AbortSignal.timeout(5000)});
     assert.equal(response.status,204);
   }
+  const detailStatus="document.querySelector('[aria-label=\"Task status\"]')?.value";
+  // After a merge: running CI waits, failed CI needs a confirmed move, and passed CI moves the task by itself.
+  async function settleTask(title) {
+    const card=`${titleButton(title)}?.closest('.task-card')`;
+    const cardHas=text=>waitFor(`!!${card}?.innerText.includes(${JSON.stringify(text)})`);
+    const mergedTab="[...document.querySelectorAll('.status-tabs button')][2].click();true";
+    const move=`${card}.querySelector('.task-merge button')`;
+    await navigate(`${workspace}/board`);
+    await cardHas('Waiting for CI');
+    assert.ok(await evaluate(`!${move}&&getComputedStyle(${card}.querySelector('.task-merge .button-spinner')).animationName==='loading-spin'`),'waiting CI shows a moving indicator and no button');
+    await delay(250);await shot('merged-waiting');
+    await ci('failed');
+    for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
+      await size(width,height,mobile);await setLocale(locale);
+      await navigate(`${workspace}/board`);
+      await waitFor(`!!${card}`);
+      if(mobile)await evaluate(mergedTab);
+      await cardHas(locale==='en'?'CI failed':'CI ไม่ผ่าน');
+      for(const theme of ['light','dark']) {
+        await setTheme(theme);await delay(250);
+        assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: board overflows`);
+        await shot(`merged-board-${name}-${locale}-${theme}`);
+      }
+      await evaluate(`${move}.click();true`);
+      await waitFor(`!!${openDialog}`);await delay(250);
+      assert.ok(await evaluate(fits),`${name} ${locale}: confirmation overflows`);
+      await shot(`merged-confirm-${name}-${locale}`);
+      await press('Escape',27);
+      await waitFor(`!${openDialog}`);
+    }
+    await size(1280,800,false);await setLocale('en');
+    await navigate(`${workspace}/board`);
+    await cardHas('CI failed');
+    await checkMotion(`${move}.click()`,'.workspace-dialog');
+    await evaluate(`${move}.focus();true`);
+    await press('Enter',13,'\r');
+    await dialogSays('CI failed for the merged code of');
+    assert.equal(await evaluate('document.activeElement.textContent.trim()'),'Cancel','the confirmation must open on Cancel');
+    await press('Escape',27);
+    await waitFor(`!${openDialog}`);
+    assert.ok(await evaluate(`document.activeElement===${move}`),'focus must return to the button');
+    await evaluate(`${move}.click();true`);
+    await click('Move to Done');
+    await openTask(title);
+    await waitFor(`!${openDialog}&&${detailStatus}==='done'`);
+    // Back in Merged, a passed run moves the task without any click.
+    // The menu shows the old status until the API has answered.
+    await evaluate(`(()=>{const field=document.querySelector('[aria-label="Task status"]');field.value='merged';field.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+    await waitFor(`${detailStatus}==='merged'&&document.querySelector('.detail-properties .task-merge')?.innerText.includes('CI failed')`);
+    await shot('merged-details');
+    await ci('passed');
+    for(let i=0;i<45&&await evaluate(detailStatus)!=='done';i++)await delay(1000);
+    assert.equal(await evaluate(detailStatus),'done','passed CI must move the task to Done');
+    await delay(250);await shot('merged-auto-done');
+    await ci('running');
+    await navigate(`${workspace}/board`);await openTask(title);
+  }
   // One branch from its first pull request, through a conflict, to a merge that finishes the task.
   async function mergeBranch(title) {
     const board=async()=>{await navigate(`${workspace}/board`);await openTask(title);};
@@ -192,8 +249,11 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.equal(pullPosts.length,2,'Double click must submit exactly one merge');
     assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must stay in the dialog after a merge');
     await shot('merge-merged');
-    await click('Move task to Done');
-    await waitFor(`!${openDialog}&&document.querySelector('[aria-label="Task status"]')?.value==='done'`);
+    await dialogSays('The task is in Merged. It moves to Done when CI passes.');
+    assert.ok(await evaluate(`!(${button('Move task to Done')})`),'running CI must not offer the move to Done');
+    await press('Escape',27);
+    await waitFor(`!${openDialog}&&${detailStatus}==='merged'`);
+    await settleTask(title);
     const card="[...document.querySelectorAll('.branch-operation')].find(item=>item.innerText.includes('Merged'))";
     const cardSays=text=>waitFor(`(${card})?.innerText.includes(${JSON.stringify(text)})`);
     await cardSays('CI on main after the merge');await cardSays('CI is still running.');

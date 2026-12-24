@@ -431,6 +431,47 @@ func (q *Queries) LockTaskRepository(ctx context.Context, arg LockTaskRepository
 	return i, err
 }
 
+const moveTaskStatus = `-- name: MoveTaskStatus :one
+UPDATE tasks SET status = $3, position = $4, version = version + 1, updated_at = now()
+WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
+`
+
+type MoveTaskStatusParams struct {
+	WorkspaceID uuid.UUID
+	ID          uuid.UUID
+	Status      string
+	Position    int64
+}
+
+func (q *Queries) MoveTaskStatus(ctx context.Context, arg MoveTaskStatusParams) (Task, error) {
+	row := q.db.QueryRow(ctx, moveTaskStatus,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.Status,
+		arg.Position,
+	)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.RepositoryID,
+		&i.TaskNumber,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.Priority,
+		&i.DueDate,
+		&i.Position,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.TaskType,
+	)
+	return i, err
+}
+
 const removeTaskAssigneesExcept = `-- name: RemoveTaskAssigneesExcept :exec
 DELETE FROM task_assignees WHERE workspace_id = $1 AND task_id = $2 AND user_id <> ALL($3::uuid[])
 `

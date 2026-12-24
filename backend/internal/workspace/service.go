@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"refline/backend/internal/activity"
 	"refline/backend/internal/database/sqlc"
+	"refline/backend/internal/middleware"
 )
 
 var (
@@ -47,14 +48,15 @@ type UpdateInput struct {
 }
 
 type Service struct {
-	pool    *pgxpool.Pool
-	queries *sqlc.Queries
-	logger  *slog.Logger
-	creates createLimit
+	pool     *pgxpool.Pool
+	queries  *sqlc.Queries
+	logger   *slog.Logger
+	creates  createLimit
+	requests middleware.UserLimit
 }
 
 func NewService(pool *pgxpool.Pool, logger *slog.Logger) *Service {
-	return &Service{pool: pool, queries: sqlc.New(pool), logger: logger}
+	return &Service{pool: pool, queries: sqlc.New(pool), logger: logger, requests: middleware.UserLimit{Max: requestsPerMinute}}
 }
 
 func (s *Service) Create(ctx context.Context, actor uuid.UUID, input CreateInput) (Workspace, error) {

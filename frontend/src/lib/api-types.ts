@@ -353,6 +353,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workspaces/{workspace_id}/merge-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check CI of merged tasks
+         * @description Reads due CI results of merge commits with the caller's GitHub access and moves the tasks that are finished. Reads at most five commits per request, and each commit at most every 25 seconds. Needs a role that can change tasks. Repositories without push access are skipped.
+         */
+        post: operations["checkMergedTasks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{workspace_id}/tasks": {
         parameters: {
             query?: never;
@@ -934,7 +954,7 @@ export interface components {
             title: string;
             description: string;
             /** @enum {string} */
-            status: "todo" | "in_progress" | "done";
+            status: "todo" | "in_progress" | "merged" | "done";
             /** @enum {string} */
             priority: "urgent" | "high" | "medium" | "low";
             assignee_ids: string[];
@@ -946,6 +966,15 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             archived_at: string | null;
+            /**
+             * @description CI of the merged work in the task's repository. The state that needs attention comes first when several branches were merged. Null without a merge that Refline follows.
+             * @enum {string|null}
+             */
+            merge_checks: "waiting" | "failed" | "passed" | "none" | "unavailable" | null;
+        };
+        MergeCheckRun: {
+            /** @description Whether a task moved or a CI state changed. */
+            changed: boolean;
         };
         TaskCreate: {
             /**
@@ -961,7 +990,7 @@ export interface components {
              * @default todo
              * @enum {string}
              */
-            status: "todo" | "in_progress" | "done";
+            status: "todo" | "in_progress" | "merged" | "done";
             /**
              * @default medium
              * @enum {string}
@@ -982,7 +1011,7 @@ export interface components {
             title?: string;
             description?: string;
             /** @enum {string} */
-            status?: "todo" | "in_progress" | "done";
+            status?: "todo" | "in_progress" | "merged" | "done";
             /** @enum {string} */
             priority?: "urgent" | "high" | "medium" | "low";
             assignee_ids?: string[];
@@ -2217,13 +2246,45 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    checkMergedTasks: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeCheckRun"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     listTasks: {
         parameters: {
             query?: {
                 limit?: components["parameters"]["PageLimit"];
                 cursor?: components["parameters"]["PageCursor"];
                 repository_id?: string;
-                status?: "todo" | "in_progress" | "done";
+                status?: "todo" | "in_progress" | "merged" | "done";
                 priority?: "urgent" | "high" | "medium" | "low";
                 assignee_id?: string;
                 q?: string;

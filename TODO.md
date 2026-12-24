@@ -171,6 +171,19 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 - [x] Authorized independent review of deletion and webhook URL handling ([result](docs/PHASE_10_REVIEW.md))
 - [ ] Authorized independent review of permissions and merge before production use
 
+### Merged status and automatic Done
+
+Follow the [design](docs/superpowers/specs/2026-12-24-merged-status-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-merged-status.md). Nothing is committed or released.
+
+- [x] Move a task to Merged after its merge, and to Done when all CI of the merge commit passes (fake GitHub only)
+- [x] Show the CI state on the board, in the details and in the merge dialog, with a confirmed manual move
+- [x] Pass the Go and frontend gates, foundation smoke and domain E2E
+- [x] Independent review: no critical finding. The three important findings and one minor one are fixed with tests
+- [ ] Decide on the deferred review findings: a failed board read can hide a stored CI result for 5 minutes, work in a secondary repository has no CI state, and `changed` can reveal a move in a repository that the member cannot read
+- [ ] Create the App private key and store it in the backend's Vercel project (user only)
+- [ ] Subscribe the GitHub App to `Pull request`, `Check suite` and `Status` events
+- [ ] Verify passing, failing and re-run CI with a real merge in a test repository
+
 ## Cloud migration tracking
 
 - [ ] Cloud account free plans, model availability, data policy and synthetic AI live smoke verified
@@ -209,3 +222,19 @@ Follow-ups, known and accepted for now:
 - [ ] Keep the keyboard focus after a section change. It goes to the page body (not caused by this work)
 - [ ] Tell screen readers that a page is loading. The spinner in a link is only visual
 - [ ] Show feedback in the workspace switcher and on the workspace cards while a page loads
+
+## Next features
+
+Selected by the user on 2026-12-24. No design is written and nothing is implemented yet. Add each feature to the [PRD](docs/PRD.md) when its design is approved.
+
+### Planned
+
+- [ ] Restore an archived task: list archived tasks and return one to the board, with permission checks and an Activity record (extends R05)
+- [ ] Keep the board search and filters in the URL, so that a filtered view can be shared and survives a reload (extends R06)
+- [ ] Support Markdown and checklists in the task description, with sanitized output to prevent XSS (extends R05)
+- [ ] Import GitHub Issues as tasks, limited to a one-way, one-time import of the issues a member selects. Link each task to its issue and prevent duplicates. Two-way sync is out of scope. Needs the GitHub App permission Issues read, approved by every installation owner
+
+### Later
+
+- [ ] Command palette (Ctrl+K) to find or create a task from any page. Wait until workspaces have enough tasks to need it
+- [ ] Personal notifications. Wait, or start only with "CI of my task failed". An inbox, preferences and due date reminders need a separate decision, because reminders need a scheduled job

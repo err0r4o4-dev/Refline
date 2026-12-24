@@ -193,6 +193,9 @@ type PullRequest struct {
 	ProviderUpdatedAt time.Time
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	MergeChecks       pgtype.Text
+	MergeChecksAt     pgtype.Timestamptz
+	MergeMovePending  bool
 }
 
 type Repository struct {

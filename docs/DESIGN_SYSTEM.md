@@ -33,6 +33,7 @@ These are proposed production token values based on the agreed palette. Verify c
 | focus | #2563EB | #93B4FF |
 | todo | #5E6571 | #B2B5BE |
 | in-progress | #1D60BC | #70B9FF |
+| merged | #6F42C1 | #B89AF0 |
 | done | #08754B | #62D99C |
 | danger | #B42318 | #FF897E |
 | warning | #8C5100 | #FFC269 |
@@ -63,7 +64,7 @@ Avoid decorative gradients, heavy shadows, excessive badges and redundant text. 
 
 ## App shell and board
 
-Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with search and theme switch, a board/list toolbar, three Kanban columns and an optional right detail panel. The sidebar contains Overview, My tasks, Project board, Branches, Members, Activity and Settings. Keep the project board the primary work surface.
+Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with search and theme switch, a board/list toolbar, four Kanban columns (To do, In progress, Merged, Done) and an optional right detail panel. The sidebar contains Overview, My tasks, Project board, Branches, Members, Activity and Settings. Keep the project board the primary work surface.
 
 - Desktop sidebar approximately 204–224px. Detail panel approximately 300–360px where space permits.
 - Reserve the accent for primary actions, the selected item and link arrows. Active navigation, toggles and filters use neutral surfaces.
@@ -72,7 +73,8 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 - Show the repository select on task pages and Branches only. The topbar button switches between light and dark; Settings offers Light, Dark and System.
 - Group My tasks into Overdue, Today, Upcoming, No due date and Completed. Show counts that cover only loaded pages with a plus sign.
 - Do not show controls or figures that the API cannot back.
-- Keep the topbar above both the board and the detail panel. Place repository context at the left and global task search and theme controls at the right. Put Board/List, Filter and Sort above the three status columns.
+- Keep the topbar above both the board and the detail panel. Place repository context at the left and global task search and theme controls at the right. Put Board/List, Filter and Sort above the four status columns.
+- A card in Merged shows the CI state of the merge commit as text with an icon. Running CI has a spinner and no button. Every other state has a Move to Done button, and running or failed CI asks for confirmation first.
 - Show the selected task and its detail panel alongside the board when viewport width permits. Put task properties first, followed by a dotted branch diagram, base branch and branch-name previews, and the primary branch creation action.
 - Keep selected task clearly outlined with the brand accent.
 - Task cards show ID, title, task type, priority, branch state/name when relevant and assignees. Use a colored edge and readable text badge for classified tasks. Feature is green, Fix red, Hotfix orange, Refactor purple, Docs blue, Test yellow and Chore gray. Unclassified tasks use the neutral card surface.

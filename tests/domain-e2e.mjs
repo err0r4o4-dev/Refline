@@ -186,6 +186,13 @@ function browser() {
   assert.equal(merged.action.status,'succeeded');assert.equal(merged.branch.pull_request.state,'merged');
   assert.equal(merged.branch.pull_request.merged_by,devProfile.user.id);
   assert.equal((await dev.request('POST',mergePath,200,{body:mergeBody,key:mergeKey})).result.action.id,merged.action.id);
+  const waiting=(await dev.request('GET',taskPath,200)).result;
+  assert.equal(waiting.status,'merged');assert.equal(waiting.merge_checks,'waiting');
+  await viewer.request('POST',`${base}/merge-checks`,403);
+  await outsider.request('POST',`${base}/merge-checks`,404);
+  assert.equal((await dev.request('POST',`${base}/merge-checks`,200)).result.changed,true);
+  const settled=(await dev.request('GET',taskPath,200)).result;
+  assert.equal(settled.status,'done');assert.equal(settled.merge_checks,'passed');
   const finished=(await dev.request('GET',mergePath,200)).result;
   assert.equal(finished.changes,null);assert.deepEqual(finished.checks,reviewed.checks);
   await viewer.request('POST',deletePath,403,{body:deleteBody,key:randomUUID()});
@@ -213,7 +220,7 @@ function browser() {
   assert.equal(optInPreview.applied,false);
   assert.ok(optInPreview.removed.some(item=>item.username==='outsider'),'Preview must name the member GitHub does not know');
   await runDomainBrowser({origin,profile,workspaceId:space.id,repositoryId:repo.id,optInWorkspaceId:optIn.id,fixtureOrigin:legacyOrigin,screenshotDir:process.env.REFLINE_E2E_SCREENSHOTS});
-  await dev.request('DELETE',`${taskPath}?version=${updated.version}`,204);
+  await dev.request('DELETE',`${taskPath}?version=${settled.version}`,204);
   await owner.request('DELETE',`${base}/members/${viewerProfile.user.id}`,403);
   await dev.request('DELETE',base,403);
   await owner.request('DELETE',repoPath,409);

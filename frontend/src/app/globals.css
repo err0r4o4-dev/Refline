@@ -54,6 +54,7 @@
   --focus: #2563eb;
   --todo: #5e6571;
   --in-progress: #1d60bc;
+  --merged: #6f42c1;
   --done: #08754b;
   --danger: #b42318;
   --warning: #8c5100;
@@ -93,6 +94,7 @@
     --focus: #93b4ff;
     --todo: #b2b5be;
     --in-progress: #70b9ff;
+    --merged: #b89af0;
     --done: #62d99c;
     --danger: #ff897e;
     --warning: #ffc269;
@@ -100,6 +102,7 @@
 }
 
 :root[data-theme='dark'] {
+  --merged: #b89af0;
   color-scheme: dark;
   --canvas: #090b0e;
   --surface: #101215;
@@ -376,13 +379,15 @@ body {
 .task-notice:empty { margin: 0; }
 .status-tabs { display: none; }
 .workspace-state + .status-tabs, .workspace-state + .task-board { margin-top: var(--stack); }
-.task-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--gap); align-items: stretch; }
+.task-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: var(--gap); align-items: stretch; }
 .task-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 240px; padding: 8px; border-radius: 10px; background: color-mix(in srgb, var(--surface-muted) 50%, var(--canvas)); }
 .task-column > header { display: flex; align-items: center; gap: 8px; padding: 2px 4px; min-width: 0; }
 .task-column > header h2 { min-width: 0; font-size: .93rem; font-weight: 600; }
 .task-column > header .icon-button { margin-left: auto; }
 .status-indicator { display: grid; place-items: center; width: 14px; height: 14px; flex: 0 0 auto; border: 2px solid var(--todo); border-radius: 50%; }
 .status-indicator[data-status='in_progress'] { border-color: var(--in-progress); border-top-color: var(--border); }
+.status-indicator[data-status='merged'] { border-color: var(--merged); }
+.status-indicator[data-status='merged']::after { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--merged); }
 .status-indicator[data-status='done'] { border-color: var(--done); color: var(--done); }
 .status-indicator .icon { width: 8px; height: 8px; stroke-width: 3; }
 .task-card { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 10px; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
@@ -402,6 +407,13 @@ body {
 .task-card:hover .task-title-button { color: var(--accent-text); }
 .task-card:active:not(:has(select:active)) { background: var(--surface-muted); }
 .task-card-meta, .task-card-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; color: var(--text-muted); font-size: .86rem; }
+.task-merge { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; min-width: 0; font-size: .86rem; }
+.task-merge-state { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); }
+.task-merge-state :is(.icon, .button-spinner) { width: 12px; height: 12px; }
+.task-merge-state[data-state='waiting'] { color: var(--merged); }
+.task-merge-state[data-state='failed'] { color: var(--danger); }
+.task-merge-state[data-state='passed'] { color: var(--done); }
+.task-merge .secondary-button { min-height: var(--control-sm); padding: 0 10px; font-size: inherit; }
 .task-card-footer { margin-top: auto; }
 .task-card-footer .avatar-group { margin-left: auto; }
 .priority { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
@@ -484,8 +496,8 @@ body {
   .search-box kbd { display: none; }
   .heading-actions > .member-stack { display: none; }
   .task-view-toggle button, .toolbar-button, .status-tabs button { min-height: var(--control); }
-  .status-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-  .status-tabs button { display: inline-flex; align-items: center; justify-content: center; flex: 1 1 auto; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; font-size: .93rem; cursor: pointer; }
+  .status-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; margin-bottom: 12px; }
+  .status-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; font-size: .93rem; cursor: pointer; }
   .task-board { grid-template-columns: minmax(0, 1fr); }
   .task-column { min-height: 0; }
   .task-column:not([data-mobile-active]) { display: none; }

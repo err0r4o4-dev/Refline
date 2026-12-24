@@ -67,3 +67,7 @@ ORDER BY t.id DESC LIMIT sqlc.arg(page_limit);
 SELECT id FROM repositories WHERE workspace_id = sqlc.arg(workspace_id)
 AND (sqlc.narg(repository_id)::uuid IS NULL OR id = sqlc.narg(repository_id)::uuid)
 ORDER BY id;
+
+-- name: MoveTaskStatus :one
+UPDATE tasks SET status = $3, position = $4, version = version + 1, updated_at = now()
+WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL RETURNING *;

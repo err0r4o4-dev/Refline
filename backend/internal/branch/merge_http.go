@@ -43,6 +43,12 @@ func (s *MergeService) Register(r chi.Router, authenticate func(http.Handler) ht
 				apperr.Write(s.logger, w, "branch_merge", err)
 				return
 			}
+			// The merge is stored, so a failed move is repeated later and does not change the answer.
+			if s.settler != nil {
+				if err := s.settler.Moves(r.Context()); err != nil {
+					s.logger.Warn("merged tasks not moved", "error_class", middleware.ErrorClass(err))
+				}
+			}
 			s.notifier.Flush(r.Context())
 			middleware.JSON(w, status, result)
 		}

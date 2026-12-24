@@ -38,7 +38,7 @@ func (q *Queries) CloseSupersededPullRequests(ctx context.Context, arg CloseSupe
 }
 
 const currentPullRequests = `-- name: CurrentPullRequests :many
-SELECT DISTINCT ON (branch_id) id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at FROM pull_requests
+SELECT DISTINCT ON (branch_id) id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending FROM pull_requests
 WHERE workspace_id = $1 AND branch_id = ANY($2::uuid[])
 ORDER BY branch_id, (state = 'open') DESC, number DESC
 `
@@ -71,6 +71,9 @@ func (q *Queries) CurrentPullRequests(ctx context.Context, arg CurrentPullReques
 			&i.ProviderUpdatedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.MergeChecks,
+			&i.MergeChecksAt,
+			&i.MergeMovePending,
 		); err != nil {
 			return nil, err
 		}
@@ -174,7 +177,7 @@ func (q *Queries) GetBranchActionByKey(ctx context.Context, arg GetBranchActionB
 }
 
 const getPullRequest = `-- name: GetPullRequest :one
-SELECT id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at FROM pull_requests WHERE workspace_id = $1 AND id = $2
+SELECT id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending FROM pull_requests WHERE workspace_id = $1 AND id = $2
 `
 
 type GetPullRequestParams struct {
@@ -199,12 +202,15 @@ func (q *Queries) GetPullRequest(ctx context.Context, arg GetPullRequestParams) 
 		&i.ProviderUpdatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MergeChecks,
+		&i.MergeChecksAt,
+		&i.MergeMovePending,
 	)
 	return i, err
 }
 
 const getPullRequestByNumber = `-- name: GetPullRequestByNumber :one
-SELECT id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND number = $3
+SELECT id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND number = $3
 `
 
 type GetPullRequestByNumberParams struct {
@@ -230,6 +236,9 @@ func (q *Queries) GetPullRequestByNumber(ctx context.Context, arg GetPullRequest
 		&i.ProviderUpdatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MergeChecks,
+		&i.MergeChecksAt,
+		&i.MergeMovePending,
 	)
 	return i, err
 }
@@ -436,13 +445,15 @@ func (q *Queries) UnresolvedBranchAction(ctx context.Context, arg UnresolvedBran
 }
 
 const upsertPullRequest = `-- name: UpsertPullRequest :one
-INSERT INTO pull_requests (id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO pull_requests (id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, merge_checks, merge_move_pending)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+    CASE WHEN $6 <> 'merged' THEN NULL WHEN $8::text IS NULL THEN 'unavailable' ELSE 'waiting' END, $6 = 'merged')
 ON CONFLICT (repository_id, number) DO UPDATE SET state = excluded.state, head_sha = excluded.head_sha, merge_sha = excluded.merge_sha,
-    merged_at = excluded.merged_at, merged_by = excluded.merged_by, provider_updated_at = excluded.provider_updated_at, updated_at = now()
+    merged_at = excluded.merged_at, merged_by = excluded.merged_by, provider_updated_at = excluded.provider_updated_at,
+    merge_checks = excluded.merge_checks, merge_move_pending = excluded.merge_move_pending, updated_at = now()
 WHERE pull_requests.branch_id = excluded.branch_id AND pull_requests.state <> 'merged'
 AND (excluded.state = 'merged' OR excluded.provider_updated_at >= pull_requests.provider_updated_at)
-RETURNING id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at
+RETURNING id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending
 `
 
 type UpsertPullRequestParams struct {
@@ -460,6 +471,7 @@ type UpsertPullRequestParams struct {
 }
 
 // A merged row is final and late reports are ignored. No row is returned for an ignored report.
+// The first report of a merge starts to wait for CI and marks the task for its move.
 func (q *Queries) UpsertPullRequest(ctx context.Context, arg UpsertPullRequestParams) (PullRequest, error) {
 	row := q.db.QueryRow(ctx, upsertPullRequest,
 		arg.ID,
@@ -489,6 +501,9 @@ func (q *Queries) UpsertPullRequest(ctx context.Context, arg UpsertPullRequestPa
 		&i.ProviderUpdatedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MergeChecks,
+		&i.MergeChecksAt,
+		&i.MergeMovePending,
 	)
 	return i, err
 }
