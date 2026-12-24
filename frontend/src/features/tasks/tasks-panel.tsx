@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation,useQueryClient } from '@tanstack/react-query';
-import { useState,useSyncExternalStore,type MouseEvent } from 'react';
+import { useEffect,useEffectEvent,useState,useSyncExternalStore,type MouseEvent } from 'react';
 import { AvatarGroup } from '@/components/avatar';
 import { ConfirmDialog,Dialog } from '@/components/dialog';
 import { Icon,type IconName } from '@/components/icon';
@@ -10,6 +10,7 @@ import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { toast } from '@/components/toast';
 import { useLocale,useT } from '@/lib/i18n/provider';
+import { useActive } from '@/lib/use-active';
 import { useDebounced } from '@/lib/use-debounced';
 import { usePages } from '@/lib/use-pages';
 import { api,APIError,withCurrentSession,type Member,type PanelProps,type Repository } from '../auth/api';
@@ -55,6 +56,8 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   const [merging,setMerging]=useState<{branch:BranchOperation;remaining:number}|null>(null);
   const [deleting,setDeleting]=useState<BranchOperation|null>(null);
   const [dragged,setDragged]=useState<string|null>(null);
+  const [retrying,setRetrying]=useState('');
+  const present=useActive();
   const term=useDebounced(search.trim());
   const query=new URLSearchParams({limit:'100'});
   if(term)query.set('q',term);
@@ -64,15 +67,10 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   if(assignee&&!mine)query.set('assignee_id',assignee);
   if(mine)query.set('assigned_to_me','true');
   const key=['tasks',profile.user.id,workspaceId];
-  const tasks=usePages<Task>([...key,query.toString()],`workspaces/${workspaceId}/tasks?${query}`);
   const repositoryQuery=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
   const repositories={...repositoryQuery,items:props.selectedRepository&&!repositoryQuery.items.some(item=>item.id===props.selectedRepository?.id)?[...repositoryQuery.items,props.selectedRepository]:repositoryQuery.items};
   const canCreate=writable&&repositories.items.some(item=>item.id===repo&&item.state==='active');
   const members=usePages<Member>(['members',profile.user.id,workspaceId],`workspaces/${workspaceId}/members`);
-  // A link can name a task that is not in the loaded pages.
-  const active=tasks.items.find(task=>task.id===selected)??(props.linkedTask?.id===selected&&!props.linkedTask.archived_at?props.linkedTask:undefined);
-  // The overlay would open above these dialogs when the window crosses the breakpoint.
-  const dialogOpen=!!(editor||archiving||relocating||naming||merging||deleting);
   const refresh=()=>client.invalidateQueries({queryKey:key});
   const save=useMutation({mutationFn:({task,input}:{task?:Task;input:TaskFormInput})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(task?`tasks/${task.id}`:`workspaces/${workspaceId}/tasks`,{method:task?'PATCH':'POST',body:task?taskChanges(task,input):input,csrf})),onSuccess:async (result,{task})=>{setEditor(null);toast.success(task?t('tasks.saved'):t('task.createdNotice',{id:result.display_id}),'task');if(result.repository_id!==repo)props.onRepositoryChange(result.repository_id);await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setEditor(null);toast.error(t('tasks.changedEdit'),'task');await refresh();}}});
   const move=useMutation({mutationFn:({task,input}:{task:Task;input:TaskUpdate})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(`tasks/${task.id}`,{method:'PATCH',body:input,csrf})),onSuccess:result=>{setRelocating(null);toast.success(t('tasks.moved'),'task');if(result.repository_id!==repo)props.onRepositoryChange(result.repository_id);},onError:error=>{if(relocating&&error instanceof APIError&&error.status===409){setRelocating(null);move.reset();toast.error(t('tasks.moveConflict'),'task');void repositories.refetch();}},onSettled:async()=>{await refresh();}});
@@ -85,6 +83,47 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
     finally{await refreshBranches(input.repository_id);}
   }
   const archive=useMutation({mutationFn:(task:Task)=>withCurrentSession(profile,onProfile,csrf=>api<void>(`tasks/${task.id}?version=${task.version}`,{method:'DELETE',csrf})),onSuccess:async()=>{setArchiving(null);setSelected(null);toast.success(t('tasks.archived'),'task');await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setArchiving(null);toast.error(t('tasks.changedArchive'),'task');await refresh();}}});
+  // The overlay would open above these dialogs when the window crosses the breakpoint.
+  const dialogOpen=!!(editor||archiving||relocating||naming||merging||deleting);
+  const path=`workspaces/${workspaceId}/tasks?${query}`;
+  const listKey=[...key,query.toString()];
+  const linked=props.linkedTask?.id===selected&&!props.linkedTask.archived_at?props.linkedTask:undefined;
+  // On narrow screens the details are a dialog too. A selected task that is not listed shows none.
+  const covered=overlay&&!!(linked??client.getQueryData<{pages:{items:Task[]}[]}>(listKey)?.pages.some(page=>page.items.some(task=>task.id===selected)));
+  // Other people's changes wait until the user has finished.
+  const working=!!dragged||dialogOpen||save.isPending||move.isPending||archive.isPending;
+  const tasks=usePages<Task>(listKey,path,true,present&&!working&&!covered&&30_000);
+  // A link can name a task that is not in the loaded pages.
+  const active=tasks.items.find(task=>task.id===selected)??linked;
+  // A refresh that is already running could remove the card or the dialog in use.
+  // The request can also carry the user's own change, so the list is marked as old and requested again afterwards.
+  const stopRefresh=useEffectEvent(()=>{
+    if(!tasks.data||!tasks.isFetching||tasks.isFetchingNextPage)return;
+    void client.cancelQueries({queryKey:listKey,exact:true});
+    void client.invalidateQueries({queryKey:listKey,exact:true,refetchType:'none'});
+  });
+  useEffect(()=>{if(working)stopRefresh();},[working]);
+  const resume=useEffectEvent(()=>{
+    if(!tasks.data||(tasks.error instanceof APIError&&tasks.error.status===401))return;
+    if(client.getQueryState(listKey)?.isInvalidated||(!covered&&tasks.repeatable&&Date.now()-tasks.dataUpdatedAt>10_000))void tasks.refetch({cancelRefetch:false});
+  });
+  // On mount the query already requests an old list, and this joins that request.
+  // Details that cover the list pause only the timer, so a cancelled request is repeated behind them.
+  useEffect(()=>{if(present&&!working)resume();},[present,working,covered]);
+  // The list answers 404 only when the user cannot open the workspace any more. The tasks also leave the cache,
+  // so a later error, another filter or the linked task cannot show them again. Without data the refresh stops.
+  const lost=tasks.error instanceof APIError&&tasks.error.status===404;
+  const forget=useEffectEvent(()=>{
+    for(const query of client.getQueryCache().findAll({queryKey:key}))query.setState({data:undefined,status:'error',error:tasks.error});
+  });
+  useEffect(()=>{if(lost)forget();},[lost]);
+  // dragend never arrives if the dragged card was removed. The browser sends no pointer input during a native drag.
+  useEffect(()=>{
+    if(!dragged)return;
+    const end=(event:PointerEvent)=>{if(event.type==='pointerdown'||!event.buttons)setDragged(null);};
+    window.addEventListener('pointermove',end,true);window.addEventListener('pointerdown',end,true);
+    return ()=>{window.removeEventListener('pointermove',end,true);window.removeEventListener('pointerdown',end,true);};
+  },[dragged]);
   // The API rejects every change to a task in an inactive repository except a move to an active one.
   function editable(task:Task){return writable&&task.repository_state==='active';}
   function repositoryNotice(task:Task){return task.repository_state==='active'?null:t(inactiveRepositoryKeys[task.repository_state]);}
@@ -162,7 +201,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   const fullPage=full&&<div className="task-page">
     <button type="button" className="back-link" onClick={()=>setExpanded(false)}><Icon name="arrowLeft"/>{mine?t('tasks.backMine'):t('tasks.backBoard')}</button>
     <div className="task-page-heading"><span className="chip">{active.display_id}</span><h1 id="tasks-title">{active.title}</h1>{editButton}</div>
-    <p role="status" className="task-notice">{move.isPending&&t('tasks.moving')}</p>{!relocating&&<RequestError error={move.error}/>}
+    <p role="status" className="task-notice">{move.isPending&&t('tasks.moving')}</p><RequestError error={tasks.error} onRetry={tasks.refetch}/>{!relocating&&<RequestError error={move.error}/>}
     {readOnlyNote}
     <div className="task-page-grid">
       <section className="panel-card" aria-label={t('task.description')}><header className="card-header"><h2><Icon name="text"/>{t('task.description')}</h2></header><p className="task-description">{active.description||t('tasks.noDescription')}</p></section>
@@ -186,7 +225,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
     {repositories.hasNextPage&&<button className="secondary-button" onClick={()=>repositories.fetchNextPage()}>{t('tasks.loadMoreRepositories')}</button>}{members.hasNextPage&&<button className="secondary-button" onClick={()=>members.fetchNextPage()}>{t('tasks.loadMoreMembers')}</button>}
     {tasks.isPending?<LoadingState inline label={t('overview.loadingTasks')}/>:<p role="status" className="task-notice">{move.isPending&&t('tasks.moving')}</p>}
     <RequestError error={tasks.error} onRetry={tasks.refetch}/>{!relocating&&<RequestError error={move.error}/>}
-    {tasks.incomplete&&<div role="status" className="task-notice"><p>{t('tasks.incomplete')}</p><button className="secondary-button" disabled={tasks.isFetching} onClick={()=>tasks.refetch()}>{t('tasks.tryAgain')}</button></div>}
+    {tasks.incomplete&&<div role="status" className="task-notice"><p>{t('tasks.incomplete')}</p><button className="secondary-button" disabled={retrying===path} onClick={()=>{setRetrying(path);void tasks.refetch().finally(()=>setRetrying(current=>current===path?'':current));}}>{t('tasks.tryAgain')}</button></div>}
     {tasks.isSuccess&&!visible.length&&!tasks.hasNextPage&&!tasks.incomplete&&<div className="workspace-state"><h3>{t('tasks.none.title')}</h3><p>{mine?t('tasks.none.mine'):t('tasks.none.board')}</p></div>}
     {view==='board'&&!status&&<div className="status-tabs" role="group" aria-label={t('tasks.boardStatus')}>{statuses.map(value=><button key={value} type="button" aria-pressed={mobileStatus===value} onClick={()=>setMobileStatus(value)}>{t(taskStatusKeys[value])}<span className="count">{ordered.filter(task=>task.status===value).length}</span></button>)}</div>}
     {view==='board'?<div className="task-board">{statuses.filter(value=>!status||status===value).map(value=>{const items=ordered.filter(task=>task.status===value);return <section key={value} className="task-column" data-mobile-active={value===shownStatus||undefined} aria-label={t(taskStatusKeys[value])} onDragOver={event=>{if(dragged)event.preventDefault();}} onDrop={event=>{event.preventDefault();drop(value);}}>

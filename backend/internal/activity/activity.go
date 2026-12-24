@@ -77,8 +77,8 @@ type Page struct {
 
 // Access reports which repositories the actor can currently read on GitHub.
 type Access interface {
-	Readable(ctx context.Context, actor, workspace uuid.UUID, repositories []uuid.UUID) (map[uuid.UUID]bool, error)
-	ReadableBranchRepositories(context.Context, uuid.UUID, uuid.UUID, []uuid.UUID) (map[uuid.UUID]bool, error)
+	// ReadableActivity checks the repositories of repository events and of branch events, which can need a stricter check.
+	ReadableActivity(ctx context.Context, actor, workspace uuid.UUID, repositories, branchRepositories []uuid.UUID) (readable, branchReadable map[uuid.UUID]bool, err error)
 }
 
 type Service struct {
@@ -154,22 +154,13 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 	for _, branch := range branchRepos {
 		branchRepositories[branch.PrimaryRepositoryID] = true
 	}
-	readable := map[uuid.UUID]bool{}
-	if len(repositories) > 0 {
-		if readable, err = s.access.Readable(ctx, actor, workspace, repositories); err != nil {
-			return Page{}, err
-		}
+	ids := make([]uuid.UUID, 0, len(branchRepositories))
+	for id := range branchRepositories {
+		ids = append(ids, id)
 	}
-	branchReadable := map[uuid.UUID]bool{}
-	if len(branchRepositories) > 0 {
-		ids := make([]uuid.UUID, 0, len(branchRepositories))
-		for id := range branchRepositories {
-			ids = append(ids, id)
-		}
-		branchReadable, err = s.access.ReadableBranchRepositories(ctx, actor, workspace, ids)
-		if err != nil {
-			return Page{}, err
-		}
+	readable, branchReadable, err := s.access.ReadableActivity(ctx, actor, workspace, repositories, ids)
+	if err != nil {
+		return Page{}, err
 	}
 	role, err = s.queries.GetActiveRole(ctx, sqlc.GetActiveRoleParams{WorkspaceID: workspace, UserID: actor})
 	if errors.Is(err, pgx.ErrNoRows) {

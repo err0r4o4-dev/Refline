@@ -229,6 +229,7 @@ type mergeFixture struct {
 	pulls                           *fixturePullRequests
 	service                         *branch.MergeService
 	creation                        *branch.CreationService
+	repositories                    *repository.Service
 	owner, member, viewer, outsider client
 	space, repo                     uuid.UUID
 	tasks                           int
@@ -237,7 +238,7 @@ type mergeFixture struct {
 func newMergeFixture(t *testing.T, env string) *mergeFixture {
 	t.Helper()
 	m := newManagementFixture(t, env, time.Hour)
-	f := &mergeFixture{fixture04: m.f}
+	f := &mergeFixture{fixture04: m.f, repositories: m.repositories}
 	m.github.set(func() { m.github.repos[101].access[4] = repository.Pull })
 	f.owner, f.member, f.viewer, f.outsider = f.login("owner"), f.login("admin"), f.login("viewer"), f.login("outsider")
 	space := decode[workspace.Workspace](t, f.owner.call("POST", "workspaces", `{"name":"Merge","slug":"merge"}`, 201))

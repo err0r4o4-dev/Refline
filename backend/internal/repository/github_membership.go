@@ -314,7 +314,7 @@ func (s *Service) changeWorkspace(ctx context.Context, actor, workspaceID uuid.U
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	s.fresh.forgetWorkspace(workspaceID)
+	s.forgetWorkspace(workspaceID)
 	return nil
 }
 
@@ -822,7 +822,7 @@ func (s *Service) EnableGitHubManagement(ctx context.Context, actor, workspaceID
 	if err := tx.Commit(ctx); err != nil {
 		return ManagementPreview{}, err
 	}
-	s.fresh.forgetWorkspace(workspaceID)
+	s.forgetWorkspace(workspaceID)
 	preview.Applied = true
 	return preview, nil
 }

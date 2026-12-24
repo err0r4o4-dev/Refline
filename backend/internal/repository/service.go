@@ -76,19 +76,30 @@ type Service struct {
 	logger   *slog.Logger
 	limit    middleware.UserLimit
 	fresh    *freshness
-	// actors and rosters keep parallel requests from repeating the same reconciliation or member synchronization.
+	access   *accessCache
+	// actors, rosters and reads keep parallel requests from repeating the same reconciliation, member synchronization or
+	// repository access check.
 	actors  keylock.Lock
 	rosters keylock.Lock
+	reads   keylock.Lock
 	authors authorCache
 }
 
 func NewService(pool *pgxpool.Pool, provider Provider, tokens TokenSource, slug string, logger *slog.Logger) *Service {
-	return &Service{pool: pool, queries: sqlc.New(pool), provider: provider, tokens: tokens, slug: slug, logger: logger, limit: middleware.UserLimit{Max: 120}, fresh: newFreshness(DefaultReconcileTTL)}
+	return &Service{pool: pool, queries: sqlc.New(pool), provider: provider, tokens: tokens, slug: slug, logger: logger, limit: middleware.UserLimit{Max: 120}, fresh: newFreshness(DefaultReconcileTTL), access: newAccessCache(DefaultReconcileTTL)}
 }
 
-// SetReconcileTTL changes how long a GitHub membership reconciliation is reused. Zero reconciles on every request.
-// Call it before the service handles requests.
-func (s *Service) SetReconcileTTL(ttl time.Duration) { s.fresh = newFreshness(ttl) }
+// SetReconcileTTL changes how long a GitHub membership reconciliation and confirmed list access are reused.
+// Zero reads GitHub on every request. Call it before the service handles requests.
+func (s *Service) SetReconcileTTL(ttl time.Duration) {
+	s.fresh, s.access = newFreshness(ttl), newAccessCache(ttl)
+}
+
+// forgetWorkspace ends the reuse of every GitHub answer about a workspace that this process changed.
+func (s *Service) forgetWorkspace(workspace uuid.UUID) {
+	s.fresh.forgetWorkspace(workspace)
+	s.access.forgetWorkspace(workspace)
+}
 
 func htmlURL(owner, name string) string {
 	return "https://github.com/" + url.PathEscape(owner) + "/" + url.PathEscape(name)
@@ -174,7 +185,43 @@ func (s *Service) readable(ctx context.Context, actor uuid.UUID, references []re
 	return found, err
 }
 
-// Readable implements activity.Access.
+// ReadableActivity checks repository events and branch events of one activity page.
+func (s *Service) ReadableActivity(ctx context.Context, actor, workspace uuid.UUID, repositories, branchRepositories []uuid.UUID) (readable, branchReadable map[uuid.UUID]bool, err error) {
+	if len(repositories) == 0 && len(branchRepositories) == 0 {
+		return nil, nil, nil
+	}
+	managed, err := s.queries.IsGitHubManaged(ctx, workspace)
+	if err != nil {
+		return nil, nil, err
+	}
+	if managed {
+		// Both kinds of events need the same check here, so one check covers them.
+		ids := slices.Clone(repositories)
+		for _, id := range branchRepositories {
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+		readable, err = s.ReadableBranchRepositories(ctx, actor, workspace, ids)
+		return readable, readable, err
+	}
+	var readableErr, branchErr error
+	var checks sync.WaitGroup
+	checks.Go(func() { readable, readableErr = s.Readable(ctx, actor, workspace, repositories) })
+	checks.Go(func() {
+		branchReadable, branchErr = s.ReadableBranchRepositories(ctx, actor, workspace, branchRepositories)
+	})
+	checks.Wait()
+	if readableErr != nil {
+		return nil, nil, readableErr
+	}
+	if branchErr != nil {
+		return nil, nil, branchErr
+	}
+	return readable, branchReadable, nil
+}
+
+// Readable reports which repositories the actor can currently read on GitHub.
 func (s *Service) Readable(ctx context.Context, actor, workspace uuid.UUID, repositories []uuid.UUID) (map[uuid.UUID]bool, error) {
 	managed, err := s.queries.IsGitHubManaged(ctx, workspace)
 	if err != nil {
@@ -354,20 +401,31 @@ func (s *Service) Available(ctx context.Context, actor, workspace uuid.UUID, lim
 }
 
 // LookupInstallation proves with the actor's own token that an unsuspended installation still contains the repository.
+// It lists the installations and scans the stored one at the same time. The scan counts only when the list confirms it.
 func LookupInstallation(ctx context.Context, provider Provider, token string, installation, githubID int64) (Remote, error) {
+	scanCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var found map[int64]Remote
+	var scanErr error
+	var scan sync.WaitGroup
+	scan.Go(func() { found, scanErr = scanInstallation(scanCtx, provider, token, installation, []int64{githubID}) })
 	installations, err := provider.Installations(ctx, token)
+	listed := err == nil && slices.Contains(installations, installation)
+	if !listed {
+		cancel() // the scan cannot count
+	}
+	scan.Wait()
 	if err != nil {
 		return Remote{}, err
 	}
-	if !slices.Contains(installations, installation) {
+	if !listed {
 		return Remote{}, apperr.ErrNotFound
 	}
-	found, err := scanInstallation(ctx, provider, token, installation, []int64{githubID})
 	if remote, ok := found[githubID]; ok {
 		return remote, nil
 	}
-	if err != nil {
-		return Remote{}, err
+	if scanErr != nil {
+		return Remote{}, scanErr
 	}
 	return Remote{}, apperr.ErrNotFound
 }
@@ -505,32 +563,29 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 		next := rows[limit-1].ID.String()
 		page.NextCursor = &next
 	}
-	references := make([]reference, 0, len(rows))
-	for _, row := range rows {
-		references = append(references, reference{row.ID, row.GithubRepoID, row.OwnerName, row.RepoName})
-	}
-	remotes, err := s.readable(ctx, actor, references)
-	if err != nil {
-		return Page[Repository]{}, err
-	}
 	managed, err := s.queries.IsGitHubManaged(ctx, workspace)
 	if err != nil {
 		return Page[Repository]{}, err
 	}
+	var remotes map[uuid.UUID]Remote
 	if managed {
-		ids := make([]uuid.UUID, 0, len(rows))
+		remotes, err = s.managedRemotes(ctx, actor, workspace, rows)
+	} else {
+		references := make([]reference, 0, len(rows))
 		for _, row := range rows {
-			ids = append(ids, row.ID)
+			references = append(references, reference{row.ID, row.GithubRepoID, row.OwnerName, row.RepoName})
 		}
-		allowed, err := s.ReadableBranchRepositories(ctx, actor, workspace, ids)
-		if err != nil {
-			return Page[Repository]{}, err
-		}
-		for id := range remotes {
-			if !allowed[id] {
-				delete(remotes, id)
+		remotes, err = s.readable(ctx, actor, references)
+		if err == nil {
+			// The direct check is not enough when GitHub began to manage the workspace in the meantime.
+			managed, err = s.queries.IsGitHubManaged(ctx, workspace)
+			if err == nil && managed {
+				err = ErrStateChanged
 			}
 		}
+	}
+	if err != nil {
+		return Page[Repository]{}, err
 	}
 	if _, err := memberRole(ctx, s.queries, actor, workspace); err != nil {
 		return Page[Repository]{}, err
@@ -541,6 +596,45 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 		}
 	}
 	return page, nil
+}
+
+// managedRemotes returns the listed repositories that the actor can access through their stored installation.
+// Repositories whose installation or state changed while GitHub responded are left out.
+func (s *Service) managedRemotes(ctx context.Context, actor, workspace uuid.UUID, listed []sqlc.ListMemberRepositoriesRow) (map[uuid.UUID]Remote, error) {
+	ids := make([]uuid.UUID, 0, len(listed))
+	states := make(map[uuid.UUID]string, len(listed))
+	for _, row := range listed {
+		ids = append(ids, row.ID)
+		states[row.ID] = row.State
+	}
+	params := sqlc.ListRepositoriesByIDParams{WorkspaceID: workspace, RepositoryIds: ids}
+	rows, err := s.queries.ListRepositoriesByID(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	remotes, failed, err := s.installedRemotes(ctx, actor, workspace, rows)
+	if err != nil {
+		return nil, err
+	}
+	if failed != nil {
+		return nil, failed
+	}
+	current, err := s.queries.ListRepositoriesByID(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	installations := make(map[uuid.UUID]int64, len(current))
+	for _, row := range current {
+		if row.State == states[row.ID] {
+			installations[row.ID] = row.GithubInstallationID
+		}
+	}
+	for _, row := range rows {
+		if installation, ok := installations[row.ID]; !ok || installation != row.GithubInstallationID {
+			delete(remotes, row.ID)
+		}
+	}
+	return remotes, nil
 }
 
 // access is a connected repository that the actor may use through both workspace membership and GitHub.
@@ -708,58 +802,180 @@ func (s *Service) Proofs(ctx context.Context, actor, workspace uuid.UUID, ids []
 	if err != nil {
 		return nil, nil, err
 	}
-	wanted := map[int64][]int64{}
-	for _, row := range rows {
-		if row.State == "active" || allowInactive {
-			wanted[row.GithubInstallationID] = append(wanted[row.GithubInstallationID], row.GithubRepoID)
-		}
+	if !allowInactive {
+		rows = slices.DeleteFunc(rows, func(row sqlc.ListRepositoriesByIDRow) bool { return row.State != "active" })
 	}
-	if len(wanted) == 0 {
-		return proofs, nil, nil
-	}
-	token, err := s.tokens.GitHubToken(ctx, actor)
+	remotes, failed, err := s.installedRemotes(ctx, actor, workspace, rows)
 	if err != nil {
 		return nil, nil, err
 	}
-	installations, err := s.provider.Installations(ctx, token)
-	if err != nil {
-		return nil, nil, err
-	}
-	// GitHub repository IDs are global, but the proof is for the stored installation only.
-	type key struct{ installation, repository int64 }
-	readable := map[key]bool{}
-	var mutex sync.Mutex
-	group, scanCtx := errgroup.WithContext(ctx)
-	group.SetLimit(parallel)
-	for installation, repositories := range wanted {
-		if !slices.Contains(installations, installation) {
-			continue
-		}
-		group.Go(func() error {
-			found, err := scanInstallation(scanCtx, s.provider, token, installation, repositories)
-			if errors.Is(err, auth.ErrGitHubAuthorization) {
-				return err
-			}
-			mutex.Lock()
-			defer mutex.Unlock()
-			if err != nil && failed == nil {
-				failed = err
-			}
-			for id := range found {
-				readable[key{installation, id}] = true
-			}
-			return nil
-		})
-	}
-	if err := group.Wait(); err != nil {
-		return nil, nil, err
-	}
 	for _, row := range rows {
-		if readable[key{row.GithubInstallationID, row.GithubRepoID}] {
+		if _, ok := remotes[row.ID]; ok {
 			proofs[row.ID] = Proof{Installation: row.GithubInstallationID, State: row.State}
 		}
 	}
 	return proofs, failed, nil
+}
+
+// installedRemotes returns the given repositories that the actor can access through their stored installation.
+// failed holds the reason when an installation could not be checked. The other results are still valid.
+// Only lists may use it: in a managed workspace it reuses access that GitHub confirmed for at most DefaultReconcileTTL.
+func (s *Service) installedRemotes(ctx context.Context, actor, workspace uuid.UUID, rows []sqlc.ListRepositoriesByIDRow) (remotes map[uuid.UUID]Remote, failed, err error) {
+	if len(rows) == 0 {
+		return map[uuid.UUID]Remote{}, nil, nil
+	}
+	defer func() {
+		// An ended authorization proves nothing about any workspace of the user. Other failures may be temporary.
+		if errors.Is(err, auth.ErrGitHubAuthorization) {
+			s.access.forgetActor(actor)
+		}
+	}()
+	epoch, managed, err := s.membershipEpoch(ctx, workspace)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The token is read even when the cache can answer, so a deleted authorization ends access at once.
+	token, err := s.tokens.GitHubToken(ctx, actor)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !managed {
+		return s.scanRemotes(ctx, token, rows) // without an epoch nothing could end the reuse early
+	}
+	wanted := make([]accessRef, 0, len(rows))
+	for _, row := range rows {
+		wanted = append(wanted, accessRef{row.GithubInstallationID, row.GithubRepoID})
+	}
+	if known, ok := s.access.get(actor, workspace, epoch, wanted); ok {
+		return remembered(rows, known), nil, nil
+	}
+	// Parallel requests of one page load wait here for the first one and then usually find its result.
+	unlock, err := s.reads.Lock(ctx, actor)
+	if err != nil {
+		return nil, nil, err
+	}
+	unlock = sync.OnceFunc(unlock)
+	defer unlock()
+	// The start time, generation and epoch are taken in this order before GitHub is read. A change after any of them
+	// then keeps the result from being reused.
+	started, generation := s.access.clock(), s.access.generation(actor, workspace)
+	// The authorization can end or be renewed during the wait.
+	if token, err = s.tokens.GitHubToken(ctx, actor); err != nil {
+		return nil, nil, err
+	}
+	epoch, managed, err = s.membershipEpoch(ctx, workspace)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !managed {
+		unlock() // an unmanaged workspace needs no lock
+		return s.scanRemotes(ctx, token, rows)
+	}
+	if known, ok := s.access.get(actor, workspace, epoch, wanted); ok {
+		return remembered(rows, known), nil, nil
+	}
+	remotes, failed, err = s.scanRemotes(ctx, token, rows)
+	if err != nil {
+		return nil, nil, err
+	}
+	confirmed := make(map[accessRef]Remote, len(remotes))
+	var refused []accessRef
+	for _, row := range rows {
+		ref := accessRef{row.GithubInstallationID, row.GithubRepoID}
+		if remote, ok := remotes[row.ID]; ok {
+			confirmed[ref] = remote
+		} else if failed == nil { // otherwise the repository may only be unchecked
+			refused = append(refused, ref)
+		}
+	}
+	s.access.put(actor, workspace, generation, epoch, started, confirmed, refused)
+	return remotes, failed, nil
+}
+
+// membershipEpoch reports managed as false when GitHub does not manage the workspace.
+func (s *Service) membershipEpoch(ctx context.Context, workspace uuid.UUID) (epoch int64, managed bool, err error) {
+	state, err := s.queries.GetRosterState(ctx, sqlc.GetRosterStateParams{MaxAgeSeconds: MaxRosterAge.Seconds(), WorkspaceID: workspace})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	return state.MembershipEpoch, err == nil, err
+}
+
+func remembered(rows []sqlc.ListRepositoriesByIDRow, known map[accessRef]Remote) map[uuid.UUID]Remote {
+	remotes := make(map[uuid.UUID]Remote, len(rows))
+	for _, row := range rows {
+		remotes[row.ID] = known[accessRef{row.GithubInstallationID, row.GithubRepoID}]
+	}
+	return remotes
+}
+
+// scanRemotes reads the access from GitHub for installedRemotes.
+// The installation list and the scans run together, so a scan counts only when the list confirms its installation.
+func (s *Service) scanRemotes(ctx context.Context, token string, rows []sqlc.ListRepositoriesByIDRow) (remotes map[uuid.UUID]Remote, failed, err error) {
+	remotes = make(map[uuid.UUID]Remote, len(rows))
+	// GitHub repository IDs are global, but the proof is for the stored installation only.
+	type scan struct {
+		ctx    context.Context
+		cancel context.CancelFunc
+		wanted []int64
+		found  map[int64]Remote
+		err    error
+	}
+	scans := map[int64]*scan{}
+	for _, row := range rows {
+		current := scans[row.GithubInstallationID]
+		if current == nil {
+			current = &scan{}
+			current.ctx, current.cancel = context.WithCancel(ctx)
+			defer current.cancel()
+			scans[row.GithubInstallationID] = current
+		}
+		current.wanted = append(current.wanted, row.GithubRepoID)
+	}
+	var installations []int64
+	var listErr error
+	var list sync.WaitGroup
+	list.Go(func() {
+		installations, listErr = s.provider.Installations(ctx, token)
+		for installation, current := range scans {
+			if listErr != nil || !slices.Contains(installations, installation) {
+				current.cancel() // its result cannot count
+			}
+		}
+	})
+	var group errgroup.Group
+	group.SetLimit(parallel)
+	for installation, current := range scans {
+		group.Go(func() error {
+			current.found, current.err = scanInstallation(current.ctx, s.provider, token, installation, current.wanted)
+			return nil
+		})
+	}
+	group.Wait()
+	list.Wait()
+	if listErr != nil {
+		return nil, nil, listErr
+	}
+	for installation, current := range scans {
+		if !slices.Contains(installations, installation) {
+			delete(scans, installation)
+			continue
+		}
+		if errors.Is(current.err, auth.ErrGitHubAuthorization) {
+			return nil, nil, current.err
+		}
+		if failed == nil {
+			failed = current.err
+		}
+	}
+	for _, row := range rows {
+		if current, listed := scans[row.GithubInstallationID]; listed {
+			if remote, ok := current.found[row.GithubRepoID]; ok {
+				remotes[row.ID] = remote
+			}
+		}
+	}
+	return remotes, failed, nil
 }
 
 func (s *Service) Disconnect(ctx context.Context, actor, id uuid.UUID) (Repository, error) {

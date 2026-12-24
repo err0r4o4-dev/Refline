@@ -1,6 +1,6 @@
 # API latency design
 
-Status — approved by the user on 2026-12-24. No code, schema or GitHub App setting has been changed.
+Status — approved by the user on 2026-12-24. All three steps are implemented but not committed or released. The browser check passed 11 of 11 items on the local fixture. No schema or GitHub App setting has been changed.
 
 Date — 2026-12-24.
 
@@ -80,7 +80,7 @@ This step keeps every permission check live.
 
 ### Where it applies
 
-The cache is used only inside `Proofs`, which only lists call.
+The cache is used only inside `installedRemotes`. Only lists reach it, through `Proofs` and the repository `List`.
 
 | Request | Repository access |
 | --- | --- |
@@ -115,20 +115,20 @@ Waiting for the lock must not hold a database connection. A result is not stored
 
 | Event | Effect on reads |
 | --- | --- |
-| A `member`, `installation` or `installation_repositories` webhook changes the epoch | Next request, on every instance |
+| A `member`, `installation` or `installation_repositories` webhook changes the epoch | Next request, on every instance. An `installation` or `installation_repositories` event that takes access away changes the epoch only if an affected repository in the workspace was active. Otherwise, for example for a repository disconnected in Refline, at most 60 seconds after the last check started |
 | The member is removed in Refline's database | Next request |
 | The GitHub authorization is revoked or deleted in Refline | Next request |
-| A repository is connected or disconnected in Refline | Next request |
+| A repository is connected or disconnected in Refline | Next request on the instance that made the change. Other instances may reuse the GitHub check for the rest of its 60 seconds, but still read the current repository state and installation from the database |
 | Access changes on GitHub and no webhook arrives, for example through an organization team | At most 60 seconds after the last check started |
-| GitHub is unavailable | Remembered reads work for the rest of their 60 seconds, then fail as today |
+| GitHub is unavailable | Remembered reads work for at most the rest of their 60 seconds, then fail as today. They fail earlier when the membership check or the user's GitHub token must be renewed |
 
-A renamed repository can show its old name in the repository list for up to 60 seconds. Data that is already on a user's screen stays there until the next refresh.
+A renamed repository can show its old name in the repository list for up to 60 seconds. Data that is already on a user's screen stays there until that page requests it again. When the task list of Board or My Tasks answers 404, because the user cannot open the workspace any more, its tasks are removed from the screen.
 
 ### Security documentation
 
 `docs/SECURITY.md` currently requires a live check when reading private repository information. Step 2 replaces that rule with this one, in the same change as the code:
 
-> Validate effective GitHub access immediately before every remote or local mutation. Lists in a GitHub-managed workspace may reuse a successful repository access check of the same user for at most 60 seconds per server instance. A change of the membership epoch ends the reuse. Never cache a failed check, and never use a cached check for a mutation.
+> Check effective GitHub access immediately before every change on GitHub, and before accepting a user's change to a task, branch, pull request or repository connection. Revoking an invitation in Refline and recording the outcome of an accepted operation need only the local checks. Lists in a GitHub-managed workspace may reuse a successful repository access check of the same user for at most 60 seconds per server instance. A change of the membership epoch ends the reuse. Never cache a failed check, and never use a cached check for a mutation. Every other read of task, branch, pull request or repository data checks GitHub live, including every list in a workspace that GitHub does not manage.
 
 `docs/ARCHITECTURE.md` gets a short description of the same behavior.
 
@@ -146,7 +146,7 @@ An earlier proposal was to add `loading.tsx`. The sidebar is part of the page, s
 
 ### Task refresh
 
-Board and My Tasks request their task list again every 30 seconds. The timer pauses when:
+Board and My Tasks request their task list again 30 seconds after the last answer. The timer pauses when:
 
 - the browser tab is hidden;
 - a card is being dragged, a task dialog is open or a task change is being saved;
@@ -155,11 +155,16 @@ Board and My Tasks request their task list again every 30 seconds. The timer pau
 
 When the tab becomes visible or the user becomes active again, the list refreshes at once if it is older than 10 seconds. The user's own changes still appear right after saving.
 
-A failed refresh keeps the current list and shows the existing error with its retry button. The next successful refresh clears it. A 401 response stops the timer. **(proposed)** A refresh does not show a loading state or a toast, and it keeps the scroll position, focus and open task.
+A failed refresh keeps the current list and shows the existing error with its retry button, also in the full task view. The next successful refresh clears it. Two answers are different:
+
+- A 401 response stops the timer. **(proposed)** The list stays, and the error offers to sign in again.
+- A 404 response means that the user cannot open the workspace any more. It stops the timer and removes the tasks and their details. A dialog that is already open stays, with the user's text, until it is closed. The page then looks as after a first load that failed: empty columns, and the error with its retry button. A successful retry shows the list and starts the timer again.
+
+A refresh does not show a loading state or a toast, and it keeps the scroll position, focus and open task.
 
 ### Cost
 
-Each refresh uses two Vercel function calls, one for the web proxy and one for the API.
+Each refresh uses two Vercel function calls, one for the web proxy and one for the API. The numbers are upper limits for the timer, because the 30 seconds start after each answer.
 
 | Interval | Calls per open tab and hour | Five people, 8 hours, 22 days |
 | --- | --- | --- |
@@ -168,6 +173,12 @@ Each refresh uses two Vercel function calls, one for the web proxy and one for t
 | 60 s | 120 | about 106,000 a month |
 
 These numbers leave out normal use. Refreshing also keeps the Neon database awake, which is why the timer stops after 5 idle minutes. With both checks remembered for 60 seconds, one active user needs about 240 GitHub calls an hour on one instance. The usual limit is 5,000 an hour.
+
+Three cases cost more:
+
+- In a workspace that GitHub does not manage, every refresh reads GitHub, because its access is never remembered.
+- The membership check covers all managed workspaces of the user, not only the open one. A user with several workspaces needs more GitHub calls.
+- When GitHub limits requests, the API answers 429. This does not stop the timer, so the list is requested again after 30 seconds.
 
 Before step 3 is deployed, compare the estimate with the current limits and usage in Vercel and Neon.
 
@@ -185,7 +196,7 @@ A cold start adds to each value. The first read stays noticeably slower because 
 
 ## Delivery
 
-Each step can be released and reverted alone. None needs a migration, a new dependency or a new environment variable.
+The steps are released in this order, the API before the frontend. The task refresh must be reverted before step 2 or together with it. None needs a migration, a new dependency or a new environment variable.
 
 1. Fewer GitHub rounds. Measure before and after.
 2. Remembered read access, with the `SECURITY.md` and `ARCHITECTURE.md` changes.

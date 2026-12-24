@@ -186,3 +186,26 @@ See [Cloud deployment setup](docs/CLOUD_DEPLOYMENT.md).
 ## Bug and API performance audit
 
 The 2026-12-23 findings and their open work are recorded in [AUDIT_2026-12-23.md](docs/AUDIT_2026-12-23.md#open-work).
+
+## API latency
+
+Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-api-latency.md). All three steps are implemented. Nothing is committed or released.
+
+- [x] Step 1: check repository access for workspace lists with fewer GitHub rounds
+- [x] Step 2: let lists reuse confirmed read access for up to 60 seconds ([measurement](docs/AUDIT_2026-12-23.md#overview-after-remembering-list-access), fake GitHub only)
+- [x] Pass the Go gates, foundation smoke and domain E2E for steps 1 and 2
+- [x] Authorized independent review of step 2: approved, no critical or important finding
+- [ ] Compare the wall clock in the membership check cache (`backend/internal/repository/reconcile_cache.go`). It compares only the monotonic clock, so a suspended server instance could reuse a check for longer than 60 seconds (older code)
+- [x] Step 3: show feedback on sidebar links and the workspace link (Task 6)
+- [x] Step 3: refresh Board and My Tasks 30 seconds after the last answer (Task 7)
+- [x] Step 3: check the 11 browser items on the local fixture with a fake GitHub, all passed (Task 8). The two last code changes, for a 404 and for errors in the full task view, came after this check and have component tests only
+- [ ] Compare the cost estimate with the current limits and usage in Vercel and Neon
+- [ ] Record production request times before the release, and again after it
+- [ ] Check with the real GitHub, and confirm that `member` webhooks reach production
+- [ ] Decide on the release. See the [release and undo order](docs/PLANS.md#release-and-undo-order)
+
+Follow-ups, known and accepted for now:
+
+- [ ] Keep the keyboard focus after a section change. It goes to the page body (not caused by this work)
+- [ ] Tell screen readers that a page is loading. The spinner in a link is only visual
+- [ ] Show feedback in the workspace switcher and on the workspace cards while a page loads

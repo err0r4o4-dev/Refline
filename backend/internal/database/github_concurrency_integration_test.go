@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"refline/backend/internal/activity"
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/auth"
 	"refline/backend/internal/health"
@@ -85,6 +86,7 @@ func newObservedFixture(t *testing.T, env string, ttl time.Duration) observedFix
 	service.Register(router, require)
 	service.RegisterManagedCreation(router, require)
 	task.NewService(m.f.pool, service, logger).Register(router, require)
+	activity.NewService(m.f.pool, service, logger).Register(router, require)
 	m.f.router = router
 	return observedFixture{managementFixture: m, observed: observed, service: service}
 }
