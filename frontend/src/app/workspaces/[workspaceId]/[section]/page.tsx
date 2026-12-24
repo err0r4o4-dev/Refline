@@ -10,5 +10,6 @@ export default async function WorkspaceSection({params,searchParams}:{params:Pro
   if (!isSection(section)) notFound();
   const {task,tab,repository}=await searchParams;
   const profile=await loadProfile();
-  return profile?<WorkspaceHub key={`${workspaceId}/${section}/${typeof repository==='string'?repository:''}/${typeof task==='string'?task:''}`} initialProfile={profile} id={workspaceId} section={section} taskId={typeof task==='string'?task:undefined} settingsTab={section==='settings'&&tab==='integrations'?'integrations':undefined} initialRepository={typeof repository==='string'?repository:undefined}/>:<Unavailable/>;
+  if (!profile||profile==='limited') return <Unavailable limited={profile==='limited'}/>;
+  return <WorkspaceHub key={`${workspaceId}/${section}/${typeof repository==='string'?repository:''}/${typeof task==='string'?task:''}`} initialProfile={profile} id={workspaceId} section={section} taskId={typeof task==='string'?task:undefined} settingsTab={section==='settings'&&tab==='integrations'?'integrations':undefined} initialRepository={typeof repository==='string'?repository:undefined}/>;
 }

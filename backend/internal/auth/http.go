@@ -81,7 +81,7 @@ func (h *Handler) Register(r chi.Router) {
 		protected.Get("/api/v1/me", h.me)
 		protected.Patch("/api/v1/me", h.updateMe)
 	})
-	// A separate counter, so that a user over the profile limits can still sign out.
+	// A separate counter, so that the profile limits do not refuse a sign-out.
 	signOuts := &middleware.UserLimit{Max: 30}
 	r.With(middleware.Timeout(requestTimeout), middleware.CountUser(signOuts, signOuts), h.Require).Post("/api/v1/auth/logout", h.logout)
 }

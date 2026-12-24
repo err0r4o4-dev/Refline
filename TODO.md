@@ -222,7 +222,13 @@ Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and
   - Both dialog findings of the second review are fixed with tests, but were not reviewed again
 - [x] Count the requests to all other protected endpoints before the membership check too
 - [x] Independent review of that change (`cad2c7e`, 2026-12-24, reading only): approved with four low follow-ups on tests and documentation, all addressed. These later changes were not reviewed again
-- [x] Limit `/me` to 120 reads and 30 changes a minute per user, and sign-out to 30 with its own counter, as the API contract already allows (independent review of this change still open)
+- [x] Limit `/me` to 120 reads and 30 changes a minute per user, and sign-out to 30 with its own counter, as the API contract already allows
+- [x] Independent review of that change (`26157d4`, 2026-12-25, reading only): approved with five low follow-ups. These later changes were not reviewed again:
+  - A user over the limit sees a message to wait a minute, and the sign-in page no longer shows its form to that user. Both have tests
+  - The limit tests also cover an invalid CSRF token at sign-out, the session after a refused sign-out, and a new auth route
+  - [SECURITY.md](docs/SECURITY.md) states when a sign-out still needs a profile read, and that all sessions of a user share the limits
+- [x] Check whether links that Next.js prefetches use up the `/me` limit. They do not: in Chrome on a production build with a fake API, each page load or section change read the profile once, and prefetching never did
+- [ ] Decide on "sign out everywhere". A user cannot end the other sessions, so one stolen session can keep using the shared limits
 - [ ] Decide on a narrow race: a limited board can discard a CI result that a webhook reads at the same time. The next board read repairs it
 - [x] Step 3: show feedback on sidebar links and the workspace link (Task 6)
 - [x] Step 3: refresh Board and My Tasks 30 seconds after the last answer (Task 7)

@@ -130,6 +130,7 @@ export const th:Record<MessageKey,string>={
   'api.repositoryInactive':'repository นี้ไม่พร้อมใช้งาน กรุณาย้ายงานไปยัง repository ที่ใช้งานได้ก่อน',
   'unavailable.title':'โหลดพื้นที่ทำงานของคุณไม่ได้',
   'unavailable.body':'กรุณาลองใหม่อีกครั้ง',
+  'unavailable.limited':'คุณส่งคำขอมากเกินไป กรุณารอ 1 นาทีแล้วลองใหม่',
   'notFound.title':'ไม่พบหน้านี้',
   'notFound.body':'หน้านี้อาจถูกย้าย หรือลิงก์ไม่สมบูรณ์',
   'notFound.back':'กลับไปที่พื้นที่ทำงาน',

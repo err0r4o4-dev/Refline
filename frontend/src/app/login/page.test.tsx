@@ -61,6 +61,13 @@ it.each([
   expect(screen.getByRole('button',{name:'Continue with GitHub'})).toBeTruthy();
 });
 
+// The API checks the session before it counts the request, so a 429 also means that the user is signed in.
+it('sends a signed-in user over the request limit to the workspaces',async()=>{
+  session.value='valid';
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({code:'rate_limited'},{status:429})));
+  await expect(Login({searchParams:Promise.resolve({})})).rejects.toThrow('redirect:/workspaces');
+});
+
 it('still redirects a signed-in user with an unknown error code',async()=>{
   session.value='valid';
   vi.stubGlobal('fetch',vi.fn(async()=>Response.json({})));

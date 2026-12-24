@@ -130,6 +130,7 @@ export const en={
   'api.repositoryInactive':'Repository is not active. Move the task to an active repository first',
   'unavailable.title':'Unable to load your workspace',
   'unavailable.body':'Please try again.',
+  'unavailable.limited':'You sent too many requests. Wait a minute, then try again.',
   'notFound.title':'Page not found',
   'notFound.body':'The page may have moved, or the link is incomplete.',
   'notFound.back':'Back to workspaces',

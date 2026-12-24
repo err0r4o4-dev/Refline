@@ -13,6 +13,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -24,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pressly/goose/v3"
@@ -579,15 +581,28 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 	t.Run("profile and sign-out requests are limited per user", func(t *testing.T) {
 		router := health.NewRouter(pool, logger)
 		auth.NewHandler(service, false, logger).Register(router)
-		send := func(method, path, session, csrf string) int {
+		// This list is written by hand. Give a new route a limit, and add a case for it below.
+		routes, authRouter := map[string]bool{}, chi.NewRouter()
+		auth.NewHandler(service, false, logger).Register(authRouter)
+		if err := chi.Walk(authRouter, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+			routes[method+" "+strings.TrimPrefix(route, "/api/v1/")] = true
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[string]bool{"GET auth/github": true, "GET auth/github/callback": true, "GET me": true, "PATCH me": true, "POST auth/logout": true}; !maps.Equal(routes, want) {
+			t.Fatalf("auth routes %v, want %v", routes, want)
+		}
+		respond := func(method, path, session, csrf string) *httptest.ResponseRecorder {
 			r := httptest.NewRequest(method, "/api/v1/"+path, nil)
 			r.AddCookie(&http.Cookie{Name: "refline_session", Value: session})
 			r.Header.Set("X-CSRF-Token", csrf)
 			r.Header.Set("Origin", origin)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, r)
-			return w.Code
+			return w
 		}
+		send := func(method, path, session, csrf string) int { return respond(method, path, session, csrf).Code }
 		signIn := func(code string) (session, csrf string) {
 			location, browser, err := service.Begin(ctx, "")
 			if err != nil {
@@ -629,7 +644,12 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 				t.Errorf("%s %s: statuses %v, want %d requests within the limit", target.method, target.path, statuses, target.max)
 			}
 		}
-		// A user over the profile limits can still sign out. Each sign-out ends its session, so each one needs a new session.
+		for range 35 {
+			if code := send("POST", "auth/logout", profileSession, "invalid"); code != 403 {
+				t.Fatalf("sign-out with an invalid CSRF token: %d", code)
+			}
+		}
+		// The profile limits do not refuse a sign-out. Each sign-out ends its session, so each one needs a new session.
 		for i := range 30 {
 			session, csrf := signIn("second")
 			if code := send("POST", "auth/logout", session, csrf); code != 204 {
@@ -637,8 +657,11 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 			}
 		}
 		session, csrf := signIn("second")
-		if code := send("POST", "auth/logout", session, csrf); code != 429 {
-			t.Errorf("sign-out over the limit: %d", code)
+		if w := respond("POST", "auth/logout", session, csrf); w.Code != 429 || len(w.Result().Cookies()) != 0 {
+			t.Errorf("sign-out over the limit: %d, %d changed cookies", w.Code, len(w.Result().Cookies()))
+		}
+		if _, err := service.Authenticate(ctx, session); err != nil {
+			t.Errorf("a refused sign-out ended the session: %v", err)
 		}
 		session, csrf = signIn("first")
 		if me, signOut := send("GET", "me", session, ""), send("POST", "auth/logout", session, csrf); me != 200 || signOut != 204 {

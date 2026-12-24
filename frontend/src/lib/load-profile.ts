@@ -20,15 +20,19 @@ async function sessionCookie() {
 export async function hasSession():Promise<boolean> {
   const session=await sessionCookie();
   if (!session) return false;
-  return (await requestProfile(session))?.ok===true;
+  const response=await requestProfile(session);
+  // The API checks the session before it counts the request, so a limited user has a valid session.
+  return response?.ok===true||response?.status===429;
 }
 
-// Redirects to sign-in without a valid session and returns undefined when the API is unavailable.
-export async function loadProfile():Promise<Profile|undefined> {
+// Redirects to sign-in without a valid session. Returns 'limited' for a user over the request limit, and undefined when the
+// API is unavailable. Neither may redirect to sign-in, because that page sends a signed-in user back.
+export async function loadProfile():Promise<Profile|'limited'|undefined> {
   const session=await sessionCookie();
   if (!session) redirect('/login');
   const response=await requestProfile(session);
   if (response?.status===401) redirect('/login');
+  if (response?.status===429) return 'limited';
   if (!response?.ok) return undefined;
   return await response.json() as Profile;
 }
