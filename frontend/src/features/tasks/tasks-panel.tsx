@@ -104,7 +104,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   });
   useEffect(()=>{if(working)stopRefresh();},[working]);
   const resume=useEffectEvent(()=>{
-    if(!tasks.data||(tasks.error instanceof APIError&&tasks.error.status===401))return;
+    if(!tasks.data||(tasks.error instanceof APIError&&tasks.error.status===401)||tasks.paused())return;
     if(client.getQueryState(listKey)?.isInvalidated||(!covered&&tasks.repeatable&&Date.now()-tasks.dataUpdatedAt>10_000))void tasks.refetch({cancelRefetch:false});
   });
   // On mount the query already requests an old list, and this joins that request.

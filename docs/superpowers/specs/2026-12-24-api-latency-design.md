@@ -155,9 +155,10 @@ Board and My Tasks request their task list again 30 seconds after the last answe
 
 When the tab becomes visible or the user becomes active again, the list refreshes at once if it is older than 10 seconds. The user's own changes still appear right after saving.
 
-A failed refresh keeps the current list and shows the existing error with its retry button, also in the full task view. The next successful refresh clears it. Two answers are different:
+A failed refresh keeps the current list and shows the existing error with its retry button, also in the full task view. The next successful refresh clears it. Three answers are different:
 
 - A 401 response stops the timer. **(proposed)** The list stays, and the error offers to sign in again.
+- A 429 response pauses the timer for 5 minutes. Returning to the tab, becoming active or closing a dialog does not refresh the list during that time. The retry button and the user's own changes still request it at once.
 - A 404 response means that the user cannot open the workspace any more. It stops the timer and removes the tasks and their details. A dialog that is already open stays, with the user's text, until it is closed. The page then looks as after a first load that failed: empty columns, and the error with its retry button. A successful retry shows the list and starts the timer again.
 
 A refresh does not show a loading state or a toast, and it keeps the scroll position, focus and open task.
@@ -178,7 +179,7 @@ Three cases cost more:
 
 - In a workspace that GitHub does not manage, every refresh reads GitHub, because its access is never remembered.
 - The membership check covers all managed workspaces of the user, not only the open one. A user with several workspaces needs more GitHub calls.
-- When GitHub limits requests, the API answers 429. This does not stop the timer, so the list is requested again after 30 seconds.
+- When GitHub limits requests, the API answers 429. The timer then waits 5 minutes instead of 30 seconds.
 
 Before step 3 is deployed, compare the estimate with the current limits and usage in Vercel and Neon.
 

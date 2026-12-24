@@ -296,6 +296,60 @@ describe('refresh',()=>{
     expect(requests()).toBe(2);
   });
 
+  describe('after a 429 response',()=>{
+    // Stays below the idle time, so only the response can stop the timer.
+    const waitActive=async(ms:number)=>{for(let left=ms;left>0;left-=60_000){await move();await wait(Math.min(left,60_000));}};
+    async function limit(){
+      await start();
+      list=()=>failure(429,'GitHub is limiting requests');
+      await wait(30_000);
+      expect(requests()).toBe(2);
+    }
+
+    it('keeps the list and waits 5 minutes before the next refresh',async()=>{
+      await limit();
+      expect(screen.getByRole('alert').textContent).toContain('GitHub is limiting requests');
+      expect(opener()).toBeTruthy();
+      await waitActive(290_000);
+      expect(requests()).toBe(2);
+      list=()=>page([task]);
+      await waitActive(10_000);
+      expect(requests()).toBe(3);
+      expect(screen.queryByRole('alert')).toBeNull();
+      await wait(30_000);
+      expect(requests()).toBe(4);
+    });
+
+    it('does not refresh on return to the tab during the wait',async()=>{
+      await limit();
+      await show('hidden');
+      await wait(60_000);
+      await show('visible');
+      expect(requests()).toBe(2);
+      await show('hidden');
+      await wait(300_000);
+      await show('visible');
+      expect(requests()).toBe(3);
+    });
+
+    it('does not refresh when a dialog closes during the wait',async()=>{
+      await limit();
+      await press(/^Open REF-001/);await press('Edit task');
+      await wait(60_000);
+      await press('Close dialog');await wait(0);
+      expect(requests()).toBe(2);
+    });
+
+    it('starts the timer again after a successful retry',async()=>{
+      await limit();
+      list=()=>page([task]);
+      await press('Retry');
+      expect(requests()).toBe(3);
+      await wait(30_000);
+      expect(requests()).toBe(4);
+    });
+  });
+
   it('removes the tasks after a 404 until a retry succeeds',async()=>{
     const client=newClient();
     await start(false,client,task);
