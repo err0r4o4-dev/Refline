@@ -222,3 +222,19 @@ Follow-ups, known and accepted for now:
 - [ ] Keep the keyboard focus after a section change. It goes to the page body (not caused by this work)
 - [ ] Tell screen readers that a page is loading. The spinner in a link is only visual
 - [ ] Show feedback in the workspace switcher and on the workspace cards while a page loads
+
+## Next features
+
+Selected by the user on 2026-12-24. No design is written and nothing is implemented yet. Add each feature to the [PRD](docs/PRD.md) when its design is approved.
+
+### Planned
+
+- [ ] Restore an archived task: list archived tasks and return one to the board, with permission checks and an Activity record (extends R05)
+- [ ] Keep the board search and filters in the URL, so that a filtered view can be shared and survives a reload (extends R06)
+- [ ] Support Markdown and checklists in the task description, with sanitized output to prevent XSS (extends R05)
+- [ ] Import GitHub Issues as tasks, limited to a one-way, one-time import of the issues a member selects. Link each task to its issue and prevent duplicates. Two-way sync is out of scope. Needs the GitHub App permission Issues read, approved by every installation owner
+
+### Later
+
+- [ ] Command palette (Ctrl+K) to find or create a task from any page. Wait until workspaces have enough tasks to need it
+- [ ] Personal notifications. Wait, or start only with "CI of my task failed". An inbox, preferences and due date reminders need a separate decision, because reminders need a scheduled job
