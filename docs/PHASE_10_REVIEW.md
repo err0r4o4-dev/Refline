@@ -127,3 +127,84 @@ Signed `pull_request` events now update the branch when someone opens, updates, 
 - Subscribe the GitHub App to `Pull request` events, deploy, and confirm a live merge. Until then only opening the merge view detects a merge made on GitHub.
 - A pull request moved to another base is noticed at its next event or when the merge view opens, because `edited` events are not used.
 - No independent review was done for this step. The author reviewed the change.
+
+### Closing check (2026-12-24)
+
+- The code is complete and merged into `develop` by PR #16. Hosted CI passed on the pull request and on `develop` at `88419a3`.
+- It is not in production, because `main` does not contain it yet.
+- The live GitHub App `reflines` is subscribed only to `member` and `repository` events. The live check of this step therefore stays open.
+
+## Step 4: branch deletion (2026-12-24)
+
+Owners, Admins and Members can delete a merged branch from the merge dialog or its card, after a separate confirmation. The [plan](superpowers/plans/2026-12-24-phase-10-step-4-branch-deletion.md) lists the decisions. No database migration was needed.
+
+### Behavior covered
+
+- Only a branch that Refline created, whose pull request is merged and whose head is still the merged commit, can be deleted.
+- Deletion is refused for the default branch and for a branch that is the base or the head of another open pull request.
+- The head is read again right before the deletion. GitHub offers no deletion that depends on the head, so a commit pushed in that short moment can still be lost from the branch. It can normally be restored from the pull request.
+- A branch that is already gone is recorded as deleted. An uncertain result is reconciled with GitHub and never shown as deleted.
+- A double click sends one request, and a repeated request keeps its idempotency key.
+
+### Not covered
+
+- Another Refline branch that was started from this branch but has no open pull request does not prevent the deletion.
+- Only pull requests in the connected repository are checked. If it is a fork, an open pull request from the branch to the original repository is not found.
+
+## Step 5: Discord and Slack notifications (2026-12-24)
+
+Owners and Admins can connect one Discord and one Slack incoming webhook under Settings, Notifications. The [plan](superpowers/plans/2026-12-24-phase-10-step-5-notifications.md) lists the decisions.
+
+### Behavior covered
+
+- Only the exact webhook URL formats of `discord.com` and `hooks.slack.com` are accepted. Redirects are not followed. The URL is stored encrypted and never returned or logged.
+- Every event starts off. Merged, conflict and failed CI can be selected, and each event is sent once per channel.
+- Messages are stored in the transaction of the event and sent after it commits, so a failing chat provider does not undo or fail a merge.
+- Retries are limited and respect `Retry-After`. A denied or removed webhook turns its channel off, and Settings explains why.
+- Names in messages are escaped and cannot mention people or channels.
+
+### Limits
+
+- There is no background worker. A waiting retry is sent only during a later webhook delivery or merge request.
+- A conflict is noticed only when someone opens the merge view.
+- Failed CI needs the `check_suite` event of the GitHub App. CI that reports only commit statuses sends no message.
+- Sending happens inside the request that caused it, so a slow chat provider can delay that response by up to about three seconds.
+
+### Differences from the design
+
+- The migration is `00015_notifications.sql`, because 00013 and 00014 were already used.
+- One request sends up to four waiting messages instead of two, so that both channels can receive two events.
+
+## Checks for steps 4 and 5
+
+All checks used fake providers and disposable databases. Nothing was sent to GitHub, Discord or Slack.
+
+| Check | Result |
+| --- | --- |
+| `go test ./...`, `go vet ./...` (also with the `integration` tag), `go build ./cmd/api`, `sqlc diff` | Pass |
+| `go test -race ./...` | Pass in the `golang:1.27.5-bookworm` container. It covers unit tests, not the integration suites |
+| `tests/foundation-smoke.ps1` | Pass on ports 3190, 8190 and 5493, including the new `BRANCH_DELETION` and `NOTIFICATION` suites |
+| Frontend `lint`, `typecheck`, `test`, `build` | Pass, 246 tests |
+| OpenAPI `validate`, `check-types` and contract tests | Pass |
+| `tests/domain-e2e.ps1` | Pass, 51 of 51 documented operations, including deletion and notification settings in Chrome |
+| Layout of the new dialog and settings | Pass at 1280, 390 and 360 pixels, in English and Thai, light and dark |
+| Motion of the new dialogs | Pass. With reduced motion only opacity and colors change |
+| `tests/auth-visual.mjs` | Pass |
+
+### Independent review of steps 4 and 5
+
+A separate read-only reviewer agent inspected the code of steps 4 and 5 on 2026-12-24 and checked the fixes afterwards. It ran no tests and did not cover the merge code of step 1 as a whole. It found no critical or high defect, and three medium ones, all fixed with regression tests:
+
+- Removing a channel during a merge or a webhook delivery could undo the record of that event.
+- Slow chat providers could make the webhook endpoint refuse further GitHub deliveries.
+- A new URL for a channel that Refline had turned off left the channel off.
+
+Five low findings were fixed too. The one about a repeated request that returns an outdated branch has no regression test. The sixth, about pull requests from a fork, is a documented limit of step 4.
+
+### Open before production
+
+- Subscribe the GitHub App to `Pull request` and `Check suite` events. An organization or account owner has to make this change on GitHub.
+- Apply migrations 00014 and 00015 before deploying the new backend. Without 00015, recording a merge fails.
+- Delete one real branch, and send one real message to Discord and to Slack.
+- The live App has write access to Administration, Actions, Checks and Commit statuses. This design needs only read access to Checks and Commit statuses, and does not use Actions. Consider reducing them.
+- The permissions and the merge of step 1 still need an independent review.

@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
 import { cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react';
+import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime';
+import type { NextRouter } from 'next/router';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
+import { loadProfile } from '@/lib/load-profile';
 import type { Profile } from '../auth/api';
 import { isSection,type Section } from './sections';
 import { WorkspaceHub } from './workspace-hub';
@@ -23,8 +26,11 @@ let creates:unknown[];
 let taskQueries:string[];
 let branchPaths:string[];
 let settings:unknown[];
+let operationQueries:string[];
+let push:ReturnType<typeof vi.fn>;
+const operation={workspace_id:id,repository_id:repository.id,base_branch:'main',base_sha:'sha',remote_sha:'sha',html_url:null,error_code:null,created_by:profile.user.id,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null};
 function mount(section:Section='board',role='owner',taskId?:string,repoItems:unknown[]=[repository,{...repository,id:'repo-2',repo_name:'paused',state:'unavailable'}],githubManaged=false,reconnectCandidates:unknown[]=[]){
-  patches=[];creates=[];taskQueries=[];branchPaths=[];settings=[];
+  patches=[];creates=[];taskQueries=[];branchPaths=[];settings=[];operationQueries=[];
   const page=(items:unknown[])=>Response.json({items,next_cursor:null});
   vi.stubGlobal('fetch',vi.fn(async(path:RequestInfo|URL,options?:RequestInit)=>{
     const [url,query]=String(path).replace('/api/v1/','').split('?');
@@ -40,13 +46,17 @@ function mount(section:Section='board',role='owner',taskId?:string,repoItems:unk
     if(options?.method==='PATCH'&&url===`workspaces/${id}`){const body=JSON.parse(String(options.body));settings.push(body);return Response.json({id,name:'CodeEnd Studio',branch_template:'{type}/{task_number}-{slug}',role,...body});}
     if(url===`workspaces/${id}/activity`)return page([{id:'activity-1',workspace_id:id,actor_id:profile.user.id,action:'task.created',resource_type:'task',resource_id:'task-1',outcome:'success',metadata:{},created_at:'2026-12-20T00:00:00Z'}]);
     if(url.endsWith('/remote-branches')){branchPaths.push(String(path).replace('/api/v1/',''));return page([{name:'main',sha:'1234567890abcdef',protected:true},{name:'fix/a#b',sha:'abcdef1234567890',protected:false}]);}
+    if(url===`workspaces/${id}/branches`){operationQueries.push(query??'');return page([{...operation,id:'branch-1',task_id:'task-1',branch_name:'fix/001-first',status:'failed',pull_request:null},{...operation,id:'branch-2',task_id:'task-2',branch_name:'fix/002-second',status:'created',pull_request:{number:7,state:'merged',head_sha:'sha',html_url:null,merged_at:null,merged_by:null}}]);}
     if(url===`workspaces/${id}/members`)return page([{workspace_id:id,role:'owner',user:profile.user,joined_at:'2026-12-20T00:00:00Z'}]);
     if(url===`workspaces/${id}/tasks`){taskQueries.push(query??'');return page(new URLSearchParams(query).get('repository_id')==='repo-2'?[third]:[first,second]);}
     if(url==='tasks/task-9')return Response.json({...first,id:'task-9',display_id:'REF-009',title:'Old task'});
     return page([]);
   }));
   const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
-  return render(<QueryClientProvider client={client}><WorkspaceHub initialProfile={profile} id={id} section={section} taskId={taskId}/></QueryClientProvider>);
+  // Without a router, next/link ignores clicks. This one records them, and the page stays until a test renders the next one.
+  // This makes next/link use its Pages Router Link, which never reports a pending navigation, so the pending state itself is checked only in a real browser.
+  push=vi.fn();
+  return render(<WorkspaceHub initialProfile={profile} id={id} section={section} taskId={taskId}/>,{wrapper:({children})=><RouterContext.Provider value={{push} as unknown as NextRouter}><QueryClientProvider client={client}>{children}</QueryClientProvider></RouterContext.Provider>});
 }
 beforeEach(()=>{
   vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()}));
@@ -77,6 +87,57 @@ it('opens the navigation in a dialog on narrow screens',async()=>{
   expect(within(dialog).getByRole('link',{name:'Members'})).toBeTruthy();
   expect(within(dialog).queryByRole('link',{name:'Repositories'})).toBeNull();
   fireEvent.click(within(dialog).getByRole('button',{name:'Close menu'}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+async function openMenu(){
+  await screen.findByRole('navigation',{name:'Workspace'});
+  fireEvent.click(screen.getByRole('button',{name:'Open menu'}));
+  return within(screen.getByRole('dialog',{name:'Menu'}));
+}
+
+it('reserves the pending feedback in every section link',async()=>{
+  mount();
+  const nav=await screen.findByRole('navigation',{name:'Workspace'});
+  expect(within(nav).getAllByRole('link').every(link=>link.querySelectorAll('.link-pending').length===1)).toBe(true);
+});
+
+it('keeps the narrow-screen menu open while another section loads',async()=>{
+  mount();
+  const menu=await openMenu();
+  fireEvent.click(menu.getByRole('link',{name:'Members'}));
+  expect(push).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('dialog',{name:'Menu'})).toBeTruthy();
+});
+
+it.each(['Project board','refline'])('closes the narrow-screen menu at once after selecting %s',async name=>{
+  mount();
+  const menu=await openMenu();
+  fireEvent.click(menu.getByRole('link',{name}));
+  expect(push).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it.each(['Project board','Members','refline'])('keeps the narrow-screen menu open when %s opens in a new tab',async name=>{
+  mount();
+  const menu=await openMenu();
+  // jsdom cannot open the tab.
+  document.addEventListener('click',event=>event.preventDefault(),{once:true});
+  fireEvent.click(menu.getByRole('link',{name}),{ctrlKey:true});
+  expect(push).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog',{name:'Menu'})).toBeTruthy();
+});
+
+it('shows the new section with the narrow-screen menu closed',async()=>{
+  vi.mocked(loadProfile).mockResolvedValue(profile);
+  const page=(section:Section)=>WorkspaceSection({params:Promise.resolve({workspaceId:id,section}),searchParams:Promise.resolve({})});
+  const {rerender}=mount();
+  rerender(await page('board'));
+  const menu=await openMenu();
+  fireEvent.click(menu.getByRole('link',{name:'Members'}));
+  expect(screen.getByRole('dialog',{name:'Menu'})).toBeTruthy();
+  rerender(await page('members'));
+  expect(await screen.findByRole('heading',{level:1,name:'Members'})).toBeTruthy();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
@@ -279,6 +340,39 @@ it('saves workspace settings and keeps them read-only for members',async()=>{
   mount('settings','member');
   expect((await screen.findByRole('textbox',{name:'Workspace name'}) as HTMLInputElement).readOnly).toBe(true);
   expect(screen.queryByRole('button',{name:'Save changes'})).toBeNull();
+});
+
+it('changes the branch naming template with a live example and sends only that setting',async()=>{
+  mount('settings');
+  const template=await screen.findByRole<HTMLInputElement>('textbox',{name:'Branch naming template'});
+  expect(template.value).toBe('{type}/{task_number}-{slug}');
+  expect(screen.getByText('feature/024-google-login')).toBeTruthy();
+  fireEvent.change(template,{target:{value:'{slug}'}});
+  fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
+  expect((await screen.findByRole('alert')).textContent).toContain('{slug}');
+  expect(settings).toHaveLength(0);
+  fireEvent.change(template,{target:{value:'{type}-{slug}'}});
+  expect(screen.getByText('feature-google-login')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
+  await waitFor(()=>expect(settings).toEqual([{branch_template:'{type}-{slug}'}]));
+  cleanup();
+  mount('settings','viewer');
+  expect((await screen.findByRole<HTMLInputElement>('textbox',{name:'Branch naming template'})).readOnly).toBe(true);
+});
+
+it('lists the branches created from Refline with their task and without loading CI results',async()=>{
+  mount('branches');
+  const tabs=await screen.findByRole('tablist',{name:'Branches'});
+  expect(within(tabs).getByRole('tab',{name:'On GitHub'}).getAttribute('aria-selected')).toBe('true');
+  expect(operationQueries).toHaveLength(0);
+  fireEvent.click(within(tabs).getByRole('tab',{name:'Created from Refline'}));
+  expect(await screen.findByText('fix/001-first')).toBeTruthy();
+  expect(operationQueries).toEqual([expect.stringContaining(`repository_id=${repository.id}`)]);
+  expect(screen.getByText('Failed').dataset.tone).toBe('danger');
+  expect(screen.getAllByRole('link',{name:'Open task'}).map(link=>link.getAttribute('href'))).toEqual([`/workspaces/${id}/board?task=task-1`,`/workspaces/${id}/board?task=task-2`]);
+  expect(vi.mocked(fetch).mock.calls.filter(([path])=>/branches\/[^/]+\/(merge|checks)/.test(String(path)))).toHaveLength(0);
+  fireEvent.click(within(tabs).getByRole('tab',{name:'On GitHub'}));
+  expect(await screen.findByText('fix/a#b')).toBeTruthy();
 });
 
 it('manages repositories within settings integrations',async()=>{

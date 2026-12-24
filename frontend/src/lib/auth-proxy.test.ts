@@ -172,3 +172,21 @@ it('forwards the merge view and both pull request changes',async()=>{
   expect(await send('DELETE','merge')).toBe(405);
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
+
+it('forwards branch deletion and the notification settings of known providers only',async()=>{
+  const id='019abc00-0000-7000-8000-000000000002';
+  const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response('{}',{status:200,headers:{'content-type':'application/json'}}));
+  const send=async(method:string,path:string)=>(await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/${path}`,{method,headers:{'idempotency-key':id},...(method==='PUT'||path.endsWith('/delete')?{body:'{}'}:{})}),path.split('/'),origin,fetcher)).status;
+  expect(await send('POST',`branches/${id}/delete`)).toBe(200);
+  expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('idempotency-key')).toBe(id);
+  const base=`workspaces/${id}/notifications`;
+  expect(await send('GET',base)).toBe(200);
+  for(const provider of ['discord','slack']){
+    expect(await send('PUT',`${base}/${provider}`)).toBe(200);
+    expect(await send('POST',`${base}/${provider}/test`)).toBe(200);
+    expect(await send('DELETE',`${base}/${provider}`)).toBe(200);
+  }
+  expect(fetcher).toHaveBeenCalledTimes(8);
+  for(const [method,path] of [['DELETE',`branches/${id}/delete`],['POST',base],['GET',`${base}/discord`],['PUT',`${base}/teams`]])expect(await send(method,path)).toBeGreaterThanOrEqual(400);
+  expect(fetcher).toHaveBeenCalledTimes(8);
+});

@@ -29,7 +29,7 @@ type Reply={status?:number;body:unknown}|Error;
 const approvalURL='https://github.com/apps/refline-test/installations/new';
 let views:Reply[],posts:Reply[],approvals:Reply[];
 const fetcher=vi.fn<typeof fetch>();
-const callbacks={onProfile:vi.fn(),onDone:vi.fn(),onChanged:vi.fn(async()=>{}),onDismiss:vi.fn()};
+const callbacks={onProfile:vi.fn(),onDone:vi.fn(),onDelete:vi.fn(),onChanged:vi.fn(async()=>{}),onDismiss:vi.fn()};
 
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
 beforeEach(()=>{
@@ -158,6 +158,21 @@ it('merges the reviewed head with an allowed method and offers Done',async()=>{
   expect(callbacks.onDone).not.toHaveBeenCalled();
   await click('Move task to Done');
   expect(callbacks.onDone).toHaveBeenCalledOnce();
+});
+
+it('offers to delete a merged branch only to writers and only once',async()=>{
+  const view={...open,branch:{...branch,pull_request:merged},mergeability:'none' as const,methods:[],changes:null};
+  await show(view);
+  expect(screen.getByRole('button',{name:'Delete branch'}).dataset.tone).toBe('danger');
+  await click('Delete branch');
+  expect(callbacks.onDelete).toHaveBeenCalledWith(view.branch);
+  expect(calls('POST')).toHaveLength(0);
+  cleanup();views=[];
+  await show(view,{canWrite:false});
+  expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
+  cleanup();views=[];
+  await show({...view,branch:{...view.branch,deleted_at:'2026-12-22T00:00:00Z'}});
+  expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
 });
 
 it('does not offer Done for a finished task',async()=>{
@@ -465,4 +480,62 @@ it('shows a viewer the changes without actions',async()=>{
   await show(none,{canWrite:false});
   expect(screen.queryByLabelText('Pull request title')).toBeNull();
   expect(screen.queryByRole('button',{name:'Open pull request'})).toBeNull();
+});
+
+const noChecks:Checks={state:'none',denied:false,total:0,items:[]};
+const failedChecks:Checks={state:'failed',denied:false,total:1,items:[{name:'build',state:'failed',url:null,provider:null}]};
+
+it('waits for CI after opening a pull request and then warns about its failure',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show(none);
+  posts=[{status:201,body:result('open_pr','succeeded',pull)}];
+  views=[{body:{...open,checks:noChecks}}];
+  await click('Open pull request');
+  expect(screen.getByText(/Waiting for CI to start/)).toBeTruthy();
+  expect(screen.queryByText('This commit has no CI checks.')).toBeNull();
+  expect(button('Merge into main').disabled).toBe(false);
+  views=[{body:{...open,checks:failedChecks}}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
+  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+});
+
+it.each<[string,Checks]>([
+  ['has not started',noChecks],
+  ['could not be read',{...noChecks,state:'unavailable'}],
+])('reads CI again when it %s at first',async(_,checks)=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show({...open,checks});
+  views=[{body:open}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText('CI passed.'));
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+});
+
+it('stops waiting for CI after two minutes, and waits again for a new head',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show(none);
+  posts=[{status:201,body:result('open_pr','succeeded',pull)}];
+  views=[{body:{...open,checks:noChecks}}];
+  await click('Open pull request');
+  for(let i=0;i<13;i++)await pass(10000);
+  expect(screen.getByText('This commit has no CI checks.')).toBeTruthy();
+  const stopped=fetcher.mock.calls.length;
+  await pass(60000);
+  expect(fetcher).toHaveBeenCalledTimes(stopped);
+  posts=[{status:409,body:{code:'head_changed',message:'The branch has new commits'}}];
+  views=[{body:{...open,head_sha:next,checks:noChecks}}];
+  await click('Merge into main');
+  views=[{body:{...open,head_sha:next}}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText('CI passed.'));
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+});
+
+it('does not repeat a CI reading that the App may not make',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show({...open,checks:{...noChecks,state:'unavailable',denied:true}});
+  const before=fetcher.mock.calls.length;
+  await pass(30000);
+  expect(fetcher).toHaveBeenCalledTimes(before);
 });

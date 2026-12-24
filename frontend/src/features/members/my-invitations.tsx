@@ -3,6 +3,7 @@
 import { useMutation,useQueryClient } from '@tanstack/react-query';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
+import { toast } from '@/components/toast';
 import { useLocale,useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
 import { api,withCurrentSession,type Invitation,type Member,type Profile } from '../auth/api';
@@ -14,7 +15,7 @@ export function MyInvitations({profile,onProfile}:{profile:Profile;onProfile:(pr
   const client=useQueryClient();
   const key=['my-invitations',profile.user.id];
   const list=usePages<Invitation>(key,'invitations');
-  const accept=useMutation({mutationFn:(id:string)=>withCurrentSession(profile,onProfile,csrf=>api<Member>(`invitations/${id}/accept`,{method:'POST',csrf})),onSuccess:()=>Promise.all([client.invalidateQueries({queryKey:key}),client.invalidateQueries({queryKey:['workspaces',profile.user.id]})])});
+  const accept=useMutation({mutationFn:(id:string)=>withCurrentSession(profile,onProfile,csrf=>api<Member>(`invitations/${id}/accept`,{method:'POST',csrf})),onSuccess:()=>{toast.success(t('myInvites.joined'));return Promise.all([client.invalidateQueries({queryKey:key}),client.invalidateQueries({queryKey:['workspaces',profile.user.id]})]);}});
   if (list.isPending || (list.isSuccess && list.items.length===0)) return null;
   return <section aria-labelledby="my-invitations-title" className="sub-section">
     <h2 id="my-invitations-title">{t('myInvites.title')}</h2>

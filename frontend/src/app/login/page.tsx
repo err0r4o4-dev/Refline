@@ -13,11 +13,12 @@ const errorKeys=new Map<string,MessageKey>([
   ['oauth_failed','login.error.oauth_failed'],
 ]);
 
-export default async function Login({searchParams}:{searchParams:Promise<{error?:string|string[]}>}) {
-  if (await hasSession()) redirect('/workspaces');
-  const {error}=await searchParams;
-  const {t}=await getT();
+export default async function Login({searchParams}:{searchParams:Promise<{error?:string|string[];reauthorize?:string|string[]}>}) {
+  const {error,reauthorize}=await searchParams;
   const errorKey=typeof error==='string'?errorKeys.get(error):undefined;
+  // The session can outlive the GitHub authorization, so someone who comes to renew it must reach the button.
+  if (!errorKey && !reauthorize && await hasSession()) redirect('/workspaces');
+  const {t}=await getT();
   const message=errorKey&&t(errorKey);
   // The OAuth cookie must be set on the host that GitHub redirects back to.
   const {appOrigin}=readServerConfig(process.env);

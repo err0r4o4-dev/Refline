@@ -100,13 +100,13 @@ See [PLANS.md](docs/PLANS.md) for the implementation sequence.
 
 ## Phase 10 — Merge through pull requests
 
-Step 1 is implemented and verified with fake providers only; it is not committed, reviewed for production, migrated or deployed. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
+Steps 1 to 5 are implemented and verified with fake providers. Steps 3 to 5 are not in production. Only steps 4 and 5 have had an independent review. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
 
 ### Design and prerequisites
 
 - [x] Write and approve the design document (approved by the user on 2026-12-23)
 - [x] Update PRD, architecture, database and security documents (code review stays out of scope)
-- [ ] Update the OpenAPI contract together with each step's endpoints, because the domain E2E requires every documented operation to work
+- [x] Update the OpenAPI contract together with each step's endpoints, because the domain E2E requires every documented operation to work
 - [x] Fix audit items B9 and P3 before step 1
 - [ ] Verify live GitHub branch creation and App Contents write permission (open since Phase 07)
 - [x] Add the GitHub App permission Pull requests write and approve it on the `err0r4o4-dev` installation (2026-12-24: PR #14 was opened and merged from Refline)
@@ -141,18 +141,35 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 
 ### Step 4 — Branch deletion
 
-- [ ] Delete a merged branch after explicit confirmation, only if Refline created it, it is not a base branch and it has no commits added after the merge
+Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step-4-branch-deletion.md).
+
+- [x] Delete a merged branch after explicit confirmation, only if Refline created it, it is not a base branch and it has no commits added after the merge ([evidence](docs/PHASE_10_REVIEW.md), fake providers only)
+- [ ] Delete one merged branch live
 
 ### Step 5 — Discord and Slack notifications
 
-- [ ] Let Owner/Admin add a Discord or Slack webhook URL in Settings, stored encrypted and masked, with a test button
-- [ ] Notify on selected events (merged, conflict, CI failed), off by default, with limited retries that never block a merge
-- [ ] Reject webhook destinations other than Discord and Slack
+Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step-5-notifications.md).
+
+- [x] Let Owner/Admin add a Discord or Slack webhook URL in Settings, stored encrypted and masked, with a test button
+- [x] Notify on selected events (merged, conflict, CI failed), off by default, with limited retries that never block a merge
+- [x] Reject webhook destinations other than Discord and Slack
+- [ ] Subscribe the GitHub App to `Check suite` events, apply migration 00015 before deploying, and send a live test to Discord and Slack
+
+### UI and API audit follow-up (2026-12-24)
+
+- [x] Use one danger style for destructive actions and failed states
+- [x] Show every API error in the current language, with a test that finds untranslated messages
+- [x] Ask before the task, workspace, invitation and branch name forms are closed with unsaved changes
+- [x] Confirm workspace creation and deletion, role changes, joining and GitHub membership with a toast
+- [x] Add Refline pages for a missing page and an unexpected error
+- [x] Record workspace creation and settings changes in Activity
+- [x] Edit the branch naming template in Settings, and list branches created from Refline on the Branches page
 
 ### Validation
 
-- [ ] Unit, integration, contract and browser tests with fake providers for each step
-- [ ] Authorized independent review of permissions, merge, deletion and webhook URL handling before production use
+- [x] Unit, integration, contract and browser tests with fake providers for each step
+- [x] Authorized independent review of deletion and webhook URL handling ([result](docs/PHASE_10_REVIEW.md))
+- [ ] Authorized independent review of permissions and merge before production use
 
 ## Cloud migration tracking
 
@@ -169,3 +186,26 @@ See [Cloud deployment setup](docs/CLOUD_DEPLOYMENT.md).
 ## Bug and API performance audit
 
 The 2026-12-23 findings and their open work are recorded in [AUDIT_2026-12-23.md](docs/AUDIT_2026-12-23.md#open-work).
+
+## API latency
+
+Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-api-latency.md). All three steps are implemented. Nothing is committed or released.
+
+- [x] Step 1: check repository access for workspace lists with fewer GitHub rounds
+- [x] Step 2: let lists reuse confirmed read access for up to 60 seconds ([measurement](docs/AUDIT_2026-12-23.md#overview-after-remembering-list-access), fake GitHub only)
+- [x] Pass the Go gates, foundation smoke and domain E2E for steps 1 and 2
+- [x] Authorized independent review of step 2: approved, no critical or important finding
+- [ ] Compare the wall clock in the membership check cache (`backend/internal/repository/reconcile_cache.go`). It compares only the monotonic clock, so a suspended server instance could reuse a check for longer than 60 seconds (older code)
+- [x] Step 3: show feedback on sidebar links and the workspace link (Task 6)
+- [x] Step 3: refresh Board and My Tasks 30 seconds after the last answer (Task 7)
+- [x] Step 3: check the 11 browser items on the local fixture with a fake GitHub, all passed (Task 8). The two last code changes, for a 404 and for errors in the full task view, came after this check and have component tests only
+- [ ] Compare the cost estimate with the current limits and usage in Vercel and Neon
+- [ ] Record production request times before the release, and again after it
+- [ ] Check with the real GitHub, and confirm that `member` webhooks reach production
+- [ ] Decide on the release. See the [release and undo order](docs/PLANS.md#release-and-undo-order)
+
+Follow-ups, known and accepted for now:
+
+- [ ] Keep the keyboard focus after a section change. It goes to the page body (not caused by this work)
+- [ ] Tell screen readers that a page is loading. The spinner in a link is only visual
+- [ ] Show feedback in the workspace switcher and on the workspace cards while a page loads

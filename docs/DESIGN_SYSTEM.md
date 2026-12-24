@@ -96,7 +96,11 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 | Destructive action | Alert dialog |
 | Success/Failure | Toast and persistent inline error where needed |
 
-Dialogs should have titles, focus management, Escape handling, background scroll locking, sensible width, visible labels, keyboard-accessible controls, inline validation and a pending state. Prevent duplicate submits. Closing with unsaved changes requires a friendly confirmation. On mobile, use bottom sheets or full-screen dialogs depending on input length. Avoid nested modal stacks.
+Dialogs should have titles, focus management, Escape handling, background scroll locking, sensible width, visible labels, keyboard-accessible controls, inline validation and a pending state. Prevent duplicate submits. Closing with unsaved changes requires a friendly confirmation: use `useDiscardGuard` and `DiscardGuard` for Escape, the close button and Cancel. On mobile, use bottom sheets or full-screen dialogs depending on input length. Avoid nested modal stacks.
+
+Toasts appear at the bottom right, or across the bottom below 768px, and inside the open dialog when there is one. Show three at most. A success leaves after 4 seconds unless it is hovered or focused; an error stays until dismissed. Use an error toast only when no dialog or form can show the error inline.
+
+A button that opens a destructive action uses the outlined danger tone (`secondary-button` with `data-tone="danger"`). The solid `danger-button` only confirms it, including a confirmation that takes access away from people. Signing out and archiving a task keep the normal tone. Failed and conflicting states use the danger tone.
 
 Keep the user on the current context after success and update the board via cache invalidation. Offer retry for safe failures. Preserve unsaved inputs on validation and retryable failures.
 

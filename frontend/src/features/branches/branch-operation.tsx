@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRef,useState } from 'react';
 import { Icon } from '@/components/icon';
 import { LoadingState } from '@/components/loading-state';
@@ -25,7 +26,7 @@ export function isSafeName(name:string) {return name.length<=128&&safeName.test(
 
 export function switchCommand(branch:BranchOperation) {
   const name=branch.branch_name;
-  if(branch.status!=='created'||!branch.remote_sha||!isSafeName(name))return null;
+  if(branch.status!=='created'||branch.deleted_at||!branch.remote_sha||!isSafeName(name))return null;
   return `git fetch origin\ngit switch ${name}`;
 }
 
@@ -33,7 +34,7 @@ export function mergeable(branch:BranchOperation) {return branch.status==='creat
 
 function githubLink(branch:BranchOperation) {return switchCommand(branch)?githubURL(branch.html_url):null;}
 
-export function BranchOperationCard({branch,repository,creator,userId,canWrite=false,onRefresh,onMerge}:{branch:BranchOperation;repository?:string;creator?:string;userId?:string;canWrite?:boolean;onRefresh?:()=>Promise<void>;onMerge?:()=>void}) {
+export function BranchOperationCard({branch,repository,creator,userId,canWrite=false,onRefresh,onMerge,onDelete,taskHref}:{branch:BranchOperation;taskHref?:string;repository?:string;creator?:string;userId?:string;canWrite?:boolean;onRefresh?:()=>Promise<void>;onMerge?:()=>void;onDelete?:()=>void}) {
   const t=useT();
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
@@ -61,7 +62,7 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
     catch{setNotice(t('branchOp.copyManual'));}
   }
   return <article className="branch-operation">
-    <div className="branch-operation-heading"><span className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></span><span className="chip" data-tone={branch.status==='created'?'success':unresolved?'accent':undefined}>{t(statusKeys[branch.status])}</span>{pull&&(pullLink?<a className="chip" data-tone={pullTone} href={pullLink.href} target="_blank" rel="noreferrer">{pullLabel}</a>:<span className="chip" data-tone={pullTone}>{pullLabel}</span>)}</div>
+    <div className="branch-operation-heading"><span className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></span><span className="chip" data-tone={branch.deleted_at?undefined:branch.status==='created'?'success':unresolved?'accent':'danger'}>{t(branch.deleted_at?'branchStatus.deleted':statusKeys[branch.status])}</span>{pull&&(pullLink?<a className="chip" data-tone={pullTone} href={pullLink.href} target="_blank" rel="noreferrer">{pullLabel}</a>:<span className="chip" data-tone={pullTone}>{pullLabel}</span>)}</div>
     <p className="item-meta">{t('branchOp.meta',{context,base:branch.base_branch})}{creator&&` · ${t('branchOp.createdBy',{name:creator})}`}</p>
     {branch.status==='unknown'&&<p role="status" className="item-meta">{branch.error_code==='ref_present_unconfirmed'?t('branchOp.refPresent'):branch.error_code==='ref_absent_unconfirmed'?t('branchOp.refAbsent'):t('branchOp.unconfirmed')}</p>}
     {branch.status==='pending'&&<p role="status" className="item-meta">{t('branchOp.pending')}</p>}
@@ -70,16 +71,19 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
     {command&&<><p className="item-meta">{t('branchOp.runLocal')}</p><pre className="branch-command"><code>{command}</code></pre></>}
     {merged&&userId&&<MergedChecks branch={branch} userId={userId}/>}
     <div className="branch-operation-actions">
+      {taskHref&&<Link className="secondary-button" href={taskHref}><Icon name="checkSquare"/>{t('branchOp.openTask')}</Link>}
       {onMerge&&mergeable(branch)&&<button type="button" className={canWrite?'primary-button':'secondary-button'} onClick={onMerge}><Icon name="branch"/>{t(canWrite?'branchOp.merge':'branchOp.viewChanges')}</button>}
       {unresolved&&onRefresh&&<button type="button" className="secondary-button" disabled={busy} onClick={refresh}>{busy?t('branchOp.checking'):t('branchOp.check')}</button>}
       {command&&<button type="button" className="secondary-button" onClick={copy}><Icon name="copy"/>{t('branchOp.copyCommand')}</button>}
+      {onDelete&&canWrite&&merged&&!branch.deleted_at&&<button type="button" className="secondary-button" data-tone="danger" onClick={onDelete}><Icon name="trash"/>{t('deleteBranch.action')}</button>}
       {link&&<a className="secondary-button" href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/>{t('branches.openOnGithub')}</a>}
     </div>
     {notice&&<p role="status" className="item-meta">{notice}</p>}<RequestError error={error}/>
   </article>;
 }
 
-export function BranchOperations({path,queryKey,workspaceId,userId,repositories,emptyMessage,canWrite,onMerge}:{path:string;canWrite?:boolean;onMerge?:(branch:BranchOperation,remaining:number)=>void;queryKey:readonly unknown[];workspaceId:string;userId:string;repositories:Repository[];emptyMessage?:string}) {
+// With taskHref the list spans many tasks: each card links to its task, which has the actions, and CI is not read from GitHub per card.
+export function BranchOperations({path,taskHref,queryKey,workspaceId,userId,repositories,emptyMessage,canWrite,onMerge,onDelete}:{path:string;taskHref?:(taskId:string)=>string;canWrite?:boolean;onDelete?:(branch:BranchOperation)=>void;onMerge?:(branch:BranchOperation,remaining:number)=>void;queryKey:readonly unknown[];workspaceId:string;userId:string;repositories:Repository[];emptyMessage?:string}) {
   const t=useT();
   const list=usePages<BranchOperation>(queryKey,path);
   const members=usePages<Member>(['members',userId,workspaceId],`workspaces/${workspaceId}/members`);
@@ -87,7 +91,7 @@ export function BranchOperations({path,queryKey,workspaceId,userId,repositories,
     {list.isPending&&<LoadingState inline label={t('branchOp.loading')}/>}
     <RequestError error={list.error} onRetry={list.refetch}/>
     {list.isSuccess&&!list.items.length&&!list.hasNextPage&&<p className="item-meta">{emptyMessage??t('branchOp.empty')}</p>}
-    {list.items.map(branch=>{const repo=repositories.find(item=>item.id===branch.repository_id);return <BranchOperationCard key={branch.id} branch={branch} userId={userId} repository={repo?`${repo.owner_name}/${repo.repo_name}`:undefined} creator={members.items.find(item=>item.user.id===branch.created_by)?.user.username??t('branchOp.formerMember')} canWrite={canWrite} onMerge={onMerge&&(()=>onMerge(branch,list.items.filter(item=>item.id!==branch.id&&mergeable(item)).length))} onRefresh={async()=>{await api<BranchOperation>(`branches/${branch.id}`);await list.refetch();}}/>;})}
+    {list.items.map(branch=>{const repo=repositories.find(item=>item.id===branch.repository_id);return <BranchOperationCard key={branch.id} branch={branch} taskHref={taskHref?.(branch.task_id)} userId={taskHref?undefined:userId} repository={repo?`${repo.owner_name}/${repo.repo_name}`:undefined} creator={members.items.find(item=>item.user.id===branch.created_by)?.user.username??t('branchOp.formerMember')} canWrite={canWrite} onMerge={onMerge&&(()=>onMerge(branch,list.items.filter(item=>item.id!==branch.id&&mergeable(item)).length))} onDelete={onDelete&&(()=>onDelete(branch))} onRefresh={async()=>{await api<BranchOperation>(`branches/${branch.id}`);await list.refetch();}}/>;})}
     <LoadMore query={list}/>
   </div>;
 }

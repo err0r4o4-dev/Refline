@@ -49,3 +49,20 @@ it.each([
   expect(screen.getByRole('button',{name:'Continue with GitHub'})).toBeTruthy();
   expect(redirect).not.toHaveBeenCalled();
 });
+
+// GitHub can revoke its authorization while the Refline session stays valid. Redirecting then would loop.
+it.each([
+  ['the user came to authorize GitHub again',{reauthorize:'1'}],
+  ['a new authorization failed',{error:'oauth_denied'}],
+])('keeps the sign-in page with a valid session when %s',async(_,searchParams)=>{
+  session.value='valid';
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({})));
+  render(await Login({searchParams:Promise.resolve(searchParams)}));
+  expect(screen.getByRole('button',{name:'Continue with GitHub'})).toBeTruthy();
+});
+
+it('still redirects a signed-in user with an unknown error code',async()=>{
+  session.value='valid';
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({})));
+  await expect(Login({searchParams:Promise.resolve({error:'constructor'})})).rejects.toThrow('redirect:/workspaces');
+});

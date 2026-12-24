@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
-import { cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react';
+import { act,cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
+import { toast,Toaster } from '@/components/toast';
 import { recordOpened } from './last-opened';
 import { WorkspaceScreen } from './workspace-screen';
 import type { Profile,Workspace } from '../auth/api';
@@ -11,7 +12,7 @@ vi.mock('next-themes',()=>({useTheme:()=>({setTheme:vi.fn()})}));
 const profile:Profile={user:{id:'019abc00-0000-7000-8000-000000000001',github_id:'123',username:'title',avatar_url:null},csrf_token:'fixture-csrf',theme:'system'};
 const candidate={github_repo_id:'1234',github_installation_id:'5678',owner_name:'codeend',repo_name:'api-service',html_url:'https://github.com/codeend/api-service',default_branch:'main'};
 const workspace:Workspace={id:'019abc00-0000-7000-8000-000000000002',name:'CodeEnd Studio',slug:'codeend-studio',task_prefix:'REF',branch_template:'{type}/{task_number}-{slug}',role:'owner',created_at:'2026-12-20T00:00:00Z'};
-function mount(){const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});return render(<QueryClientProvider client={client}><WorkspaceScreen initialProfile={profile}/></QueryClientProvider>);}
+function mount(){const client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});return render(<QueryClientProvider client={client}><WorkspaceScreen initialProfile={profile}/><Toaster/></QueryClientProvider>);}
 // The screen also loads the user's own invitations and each workspace's members and repositories.
 // These tests cover workspaces, so those requests are answered here.
 function stubFetch(fetcher:(path:RequestInfo|URL,options?:RequestInit)=>Promise<Response>){vi.stubGlobal('fetch',(path:RequestInfo|URL,options?:RequestInit)=>String(path).endsWith('/workspaces/github/repositories')?Promise.resolve(Response.json({items:[candidate],next_cursor:null})):String(path).endsWith('/workspaces/github/installation-url')?Promise.resolve(Response.json({url:'https://github.com/apps/refline/installations/new'})):/\/(invitations|members|repositories)$/.test(String(path))?Promise.resolve(Response.json({items:[],next_cursor:null})):fetcher(path,options));}
@@ -21,7 +22,7 @@ beforeEach(()=>{
   Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,value:function(this:HTMLDialogElement){this.setAttribute('open','');}});
   Object.defineProperty(HTMLDialogElement.prototype,'close',{configurable:true,value:function(this:HTMLDialogElement){this.removeAttribute('open');this.dispatchEvent(new Event('close'));}});
 });
-afterEach(()=>{cleanup();localStorage.clear();vi.unstubAllGlobals();Reflect.deleteProperty(HTMLDialogElement.prototype,'showModal');Reflect.deleteProperty(HTMLDialogElement.prototype,'close');});
+afterEach(()=>{act(()=>toast.clear());cleanup();localStorage.clear();vi.unstubAllGlobals();Reflect.deleteProperty(HTMLDialogElement.prototype,'showModal');Reflect.deleteProperty(HTMLDialogElement.prototype,'close');});
 
 it.each([
   {name:'CodeEnd Studio',slug:/^codeend-studio-[a-f0-9]{16}$/,prefix:'CS'},
@@ -50,6 +51,7 @@ it.each([
   fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
   expect(await screen.findByRole('link',{name:`Open ${name}`})).toBeTruthy();
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  expect(await screen.findByText(`${name} created`)).toBeTruthy();
 });
 
 it('shows an actionable retry for an unavailable list and session expiry',async()=>{
@@ -70,7 +72,7 @@ it('offers sign in when the session expires while viewing a workspace',async()=>
   const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({items:[workspace],next_cursor:null})).mockResolvedValueOnce(Response.json({message:'Authentication required'},{status:401}));
   stubFetch(fetcher);mount();
   fireEvent.click(await screen.findByRole('button',{name:`View details of ${workspace.name}`}));
-  expect((await screen.findByRole('link',{name:'Sign in'})).getAttribute('href')).toBe('/login');
+  expect((await screen.findByRole('link',{name:'Sign in'})).getAttribute('href')).toBe('/login?reauthorize=1');
   expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
 });
 
@@ -230,4 +232,45 @@ it('does not claim a last visit when none is stored',async()=>{
   route({'GET workspaces':listed});mount();
   expect(await screen.findByRole('region',{name:'Featured workspace'})).toBeTruthy();
   expect(screen.queryByText(/Last opened/)).toBeNull();
+});
+
+it('leads to a new GitHub authorization when the workspace list needs it',async()=>{
+  stubFetch(async()=>Response.json({code:'github_authorization_required',message:'Sign in with GitHub again to continue'},{status:401}));mount();
+  expect((await screen.findByRole('link',{name:'Sign in'})).getAttribute('href')).toBe('/login?reauthorize=1');
+});
+
+it('asks before a changed workspace form is closed and starts empty after discarding',async()=>{
+  stubFetch(async()=>Response.json({items:[],next_cursor:null}));mount();
+  const open=()=>fireEvent.click(screen.getByRole('button',{name:'New workspace'}));
+  open();
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  open();
+  fireEvent.change(screen.getByLabelText('Name'),{target:{value:'Draft'}});
+  fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
+  expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('Draft');
+  fireEvent.click(screen.getByRole('button',{name:'Discard'}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  open();
+  expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('');
+  expect(screen.queryByRole('button',{name:'Discard'})).toBeNull();
+});
+
+// Safari does not focus a clicked button, so the browser alone cannot return the focus.
+it('returns the focus to the button that opened the workspace form',async()=>{
+  stubFetch(async()=>Response.json({items:[],next_cursor:null}));mount();
+  const opener=screen.getByRole('button',{name:'New workspace'});
+  fireEvent.click(opener);
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+  await waitFor(()=>expect(document.activeElement).toBe(opener));
+});
+
+it('returns the focus to the button that opened the workspace details',async()=>{
+  route({'GET workspaces':listed,[`GET workspaces/${workspace.id}`]:()=>Response.json(workspace)});mount();
+  const opener=await screen.findByRole('button',{name:`View details of ${workspace.name}`});
+  fireEvent.click(opener);
+  await screen.findByDisplayValue(workspace.name);
+  fireEvent.click(screen.getByRole('button',{name:'Close'}));
+  await waitFor(()=>expect(document.activeElement).toBe(opener));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

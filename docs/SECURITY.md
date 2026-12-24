@@ -17,8 +17,8 @@ All repository-scoped operations also require the necessary GitHub access.
 | Generate/manual-edit branch names | Yes | Yes | Yes | No |
 | Create branch | Yes | Yes | Yes | No |
 | Open a pull request, merge | Yes | Yes | Yes | No |
-| Delete a merged branch (planned) | Yes | Yes | Yes | No |
-| Manage Discord and Slack notifications (planned) | Yes | Yes | No | No |
+| Delete a merged branch | Yes | Yes | Yes | No |
+| Manage Discord and Slack notifications | Yes | Yes | No | No |
 | Invite/revoke pending invitations | Yes | Yes | No | No |
 | Manage members | Yes | Yes* | No | No |
 | Connect/disconnect repositories | Yes | Yes | No | No |
@@ -46,9 +46,10 @@ All repository-scoped operations also require the necessary GitHub access.
 - Use resource-specific queries scoped to workspace ID. Validate related task, repository, assignee and invitation UUIDs against the same workspace.
 - Treat a connected GitHub App installation as a workspace capability that still requires user-level authorization. Do not let installation tokens bypass a member's necessary repository rights.
 - Enforce the permanent repository association in the Connect service and PostgreSQL. Check current manager permissions before revealing association conflicts. Reconnection cannot change the GitHub repository identity or use a repository from another workspace. Legacy additional associations remain subject to existing repository-specific permission checks.
-- Validate effective GitHub access when reading private repository-scoped information and immediately before remote mutations. Select the least-privileged provider credential compatible with the operation.
+- Check effective GitHub access immediately before every change on GitHub, and before accepting a user's change to a task, branch, pull request or repository connection. Revoking an invitation in Refline and recording the outcome of an accepted operation need only the local checks. Lists in a GitHub-managed workspace may reuse a successful repository access check of the same user for at most 60 seconds per server instance. A change of the membership epoch ends the reuse. Never cache a failed check, and never use a cached check for a mutation. Every other read of task, branch, pull request or repository data checks GitHub live, including every list in a workspace that GitHub does not manage. Invitation lists and responses are an exception: they show Refline's repository IDs, requested permissions and states without a GitHub check. Only an Owner or Admin of the workspace and the invited GitHub account can read them, and they never contain repository names. Select the least-privileged provider credential compatible with the operation.
+- Some changes do not end this reuse early, but the 60-second limit always holds. The epoch does not change when access changes through a team or organization without a `member` event, when a repository is transferred (`repository` events only update its stored name and default branch), or when a webhook does not arrive. An `installation` or `installation_repositories` event that takes access away changes the epoch only if an affected repository in the workspace was active, so a repository disconnected in Refline can stay readable after the App loses it. A 401 from GitHub ends the user's remembered access only when a list check itself fails with it.
 - For a task's primary repository change, verify the actor's task-update role and required effective access to its current and destination repositories. Validate the destination and retained task associations within the workspace, enforce the current task version, and keep existing branch-history visibility subject to each branch repository's independent access checks.
-- Keep tasks in an inactive (unavailable or disconnected) repository readable to members who pass the same GitHub and App installation check as for an active repository. While the App is suspended, uninstalled or lacks the repository, its tasks stay hidden. Reject changes except a move to an active existing repository in a legacy multi-repository workspace. Deleting a label used by such tasks requires the Owner or Admin role.
+- Keep tasks in an inactive (unavailable or disconnected) repository readable to members who pass the same GitHub and App installation check as for an active repository. While the App is suspended, uninstalled or lacks the repository, its tasks stay hidden. Remembered read access can keep them visible to a member for at most 60 seconds when no epoch change reaches the server. Reject changes except a move to an active existing repository in a legacy multi-repository workspace. Deleting a label used by such tasks requires the Owner or Admin role.
 - Choose the repositories to check for a task list without using task content, so that GitHub errors, call counts and timing do not reveal matches in repositories the actor cannot read. Leave out tasks whose repository could not be checked and mark the list as incomplete.
 - Return an authorization-safe error for cross-tenant lookups, without leaking resource existence.
 - Recheck membership and relevant permissions after external waits where local state may have changed.
@@ -76,7 +77,7 @@ Require reviewed input and explicit confirmation before remote branch creation. 
 
 ## Merging, deletion and notifications
 
-Planned for Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) holds the full rules. Independent review is required before production use.
+Implemented in Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) holds the full rules. Independent review is required before production use.
 
 - Use the acting user's own token and require push access. Recheck membership, repository state and push access immediately before opening, merging or deleting. Never bypass GitHub branch protection.
 - Merge only the head SHA the user confirmed. Delete only a merged branch whose head is still the merged SHA.
@@ -109,8 +110,8 @@ Use TLS and suitable cookie configuration. Configure Cloudflare DNS initially an
 | Tenant isolation | Cross-tenant task, branch, member, repo and activity ID attempts |
 | GitHub | Revoked access, invalid webhook signature, repeated delivery, invitation partial success, distinct repository IDs, role escalation, read/write permission mismatch, unsupported provider permission, webhook-driven membership invalidation across instances, a webhook racing a roster import and a failed automatic sync that must not remove members |
 | Branches | Duplicate, simultaneous request, idempotency payload mismatch, timeout reconciliation |
-| Merge; deletion is planned | Moved head, moved base, conflict, blocked merge, lost response, double click, merge against delete, commits added after merge, base or default branch |
-| Notifications (planned) | Lookalike hosts, redirects, mention injection, duplicate events, URL absent from responses and logs |
+| Merge and deletion | Moved head, moved base, conflict, blocked merge, lost response, double click, merge against delete, commits added after merge, base or default branch |
+| Notifications | Lookalike hosts, redirects, mention injection, duplicate events, URL absent from responses and logs |
 | AI | Malformed output, invalid branch name, timeout, quota enforcement and manual fallback |
 | Logs | No credential/session/token exposure, safe error envelopes |
 | Database | Transaction rollback, composite FK isolation, migration rollback and restore test |

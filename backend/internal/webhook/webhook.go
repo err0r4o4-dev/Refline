@@ -24,6 +24,7 @@ import (
 	"refline/backend/internal/database/sqlc"
 	"refline/backend/internal/github"
 	"refline/backend/internal/middleware"
+	"refline/backend/internal/notify"
 )
 
 const (
@@ -34,17 +35,27 @@ const (
 	maxConcurrent = 8
 )
 
-var deliveryPattern = regexp.MustCompile(`^[0-9a-zA-Z-]{1,128}$`)
+var (
+	deliveryPattern = regexp.MustCompile(`^[0-9a-zA-Z-]{1,128}$`)
+	headPattern     = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
 
 type Handler struct {
-	pool   *pgxpool.Pool
-	secret []byte
-	logger *slog.Logger
-	slots  chan struct{}
+	pool     *pgxpool.Pool
+	secret   []byte
+	logger   *slog.Logger
+	slots    chan struct{}
+	notifier *notify.Service
 }
 
 func NewHandler(pool *pgxpool.Pool, secret []byte, logger *slog.Logger) *Handler {
 	return &Handler{pool: pool, secret: secret, logger: logger, slots: make(chan struct{}, maxConcurrent)}
+}
+
+// WithNotifications sends due messages after a delivery is stored.
+func (h *Handler) WithNotifications(notifier *notify.Service) *Handler {
+	h.notifier = notifier
+	return h
 }
 
 func (h *Handler) Register(r chi.Router) {
@@ -63,45 +74,59 @@ func (h *Handler) verify(signature string, body []byte) bool {
 }
 
 func (h *Handler) receive(w http.ResponseWriter, r *http.Request) {
+	applied, ok := h.store(w, r)
+	if !ok {
+		return
+	}
+	// The slot is free again here, so a slow chat provider cannot make GitHub's next deliveries fail.
+	if applied {
+		h.notifier.Flush(r.Context())
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// store verifies one delivery and applies it, unless Refline does not use the event. When ok is false, it has
+// already answered the request.
+func (h *Handler) store(w http.ResponseWriter, r *http.Request) (applied, ok bool) {
 	select {
 	case h.slots <- struct{}{}:
 		defer func() { <-h.slots }()
 	default:
 		middleware.Error(w, 429, "rate_limited", "Try again later")
-		return
+		return false, false
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil {
 		middleware.Error(w, 400, "invalid_input", "Invalid webhook body")
-		return
+		return false, false
 	}
 	if !h.verify(r.Header.Get("X-Hub-Signature-256"), body) {
 		middleware.Error(w, 401, "invalid_signature", "Invalid webhook signature")
-		return
+		return false, false
 	}
 	delivery, event := r.Header.Get("X-GitHub-Delivery"), r.Header.Get("X-GitHub-Event")
 	if !deliveryPattern.MatchString(delivery) || event == "" {
 		middleware.Error(w, 400, "invalid_input", "Invalid webhook headers")
-		return
+		return false, false
 	}
 	var data payload
 	if json.Unmarshal(body, &data) != nil {
 		middleware.Error(w, 400, "invalid_input", "Invalid webhook payload")
-		return
+		return false, false
 	}
 	change, err := plan(event, data)
 	if err != nil {
 		middleware.Error(w, 400, "invalid_input", "Invalid webhook payload")
-		return
+		return false, false
 	}
 	if change != nil {
 		if err := h.process(r.Context(), delivery, event, change); err != nil {
 			middleware.LogFailure(h.logger, w, "webhook", err)
 			middleware.Error(w, 503, "service_unavailable", "Webhook processing unavailable")
-			return
+			return false, false
 		}
 	}
-	w.WriteHeader(http.StatusAccepted)
+	return change != nil, true
 }
 
 type remoteRepository struct {
@@ -125,6 +150,10 @@ type payload struct {
 	RepositoriesAdded   []remoteRepository `json:"repositories_added"`
 	RepositoriesRemoved []remoteRepository `json:"repositories_removed"`
 	PullRequest         json.RawMessage    `json:"pull_request"`
+	CheckSuite          struct {
+		HeadSHA    string `json:"head_sha"`
+		Conclusion string `json:"conclusion"`
+	} `json:"check_suite"`
 }
 
 type change func(context.Context, *sqlc.Queries) error
@@ -132,7 +161,7 @@ type change func(context.Context, *sqlc.Queries) error
 // plan returns nil for events and actions that Refline does not use.
 func plan(event string, data payload) (change, error) {
 	switch event {
-	case "installation", "installation_repositories", "repository", "member", "pull_request":
+	case "installation", "installation_repositories", "repository", "member", "pull_request", "check_suite":
 		if data.Installation.ID <= 0 {
 			return nil, errors.New("missing installation")
 		}
@@ -181,6 +210,17 @@ func plan(event string, data payload) (change, error) {
 		}
 		return func(ctx context.Context, q *sqlc.Queries) error {
 			return branch.ApplyEvent(ctx, q, data.Installation.ID, data.Repository.ID, pull)
+		}, nil
+	case "check_suite.completed":
+		suite := data.CheckSuite
+		if data.Repository.ID <= 0 || !headPattern.MatchString(suite.HeadSHA) {
+			return nil, errors.New("invalid check suite")
+		}
+		if !github.FailedConclusion(suite.Conclusion) {
+			return nil, nil
+		}
+		return func(ctx context.Context, q *sqlc.Queries) error {
+			return notify.EnqueueFailedChecks(ctx, q, data.Installation.ID, data.Repository.ID, suite.HeadSHA)
 		}, nil
 	case "github_app_authorization.revoked":
 		if data.Sender.ID <= 0 {

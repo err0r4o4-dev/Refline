@@ -3,6 +3,7 @@
 package database
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -36,11 +37,12 @@ import (
 )
 
 type fakeRepo struct {
-	owner, name  string
-	organization bool
-	installation int64
-	access       map[int64]repository.Permission
-	invitations  map[int64]int64 // invitation ID to user
+	owner, name   string
+	defaultBranch string // main when empty
+	organization  bool
+	installation  int64
+	access        map[int64]repository.Permission
+	invitations   map[int64]int64 // invitation ID to user
 }
 
 // fakeGitHub evaluates every call as the token's user, like user access tokens do.
@@ -129,7 +131,7 @@ func (f *fakeGitHub) Installations(_ context.Context, token string) ([]int64, er
 }
 
 func (f *fakeGitHub) remote(id int64, repo *fakeRepo, user int64) repository.Remote {
-	return repository.Remote{ID: id, Owner: repo.owner, Name: repo.name, DefaultBranch: "main", Organization: repo.organization, Permission: repo.access[user]}
+	return repository.Remote{ID: id, Owner: repo.owner, Name: repo.name, DefaultBranch: cmp.Or(repo.defaultBranch, "main"), Organization: repo.organization, Permission: repo.access[user]}
 }
 
 func (f *fakeGitHub) InstallationRepositories(_ context.Context, token string, installation int64, _ int) ([]repository.Remote, bool, error) {

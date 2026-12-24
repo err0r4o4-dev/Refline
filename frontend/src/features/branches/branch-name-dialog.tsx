@@ -2,6 +2,7 @@
 
 import { useRef,useState,type ChangeEvent } from 'react';
 import { Dialog } from '@/components/dialog';
+import { DiscardGuard,useDiscardGuard } from '@/components/discard-guard';
 import { Icon } from '@/components/icon';
 import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
@@ -28,7 +29,9 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
   const [repository,setRepository]=useState(task.repository_id);
   const [baseChoice,setBaseChoice]=useState<string|null>(null);
   const type:SuggestionInput['type']|''=task.task_type??'';
-  const [name,setName]=useState(type?`${type}/`:'');
+  const prefix=type?`${type}/`:'';
+  const [name,setName]=useState(prefix);
+  const guard=useDiscardGuard(!!name&&name!==prefix,onDismiss);
   const [suggestion,setSuggestion]=useState<Suggestion|null>(null);
   const [notice,setNotice]=useState('');
   const [review,setReview]=useState<{input:BranchCreate;key:string;repository:string}|null>(null);
@@ -88,7 +91,7 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
     </>}
     <div className="dialog-actions"><button type="button" className="secondary-button" autoFocus disabled={creating} onClick={onDismiss}>{t('common.close')}</button>{!operation&&<button type="button" className="primary-button" disabled={creating} onClick={()=>void confirm(review)}>{creating?t('common.creating'):t('branchDlg.retry')}</button>}</div>
   </Dialog>;
-  return <Dialog title={t('branchDlg.title',{id:task.display_id})} busy={busy} onDismiss={onDismiss}>
+  return <Dialog title={t('branchDlg.title',{id:task.display_id})} busy={busy} onDismiss={guard.dismiss}>
     <fieldset disabled={busy} className="task-form-fields">
       <label htmlFor="branch-repository">{t('branchDlg.repository')}</label>
       <select id="branch-repository" value={repository} onChange={event=>{setRepository(event.target.value);setBaseChoice(null);setNotice('');}}>
@@ -114,6 +117,6 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
     </div>
     {nameTaken&&<p id="branch-name-error" role="alert" className="form-error field-error">{t(nameTaken)}</p>}
     <p role="status" className="item-meta">{notice}</p>
-    <div className="dialog-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onDismiss}>{t('common.close')}</button><button type="button" className="primary-button" disabled={busy||!valid||!!nameTaken||!baseAvailable} onClick={create}>{t('branchDlg.create')}</button></div>
+    <DiscardGuard guard={guard}><button type="button" className="secondary-button" disabled={busy} onClick={guard.dismiss}>{t('common.close')}</button><button type="button" className="primary-button" disabled={busy||!valid||!!nameTaken||!baseAvailable} onClick={create}>{t('branchDlg.create')}</button></DiscardGuard>
   </Dialog>;
 }

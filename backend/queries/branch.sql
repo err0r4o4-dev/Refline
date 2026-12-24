@@ -22,6 +22,10 @@ UPDATE branches SET status = sqlc.arg(status), remote_sha = sqlc.narg(remote_sha
 WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) AND status IN ('pending','unknown')
 RETURNING *;
 
+-- name: MarkBranchDeleted :one
+UPDATE branches SET deleted_at = COALESCE(deleted_at, now()), updated_at = now()
+WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) RETURNING *;
+
 -- name: ObserveBranch :one
 UPDATE branches SET status = 'unknown', error_code = sqlc.arg(error_code), updated_at = now()
 WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id)

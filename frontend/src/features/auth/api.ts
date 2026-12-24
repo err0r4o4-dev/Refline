@@ -15,6 +15,9 @@ export type InvitedRole = InvitationCreate['role'];
 export type Activity = components['schemas']['Activity'];
 export type PanelProps = {workspaceId:string;githubManaged?:boolean;role:Workspace['role'];profile:Profile;onProfile:(profile:Profile)=>void};
 
+// A 401 can also mean that only the GitHub authorization ended. Plain /login redirects a valid session back.
+export const signInAgain='/login?reauthorize=1';
+
 export class APIError extends Error {
   constructor(public readonly status:number,message:string,public readonly code='') { super(message); }
 }

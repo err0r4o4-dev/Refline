@@ -13,7 +13,7 @@ import (
 	"refline/backend/internal/middleware"
 )
 
-// Register adds the pull request routes. Opening and merging share one limit across API instances.
+// Register adds the pull request routes. Opening, merging and deleting share one limit across API instances.
 func (s *MergeService) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
 	reads, writes := &middleware.UserLimit{Max: 120}, &middleware.UserLimit{Max: 30}
 	handle := func(limit *middleware.UserLimit, fn func(http.ResponseWriter, *http.Request, uuid.UUID, uuid.UUID) (int, any, error)) http.HandlerFunc {
@@ -43,6 +43,7 @@ func (s *MergeService) Register(r chi.Router, authenticate func(http.Handler) ht
 				apperr.Write(s.logger, w, "branch_merge", err)
 				return
 			}
+			s.notifier.Flush(r.Context())
 			middleware.JSON(w, status, result)
 		}
 	}
@@ -51,6 +52,7 @@ func (s *MergeService) Register(r chi.Router, authenticate func(http.Handler) ht
 		p.Get("/api/v1/branches/{branch_id}/merge", handle(reads, s.viewHTTP))
 		p.Post("/api/v1/branches/{branch_id}/pull-request", handle(writes, s.openHTTP))
 		p.Post("/api/v1/branches/{branch_id}/merge", handle(writes, s.mergeHTTP))
+		p.Post("/api/v1/branches/{branch_id}/delete", handle(writes, s.deleteHTTP))
 	})
 }
 
@@ -132,5 +134,18 @@ func (s *MergeService) mergeHTTP(w http.ResponseWriter, r *http.Request, actor, 
 		return 0, nil, err
 	}
 	result, _, err := s.Merge(r.Context(), actor, id, key, method, head)
+	return actionStatus(result, 200), result, err
+}
+
+func (s *MergeService) deleteHTTP(w http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	var head string
+	if err := decodeText(w, r, map[string]*string{"head_sha": &head}); err != nil {
+		return 0, nil, err
+	}
+	result, _, err := s.Delete(r.Context(), actor, id, key, head)
 	return actionStatus(result, 200), result, err
 }

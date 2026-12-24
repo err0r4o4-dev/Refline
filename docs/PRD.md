@@ -93,7 +93,7 @@ The MVP supports a workspace-level naming template with a validated limited plac
 | Overview | Task summaries and recent activity |
 | My tasks | Assigned tasks in the workspace repository; legacy workspaces may select among existing associations |
 | Project board | Kanban and list, filter, search, task detail |
-| Branches | Created and pending branch operations |
+| Branches | Branches on GitHub, and branch operations created from Refline with their task and status |
 | Members | Membership, invitations, roles |
 | Activity | Workspace activity feed |
 | Settings | Workspace naming, status and reconnection of the bound repository under Integrations, and profile theme |

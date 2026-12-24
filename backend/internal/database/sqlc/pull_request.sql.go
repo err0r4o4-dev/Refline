@@ -287,7 +287,7 @@ SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_s
 JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id
 JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
 WHERE i.github_installation_id = $1 AND r.github_repo_id = $2
-AND i.state = 'active' AND r.state = 'active' AND b.branch_name = $3 AND b.status = 'created'
+AND i.state = 'active' AND r.state = 'active' AND b.branch_name = $3 AND b.status = 'created' AND b.deleted_at IS NULL
 AND b.created_at <= $4
 ORDER BY b.id FOR UPDATE OF b
 `

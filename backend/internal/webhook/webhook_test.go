@@ -10,10 +10,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 )
+
+func checkSuite(conclusion string) string {
+	return `{"action":"completed","installation":{"id":1},"repository":{"id":1},"check_suite":{"head_sha":"` + strings.Repeat("a", 40) + `","conclusion":"` + conclusion + `"}}`
+}
 
 func TestSignatureAndLimitsBeforeProcessing(t *testing.T) {
 	secret := []byte("fixture-secret-fixture-secret-32")
@@ -43,6 +48,8 @@ func TestSignatureAndLimitsBeforeProcessing(t *testing.T) {
 		{"not JSON", sign([]byte(`x`)), "push", "d", []byte(`x`), 400},
 		{"missing installation", sign([]byte(`{"action":"deleted"}`)), "installation", "d", []byte(`{"action":"deleted"}`), 400},
 		{"unsupported event", sign([]byte(`{}`)), "push", "d", []byte(`{}`), 202},
+		{"successful CI", sign([]byte(checkSuite("success"))), "check_suite", "d", []byte(checkSuite("success")), 202},
+		{"CI without a commit", sign([]byte(`{"action":"completed","installation":{"id":1},"repository":{"id":1}}`)), "check_suite", "d", []byte(`{"action":"completed","installation":{"id":1},"repository":{"id":1}}`), 400},
 		{"unused action", sign([]byte(`{"action":"created","installation":{"id":1}}`)), "installation", "d", []byte(`{"action":"created","installation":{"id":1}}`), 202},
 	} {
 		t.Run(test.name, func(t *testing.T) {

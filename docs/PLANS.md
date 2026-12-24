@@ -144,15 +144,33 @@ The checkboxes below describe the planned steps and were not updated during impl
 
 ## Phase 10 — Merge through pull requests
 
-Planned. Follow the [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md). Each step has its own implementation plan and is verified before the next one begins.
+Implemented and verified with fake providers. Live checks and the independent review of the merge step are open. Follow the [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md). Each step has its own implementation plan and is verified before the next one begins.
 
 1. Merge: [implementation plan](superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
 2. CI results: [implementation plan](superpowers/plans/2026-12-24-phase-10-step-2-ci-results.md).
 3. Merges made outside Refline: [verification](PHASE_10_REVIEW.md).
-4. Branch deletion.
-5. Discord and Slack notifications.
+4. Branch deletion: [implementation plan](superpowers/plans/2026-12-24-phase-10-step-4-branch-deletion.md).
+5. Discord and Slack notifications: [implementation plan](superpowers/plans/2026-12-24-phase-10-step-5-notifications.md).
 
 **Acceptance** — requirements R13 to R17 in the [PRD](PRD.md) pass with fake providers, and an authorized independent review is complete before production use.
+
+## API latency (2026-12-24)
+
+All three steps are implemented and tested with a fake GitHub. Nothing is committed or released. The independent review approved step 2 without critical or important findings. Follow the [design](superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](superpowers/plans/2026-12-24-api-latency.md).
+
+1. Fewer GitHub rounds for workspace lists: implemented.
+2. Remembered read access for lists, up to 60 seconds: implemented, [measurement](AUDIT_2026-12-23.md#overview-after-remembering-list-access).
+3. Navigation feedback and task refresh (Tasks 6 and 7): implemented. The browser check on the local fixture passed 11 of 11 items.
+
+Open: the comparison with Vercel and Neon usage, production request times before the release, a check with the real GitHub and its `member` webhooks, and the release decision.
+
+### Release and undo order
+
+- Deploy the API before the frontend. To undo, roll the frontend back first.
+- The task refresh depends on step 2. Revert it before step 2 or together with it. Otherwise every refresh calls GitHub.
+- `feature/branch-deletion` also contains Phase 10 work and migrations 00012 to 00015, which `main` does not have. A merge to `main` therefore releases more than this change. First complete the "Open before production" lists in the [Phase 10 review](PHASE_10_REVIEW.md).
+
+**Acceptance** — the acceptance list in the design passes.
 
 ## Review focus
 

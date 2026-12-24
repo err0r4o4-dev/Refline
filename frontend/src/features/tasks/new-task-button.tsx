@@ -3,6 +3,7 @@
 import { useMutation,useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Icon } from '@/components/icon';
+import { toast } from '@/components/toast';
 import { useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
 import { api,withCurrentSession,type Member,type PanelProps,type Repository } from '../auth/api';
@@ -13,9 +14,8 @@ import type { Task,TaskFormInput } from './task-model';
 export function NewTaskButton(props:PanelProps) {
   const t=useT();
   const [open,setOpen]=useState(false);
-  const [notice,setNotice]=useState('');
   if(props.role==='viewer')return null;
-  return <><span role="status" className="item-meta">{notice}</span><button type="button" className="primary-button" onClick={()=>{setNotice('');setOpen(true);}}><Icon name="plus"/>{t('task.new')}</button>{open&&<NewTask {...props} onClose={saved=>{setOpen(false);if(saved)setNotice(t('task.createdNotice',{id:saved.display_id}));}}/>}</>;
+  return <><button type="button" className="primary-button" onClick={()=>setOpen(true)}><Icon name="plus"/>{t('task.new')}</button>{open&&<NewTask {...props} onClose={saved=>{setOpen(false);if(saved)toast.success(t('task.createdNotice',{id:saved.display_id}),'task');}}/>}</>;
 }
 
 function NewTask({workspaceId,profile,onProfile,onClose}:PanelProps&{onClose:(saved?:Task)=>void}) {

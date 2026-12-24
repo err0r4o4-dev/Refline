@@ -187,6 +187,9 @@ func (s *Service) CreateManaged(ctx context.Context, actor uuid.UUID, input work
 	if err := syncRoster(ctx, q, workspaceID, roster); err != nil {
 		return workspace.Workspace{}, err
 	}
+	if err := workspace.RecordCreated(ctx, q, actor, workspaceID); err != nil {
+		return workspace.Workspace{}, err
+	}
 	if err := record(ctx, q, actor, workspaceID, repo.ID, "repository.connected", remote); err != nil {
 		return workspace.Workspace{}, err
 	}
@@ -311,7 +314,7 @@ func (s *Service) changeWorkspace(ctx context.Context, actor, workspaceID uuid.U
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	s.fresh.forgetWorkspace(workspaceID)
+	s.forgetWorkspace(workspaceID)
 	return nil
 }
 
@@ -819,7 +822,7 @@ func (s *Service) EnableGitHubManagement(ctx context.Context, actor, workspaceID
 	if err := tx.Commit(ctx); err != nil {
 		return ManagementPreview{}, err
 	}
-	s.fresh.forgetWorkspace(workspaceID)
+	s.forgetWorkspace(workspaceID)
 	preview.Applied = true
 	return preview, nil
 }

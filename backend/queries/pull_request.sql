@@ -46,7 +46,7 @@ SELECT b.* FROM branches b
 JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id
 JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
 WHERE i.github_installation_id = sqlc.arg(github_installation_id) AND r.github_repo_id = sqlc.arg(github_repo_id)
-AND i.state = 'active' AND r.state = 'active' AND b.branch_name = sqlc.arg(branch_name) AND b.status = 'created'
+AND i.state = 'active' AND r.state = 'active' AND b.branch_name = sqlc.arg(branch_name) AND b.status = 'created' AND b.deleted_at IS NULL
 AND b.created_at <= sqlc.arg(pull_created_at)
 ORDER BY b.id FOR UPDATE OF b;
 

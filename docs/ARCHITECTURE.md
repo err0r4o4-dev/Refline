@@ -86,6 +86,10 @@ GitHub App web authorization authenticates the person and yields their user acce
 
 Membership checks, roster imports and connection changes read GitHub without holding a database connection. A short transaction then locks the workspace, confirms the starting state is unchanged and writes the result. If the state changed, the server reads GitHub again and returns a conflict after three attempts. Enabling GitHub management, and a roster import whose repositories changed, return the conflict at once.
 
+In a GitHub-managed workspace, the lists of tasks, activity, connected repositories and Refline branches reuse repository access that GitHub confirmed for the same user. Each server instance keeps it in memory for at most 60 seconds from the start of the check. It ends earlier when the membership epoch changes, when a later check refuses the repository, or when the user's GitHub authorization is gone. It also ends on the instance that connects or disconnects a repository, imports the member roster or enables GitHub management. Other workspace changes do not end it. Parallel lists of one user share one check and wait for it without a database connection. Changes to tasks, branches, pull requests and repository connections, views of a single task, repository or branch, remote branch lists, the merge view and workspaces that GitHub does not manage always check GitHub.
+
+Board and My Tasks request their task list again 30 seconds after the last answer. They pause while the tab is hidden, the user is idle or working on a task, or more than one page is loaded, and stop when the user has to sign in again or has lost access to the workspace. This depends on the remembered read access: without it, every refresh would call GitHub. See the [design](superpowers/specs/2026-12-24-api-latency-design.md).
+
 The invitation targets a GitHub identity and selected workspace repositories, each with an independent requested pull or push permission. Record the invitation with a seven-day expiry before attempting external repository access changes, track results individually and make retries safe. Authorize each provider attempt in a workspace transaction that checks the inviter's current role, invitation status and connected repository state. The committed reservation starts an in-flight operation. A subsequent role change blocks new reservations and acceptance; a pending GitHub invitation can be withdrawn through invitation revocation. Accept only as the matching verified GitHub account, with sufficient effective access for the requested permissions confirmed and repository availability checked again under transaction locks. Reject unsupported permission changes without granting broader permissions. Organization-specific and personal-repository invitation behavior remains a compatibility check during implementation.
 
 Sessions use a fixed seven-day absolute lifetime and a 24-hour idle timeout, with server-side activity tracking and revocation.
@@ -104,15 +108,16 @@ Use bounded provider requests. Persist operation state across restart. Retry onl
 
 ## Pull requests and merging
 
-Planned for Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) holds the full behavior.
+Implemented in Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) holds the full behavior.
 
 - Refline merges only through a pull request from a branch it created into that branch's recorded base.
 - Opening, merging and deleting each follow the branch creation pattern: check access, reserve a durable action, call GitHub once, then record the confirmed result. A branch can have only one pending or unknown action.
 - A merge request carries the head SHA the user reviewed, so GitHub rejects it if the branch has moved.
 - An unknown result is reconciled by reading GitHub. A repeated merge cannot apply twice.
 - Signed `pull_request` events (opened, reopened, synchronize, closed) update the pull request of every matching branch in an active repository. A match needs the same installation, repository, branch and base, a head in the same repository, and a pull request newer than the branch. A merge is final, and an older report never replaces a newer one. Opening the merge view corrects a missed event. A direct push without a pull request is not detected.
-- Notifications use a PostgreSQL outbox. The backend has no background worker, so retries run during later webhook deliveries and merge requests.
-- The GitHub App needs Pull requests write, Contents write, Checks read and Commit statuses read, plus the `pull_request` and `check_suite` events. None of these is verified against a live App.
+- A branch is deleted only after its pull request is merged and while its head is still the merged commit. The default branch and a branch used by another open pull request are refused.
+- Notifications use a PostgreSQL outbox. An event stores its messages in its own transaction, and the request sends them after the commit. The backend has no background worker, so retries run during later webhook deliveries and merge requests.
+- The GitHub App needs Pull requests write, Contents write, Checks read and Commit statuses read, plus the `pull_request` and `check_suite` events. The live App is not subscribed to either event yet (checked 2026-12-24).
 
 ## Naming policy
 

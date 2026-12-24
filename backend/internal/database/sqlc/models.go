@@ -144,6 +144,34 @@ type InvitationRepository struct {
 	UpdatedAt            time.Time
 }
 
+type NotificationChannel struct {
+	ID             uuid.UUID
+	WorkspaceID    uuid.UUID
+	Provider       string
+	SealedUrl      []byte
+	Events         []string
+	Enabled        bool
+	DisabledReason pgtype.Text
+	UrlSavedAt     time.Time
+	CreatedBy      uuid.UUID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type NotificationDelivery struct {
+	ID            uuid.UUID
+	WorkspaceID   uuid.UUID
+	ChannelID     uuid.UUID
+	DedupeKey     string
+	Event         string
+	Payload       []byte
+	Status        string
+	Attempts      int32
+	NextAttemptAt time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
 type OauthState struct {
 	StateHash   []byte
 	BrowserHash []byte
