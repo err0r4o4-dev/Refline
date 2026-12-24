@@ -180,7 +180,16 @@ function browser() {
   assert.ok(!JSON.stringify(connectedChat.result).includes('webhooks'),'the saved URL must not be returned');
   assert.equal((await owner.request('POST',`${channels}/discord/test`,200)).result.result,'sent');
   const deletePath=`/branches/${created.id}/delete`,deleteBody={head_sha:reviewed.head_sha};
-  assert.equal((await dev.request('POST',deletePath,409,{body:deleteBody,key:randomUUID()})).result.code,'pull_request_not_merged');
+  assert.equal((await dev.request('POST',deletePath,409,{body:deleteBody,key:randomUUID()})).result.code,'branch_in_use');
+  // Commits are discarded only with the typed name, and a deleted branch releases its name.
+  for(let round=0;round<2;round++) {
+    const discarded=(await dev.request('POST',`${taskPath}/branches`,201,{body:{...manual,branch_name:'fix/998-discard'},key:randomUUID()})).result;
+    const seenHead=(await dev.request('GET',`/branches/${discarded.id}/merge`,200)).result.head_sha,discardPath=`/branches/${discarded.id}/delete`;
+    assert.equal((await dev.request('POST',discardPath,409,{body:{head_sha:seenHead},key:randomUUID()})).result.code,'unmerged_commits');
+    assert.equal((await dev.request('POST',discardPath,409,{body:{head_sha:'f'.repeat(40),confirm_name:'fix/998-discard'},key:randomUUID()})).result.code,'branch_changed');
+    const gone=(await dev.request('POST',discardPath,200,{body:{head_sha:seenHead,confirm_name:'fix/998-discard'},key:randomUUID()})).result;
+    assert.equal(gone.action.status,'succeeded');assert.ok(gone.branch.deleted_at);
+  }
   const mergeKey=randomUUID(),mergeBody={method:'squash',head_sha:reviewed.head_sha};
   const merged=(await dev.request('POST',mergePath,200,{body:mergeBody,key:mergeKey})).result;
   assert.equal(merged.action.status,'succeeded');assert.equal(merged.branch.pull_request.state,'merged');

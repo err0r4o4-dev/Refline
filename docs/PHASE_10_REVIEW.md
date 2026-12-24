@@ -151,6 +151,44 @@ Owners, Admins and Members can delete a merged branch from the merge dialog or i
 - Another Refline branch that was started from this branch but has no open pull request does not prevent the deletion.
 - Only pull requests in the connected repository are checked. If it is a fork, an open pull request from the branch to the original repository is not found.
 
+## Step 4b: deletion of unmerged branches (2026-12-25)
+
+The user approved the [design](superpowers/specs/2026-12-25-unmerged-branch-deletion-design.md) on 2026-12-25, including its proposed items: Owners, Admins and Members may discard commits, a deletion never moves the task, and a deleted branch releases its name. All six tasks of the [plan](superpowers/plans/2026-12-25-unmerged-branch-deletion.md) are implemented. GitHub was a fake in every check.
+
+### Results
+
+| Check | Result |
+| --- | --- |
+| Frontend lint, type check, build | Passed |
+| Frontend tests | 443 passed |
+| Go tests, vet, build, `sqlc diff` | Passed |
+| `tests/foundation-smoke.ps1`, with the new suites `UNMERGED_DELETION` and `BRANCH_NAME_REUSE` | Passed |
+| `tests/domain-e2e.ps1` | Passed, 128 exchanges, 52 of 52 operations |
+| Dialog in the browser | 1280, 390 and 360 pixels, English and Thai, both themes, keyboard, reduced motion |
+
+Nine safeguards were removed one at a time in a temporary copy. A test failed for each.
+
+### Differences from the plan
+
+- A merged branch with a later closed pull request still counts as merged. The plan looked only at the newest pull request.
+- A branch that was absent when it was checked and returns before the deletion is kept.
+- Unreadable pull requests stop a deletion, because a missed merge could not be ruled out.
+- A deleted branch no longer reads pull requests from GitHub, because its name can belong to a new branch.
+
+### Independent review
+
+A separate reviewer read the code on 2026-12-25 and ran nothing. It found no critical issue. The code fixes below have tests that failed first, except the one for the creator, which has no test, and the search for a merge on GitHub, whose own test was written together with it. The fixes were not reviewed again.
+
+- Important, fixed: a missed merge stayed hidden when a later pull request was closed. A deletion now searches the closed pull requests of the branch, and stops if there are more than it can read.
+- Minor, fixed: a comparison without a total counted as "no commits"; a recorded deletion was offered again; opening a reopened pull request of an earlier branch was reported as a success; the dialog could call a creator a former member before the members were loaded; the rollback notes were incomplete.
+- Minor, open: if a recorded merge is followed by a closed pull request, the dialog shows the branch as unmerged. The server still decides correctly, so no work is lost, but the dialog can offer a deletion that is always refused.
+- Minor, open: with more than 100 unmerged commits, the dialog lists the oldest 100 and says that the list is cut. The count is correct.
+
+### Open before production
+
+- Apply migrations 00017 and 00018 before deploying the backend. Without 00017, the deletion of an unmerged branch fails.
+- Delete one empty and one unmerged branch live.
+
 ## Step 5: Discord and Slack notifications (2026-12-24)
 
 Owners and Admins can connect one Discord and one Slack incoming webhook under Settings, Notifications. The [plan](superpowers/plans/2026-12-24-phase-10-step-5-notifications.md) lists the decisions.

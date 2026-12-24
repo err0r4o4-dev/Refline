@@ -307,6 +307,27 @@ func TestMergedStatusDisposable(t *testing.T) {
 		f.status(t, first, "done")
 	})
 
+	t.Run("deleting unmerged work does not move the task", func(t *testing.T) {
+		first := f.branch(t)
+		second := f.sibling(t, first)
+		f.exec("UPDATE tasks SET status='in_progress' WHERE id=$1", f.taskOf(first))
+		f.merged(t, first)
+		f.moves(t)
+		f.status(t, first, "in_progress")
+		var name string
+		if err := f.pool.QueryRow(f.ctx, "SELECT branch_name FROM branches WHERE id=$1", second).Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		f.pulls.mu.Lock()
+		f.pulls.refs["acme/api/"+name] = headSHA
+		f.pulls.mu.Unlock()
+		if result, _, err := f.service.Delete(f.ctx, f.member.id, second, uuid.New(), headSHA, name); err != nil || result.Branch.DeletedAt == nil {
+			t.Fatalf("delete = %+v, %v", result, err)
+		}
+		f.moves(t)
+		f.status(t, first, "in_progress")
+	})
+
 	t.Run("counts new work on a merged branch", func(t *testing.T) {
 		id := f.branch(t)
 		sha := f.merged(t, id)

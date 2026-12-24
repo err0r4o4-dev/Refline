@@ -148,16 +148,17 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 
 ### Step 4b — Deletion of unmerged branches
 
-Planned on 2026-12-25, not implemented. Follow the [design](docs/superpowers/specs/2026-12-25-unmerged-branch-deletion-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-25-unmerged-branch-deletion.md).
+Implemented on 2026-12-25 and verified with fake providers only ([evidence](docs/PHASE_10_REVIEW.md)). Not released. Follow the [design](docs/superpowers/specs/2026-12-25-unmerged-branch-deletion-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-25-unmerged-branch-deletion.md).
 
-- [ ] Approve the design, including its proposed items: who may discard commits, no automatic task move, and reuse of a deleted branch's name
-- [ ] Task 1: migration 00017 allows a deletion without a pull request
-- [ ] Task 2: delete an unmerged branch in the service, and require the typed branch name when commits would be lost
-- [ ] Task 3: update the OpenAPI contract, PRD R16, security, architecture and database documents
-- [ ] Task 4: show the commits that would be lost in the dialog, and offer deletion on the branch card
-- [ ] Task 5: pass the quality gates and the browser check
-- [ ] Task 6, only if approved: migration 00018 lets a deleted branch's name be used again
-- [ ] Authorized independent review before production use
+- [x] Approve the design (approved by the user on 2026-12-25), including its proposed items: who may discard commits, no automatic task move, and reuse of a deleted branch's name
+- [x] Task 1: migration 00017 allows a deletion without a pull request
+- [x] Task 2: delete an unmerged branch in the service, and require the typed branch name when commits would be lost
+- [x] Task 3: update the OpenAPI contract, PRD R16, security, architecture and database documents
+- [x] Task 4: show the commits that would be lost in the dialog, and offer deletion on the branch card
+- [x] Task 5: pass the quality gates and the browser check
+- [x] Task 6 (approved): migration 00018 lets a deleted branch's name be used again
+- [x] Authorized independent review (2026-12-25, reading only): no critical finding. The important finding and five minor ones are fixed, and the fixes were not reviewed again
+- [ ] Decide on the two open minor findings: the dialog after a merge that is followed by a closed pull request, and the order of more than 100 commits
 - [ ] Delete one empty and one unmerged branch live
 
 ### Step 5 — Discord and Slack notifications

@@ -126,11 +126,11 @@ func (s *MergeService) reconcile(ctx context.Context, b *subject) error {
 // discover finds a pull request that was opened on GitHub when its webhook event did not arrive.
 func (s *MergeService) discover(ctx context.Context, b *subject, stored *sqlc.PullRequest) (*repository.PullRequest, error) {
 	found, err := s.provider.LatestPullRequest(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName, b.row.BaseBranch)
-	if errors.Is(err, apperr.ProviderNotFound) || apperr.NoAccess(err) {
-		return nil, nil // Changes stay visible without the pull request permission.
+	if errors.Is(err, apperr.ProviderNotFound) {
+		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, denied(err)
 	}
 	// An older pull request belongs to an earlier branch with the same name.
 	if !b.matches(found) || found.CreatedAt.Add(clockTolerance).Before(b.row.CreatedAt) || (stored != nil && !found.Open && found.Number <= stored.Number) {
@@ -160,16 +160,19 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 	if err != nil {
 		return MergeView{}, err
 	}
-	if changes && b.row.Status == "created" && (stored == nil || stored.State == "closed") {
+	if changes && b.row.Status == "created" && !b.row.DeletedAt.Valid && (stored == nil || stored.State == "closed") {
 		found, err := s.discover(ctx, b, stored)
-		if err != nil {
+		// Changes stay visible without the pull request permission.
+		if err != nil && !errors.Is(err, errPermission) {
 			return MergeView{}, err
 		}
 		if found != nil {
 			if _, stored, err = s.record(ctx, b, nil, outcome{pull: found}); err != nil {
 				return MergeView{}, err
 			}
-			pull = found
+			if stored != nil {
+				pull = found
+			}
 		}
 	}
 	view := MergeView{Mergeability: "none", Methods: []string{}}

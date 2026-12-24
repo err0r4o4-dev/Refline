@@ -46,13 +46,17 @@ it('links the pull request and opens the merge dialog until the branch is merged
   expect(screen.queryByRole('button',{name:'Merge'})).toBeNull();
 });
 
-it('offers deletion of a merged branch to writers and marks a deleted branch',()=>{
+it('offers deletion to writers unless a pull request is open and marks a deleted branch',()=>{
   const pull={number:7,state:'merged' as const,head_sha:'sha',html_url:'https://github.com/acme/api/pull/7',merged_at:null,merged_by:null};
   const onDelete=vi.fn(),merged={...branch,pull_request:pull};
   const {rerender}=render(<BranchOperationCard branch={merged} canWrite onDelete={onDelete}/>);
   fireEvent.click(screen.getByRole('button',{name:'Delete branch'}));
   expect(onDelete).toHaveBeenCalledOnce();
-  for(const props of [{branch:merged},{branch,canWrite:true},{branch:{...branch,pull_request:{...pull,state:'open' as const}},canWrite:true}]){
+  for(const allowed of [branch,{...branch,pull_request:{...pull,state:'closed' as const}}]){
+    rerender(<BranchOperationCard branch={allowed} canWrite onDelete={onDelete}/>);
+    expect(screen.getByRole('button',{name:'Delete branch'})).toBeTruthy();
+  }
+  for(const props of [{branch:merged},{branch},{branch:{...branch,pull_request:{...pull,state:'open' as const}},canWrite:true},...(['pending','failed','conflict','unknown'] as const).map(status=>({branch:{...branch,status},canWrite:true}))]){
     rerender(<BranchOperationCard {...props} onDelete={onDelete}/>);
     expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
   }

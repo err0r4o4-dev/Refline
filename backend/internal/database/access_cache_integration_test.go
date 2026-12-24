@@ -754,7 +754,7 @@ func TestRememberedAccessNeverAllowsChangesDisposable(t *testing.T) {
 		}},
 		{"merge", func() error { _, err := f.merge(opened); return err }},
 		{"branch delete", func() error {
-			_, _, err := f.service.Delete(f.ctx, actor, merged, uuid.New(), headSHA)
+			_, _, err := f.service.Delete(f.ctx, actor, merged, uuid.New(), headSHA, "")
 			return err
 		}},
 		{"task archive", func() error { return tasks.Archive(f.ctx, actor, item, version()) }},

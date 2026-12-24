@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	gh "github.com/google/go-github/v93/github"
 	"refline/backend/internal/apperr"
@@ -106,6 +107,38 @@ func (a *API) LatestPullRequest(ctx context.Context, token, owner, repo, head, b
 	}
 	// A list does not say whether or by whom a pull request was merged.
 	return a.PullRequest(ctx, token, owner, repo, int64(number))
+}
+
+// maxMergedPages bounds the search for a merge. A longer history is reported as unavailable, never as "not merged".
+const maxMergedPages = 5
+
+// MergedPullRequest returns the newest merged pull request for exactly this head and base that was created at or after since.
+func (a *API) MergedPullRequest(ctx context.Context, token, owner, repo, head, base string, since time.Time) (repository.PullRequest, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return repository.PullRequest{}, err
+	}
+	options := &gh.PullRequestListOptions{State: "closed", Head: owner + ":" + head, Base: base, Sort: "created", Direction: "desc", ListOptions: gh.ListOptions{PerPage: 100}}
+	for range maxMergedPages {
+		items, response, err := client.PullRequests.List(ctx, owner, repo, options)
+		if err != nil {
+			return repository.PullRequest{}, failure(err)
+		}
+		for _, item := range items {
+			if item.GetCreatedAt().Before(since) {
+				return repository.PullRequest{}, apperr.ProviderNotFound
+			}
+			if item.GetHead().GetRef() == head && item.GetBase().GetRef() == base && item.MergedAt != nil {
+				// A list does not say by whom a pull request was merged.
+				return a.PullRequest(ctx, token, owner, repo, int64(item.GetNumber()))
+			}
+		}
+		if response.NextPage == 0 {
+			return repository.PullRequest{}, apperr.ProviderNotFound
+		}
+		options.Page = response.NextPage
+	}
+	return repository.PullRequest{}, apperr.ProviderUnavailable
 }
 
 // CreatePullRequest treats a malformed success as uncertain.
@@ -216,6 +249,10 @@ func (a *API) Compare(ctx context.Context, token, owner, repo, base, head string
 	result, _, err := client.Repositories.CompareCommits(ctx, owner, repo, base, head, &gh.ListOptions{PerPage: repository.MaxChanges, Page: 1})
 	if err != nil {
 		return repository.Changes{}, failure(err)
+	}
+	// A deletion relies on this count, so a missing one must not read as "no commits".
+	if result.TotalCommits == nil || result.GetTotalCommits() < len(result.Commits) {
+		return repository.Changes{}, apperr.ProviderUnavailable
 	}
 	return repository.Changes{Commits: commits(result.Commits), Files: files(result.Files), TotalCommits: result.GetTotalCommits(), TotalFiles: len(result.Files), FilesTruncated: len(result.Files) > repository.MaxChanges}, nil
 }

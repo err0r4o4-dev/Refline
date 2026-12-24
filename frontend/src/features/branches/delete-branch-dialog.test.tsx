@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
-import { act,cleanup,fireEvent,render,screen } from '@testing-library/react';
+import { act,cleanup,fireEvent,render,screen,waitFor } from '@testing-library/react';
 import { afterEach,beforeAll,beforeEach,expect,it,vi } from 'vitest';
 import type { components } from '@/lib/api-types';
 import type { Profile } from '../auth/api';
@@ -8,29 +8,33 @@ import type { BranchOperation } from './branch-operation';
 import { DeleteBranchDialog } from './delete-branch-dialog';
 
 type Result=components['schemas']['BranchActionResult'];
+type MergeView=components['schemas']['MergeView'];
 type Reply={status?:number;body:unknown}|Error;
 
 const head='1'.repeat(40);
 const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,
   pull_request:{number:7,state:'merged',head_sha:head,html_url:'https://github.com/acme/api/pull/7',merged_at:'2026-12-21T00:00:00Z',merged_by:'user'}};
 const result=(status:Result['action']['status'],error_code:string|null=null):Reply=>({body:{action:{id:'action',kind:'delete',status,error_code},branch} satisfies Result});
-let posts:Reply[];
+let posts:Reply[],views:Reply[];
 const fetcher=vi.fn<typeof fetch>();
 const callbacks={onProfile:vi.fn(),onChanged:vi.fn(async()=>{}),onDismiss:vi.fn()};
 
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
 beforeEach(()=>{
-  vi.clearAllMocks();posts=[];
+  vi.clearAllMocks();posts=[];views=[];
   fetcher.mockImplementation(async input=>{
     if(input==='/api/v1/workspaces/github/installation-url')return Response.json({url:'https://github.com/apps/refline-test/installations/new'});
-    const reply=posts.shift();
+    const reply=(input==='/api/v1/branches/branch/merge'?views:posts).shift();
     if(!reply)throw new Error('unexpected request');
     if(reply instanceof Error)throw reply;
     return Response.json(reply.body,{status:reply.status??200});
   });
   vi.stubGlobal('fetch',fetcher);
-  render(<QueryClientProvider client={new QueryClient()}><DeleteBranchDialog branch={branch} profile={{user:{id:'user'},csrf_token:'csrf'} as Profile} {...callbacks}/></QueryClientProvider>);
+  show(branch);
 });
+function show(target:BranchOperation,creator?:string) {
+  render(<QueryClientProvider client={new QueryClient()}><DeleteBranchDialog branch={target} creator={creator} profile={{user:{id:'user'},csrf_token:'csrf'} as Profile} {...callbacks}/></QueryClientProvider>);
+}
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 
 const deletes=()=>fetcher.mock.calls.filter(([input])=>input==='/api/v1/branches/branch/delete');
@@ -76,7 +80,7 @@ it('keeps the key of an unconfirmed deletion after a refused status check',async
 
 it.each([
   ['branch_has_new_commits','commits that were not merged'],
-  ['branch_in_use','Another open pull request'],
+  ['branch_in_use','An open pull request'],
   ['default_branch','default branch'],
 ])('explains the refusal %s and uses a new key next time',async(code,text)=>{
   posts=[{status:409,body:{code,message:'refused'}},result('succeeded')];
@@ -93,4 +97,146 @@ it('explains a denial by GitHub with the approval page',async()=>{
   expect(screen.getByRole('alert').textContent).toContain('GitHub App');
   await act(async()=>{await new Promise(resolve=>setTimeout(resolve,0));});
   expect(await screen.findByRole('link',{name:'Open approval page on GitHub'})).toBeTruthy();
+});
+
+const fresh:BranchOperation={...branch,pull_request:null};
+const moved='2'.repeat(40);
+const changes=(total:number):NonNullable<MergeView['changes']>=>({commits:total?[{sha:head,title:'Add login',author:'alice'}]:[],files:[],total_commits:total,total_files:0,files_truncated:false});
+const view=(edit:Partial<MergeView>={}):Reply=>({body:{branch:fresh,action:null,head_sha:head,mergeability:'none',methods:[],changes:changes(2),checks:null,...edit} satisfies MergeView});
+const settle=()=>waitFor(()=>expect(document.querySelector('.loading-state')).toBeNull());
+const button=()=>screen.queryByRole<HTMLButtonElement>('button',{name:'Delete branch'});
+const field=()=>screen.getByLabelText<HTMLInputElement>('Type the branch name to confirm');
+const type=(value:string)=>fireEvent.change(field(),{target:{value}});
+const bodyOf=(index:number)=>JSON.parse(String(deletes()[index][1]?.body));
+async function unmerged(replies:Reply[],creator?:string) {
+  cleanup();views=replies;show(fresh,creator);
+  expect(button()).toBeNull();
+  await settle();
+}
+
+it('does not load commits for a merged branch',()=>{
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('loads the commits before it offers the deletion',async()=>{
+  await unmerged([{status:502,body:{code:'provider_failure',message:'GitHub is unavailable. Try again later'}},view({changes:changes(0)})]);
+  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(button()).toBeNull();
+  await click('Retry');
+  await settle();
+  expect(button()?.disabled).toBe(false);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('deletes an empty branch with one click',async()=>{
+  await unmerged([view({changes:changes(0)})]);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  posts=[result('succeeded')];
+  await click('Delete branch',2);
+  expect(deletes()).toHaveLength(1);
+  expect(bodyOf(0)).toEqual({head_sha:head});
+  expect(screen.queryByText(head)).toBeNull();
+});
+
+it('asks for the name when commits would be lost and shows the last commit afterwards',async()=>{
+  await unmerged([view()]);
+  expect(screen.getByText(/^2 commits are not in main/)).toBeTruthy();
+  expect(screen.getByText('Add login')).toBeTruthy();
+  expect(screen.getByText('Refline cannot restore the branch.')).toBeTruthy();
+  for(const value of ['','fix/024','FIX/024-LOGIN','fix/024-login ']){type(value);expect(button()?.disabled).toBe(true);}
+  fireEvent.submit(field().form!);
+  expect(deletes()).toHaveLength(0);
+  type('fix/024-login');
+  posts=[result('succeeded')];
+  await click('Delete branch',2);
+  expect(deletes()).toHaveLength(1);
+  expect(bodyOf(0)).toEqual({head_sha:head,confirm_name:'fix/024-login'});
+  expect(screen.getByText(head)).toBeTruthy();
+});
+
+it('asks for the name when the base is gone',async()=>{
+  await unmerged([view({mergeability:'base_missing',changes:null})]);
+  expect(screen.getByText(/cannot be counted/)).toBeTruthy();
+  expect(button()?.disabled).toBe(true);
+  type('fix/024-login');
+  expect(button()?.disabled).toBe(false);
+});
+
+it.each([
+  ['branch_changed',{status:409,body:{code:'branch_changed',message:'refused'}}],
+  ['unmerged_commits',{status:409,body:{code:'unmerged_commits',message:'refused'}}],
+  ['a head that moved right before the deletion',result('failed','branch_changed')],
+])('loads the commits again after %s',async(_,refusal)=>{
+  await unmerged([view(),view({head_sha:moved,changes:changes(3)})]);
+  type('fix/024-login');
+  posts=[refusal,result('succeeded')];
+  await click('Delete branch');
+  expect(screen.getByRole('alert').textContent).toMatch(/Review/);
+  expect(await screen.findByText(/^3 commits are not in main/)).toBeTruthy();
+  await waitFor(()=>expect(field().disabled).toBe(false));
+  expect(field().value).toBe('');
+  type('fix/024-login');
+  await click('Delete branch');
+  expect(bodyOf(1)).toEqual({head_sha:moved,confirm_name:'fix/024-login'});
+  expect(keyOf(1)).not.toBe(keyOf(0));
+});
+
+it('offers no deletion when the commits cannot be loaded again',async()=>{
+  await unmerged([view(),{status:502,body:{code:'provider_failure',message:'GitHub is unavailable. Try again later'}}]);
+  type('fix/024-login');
+  posts=[{status:409,body:{code:'branch_changed',message:'refused'}}];
+  await click('Delete branch');
+  expect(await screen.findByRole('button',{name:'Retry'})).toBeTruthy();
+  expect(button()).toBeNull();
+  expect(screen.getByRole('button',{name:'Retry'})).toBeTruthy();
+});
+
+it('repeats an unconfirmed discard with the same request',async()=>{
+  await unmerged([view()]);
+  type('fix/024-login');
+  posts=[result('unknown'),result('succeeded')];
+  await click('Delete branch');await click('Check status');
+  expect(bodyOf(1)).toEqual(bodyOf(0));
+  expect(keyOf(1)).toBe(keyOf(0));
+});
+
+it('records a branch that is already gone',async()=>{
+  await unmerged([view({head_sha:'',changes:null})]);
+  expect(screen.getByText(/no longer exists on GitHub/)).toBeTruthy();
+  posts=[result('succeeded')];
+  await click('Delete branch');
+  expect(bodyOf(0)).toEqual({head_sha:fresh.remote_sha});
+});
+
+it('shows a deletion that was recorded meanwhile and refreshes the card',async()=>{
+  await unmerged([view({branch:{...fresh,deleted_at:'2026-12-25T00:00:00Z'},head_sha:'',changes:null})]);
+  expect(screen.getByRole('status').textContent).toBe('The branch was deleted on GitHub.');
+  expect(button()).toBeNull();
+  expect(callbacks.onChanged).toHaveBeenCalledOnce();
+});
+
+it('names the creator only when another member created the branch',async()=>{
+  await unmerged([view()],'alice');
+  expect(screen.getByText('alice created this branch.')).toBeTruthy();
+  await unmerged([view()]);
+  expect(screen.queryByText(/created this branch/)).toBeNull();
+});
+
+it('follows a merge that Refline had missed',async()=>{
+  await unmerged([view({branch,changes:null})]);
+  expect(screen.getByText(/already merged into main/)).toBeTruthy();
+  expect(callbacks.onChanged).toHaveBeenCalledOnce();
+  posts=[result('succeeded')];
+  await click('Delete branch');
+  expect(bodyOf(0)).toEqual({head_sha:head});
+});
+
+it.each([
+  ['open',{branch:{...branch,pull_request:{...branch.pull_request!,state:'open' as const}},mergeability:'clean' as const}],
+  ['moved to another base',{branch:{...branch,pull_request:{...branch.pull_request!,state:'closed' as const}},mergeability:'retargeted' as const}],
+])('offers no deletion while a pull request is %s',async(_,edit)=>{
+  await unmerged([view(edit)]);
+  expect(screen.getByText(/An open pull request uses this branch/)).toBeTruthy();
+  expect(screen.getByRole('link',{name:'View pull request'})).toBeTruthy();
+  expect(button()).toBeNull();
 });

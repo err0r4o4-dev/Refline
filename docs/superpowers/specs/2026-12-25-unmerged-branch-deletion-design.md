@@ -1,8 +1,8 @@
 # Deleting a branch that was not merged
 
-Status — the user chose this approach on 2026-12-25. The details are waiting for the user's review. Nothing is implemented.
+Status — approved by the user on 2026-12-25, including the proposed items, and implemented. See the [evidence](../../PHASE_10_REVIEW.md).
 
-Items marked **(proposed)** were decided by the author and need the user's approval.
+Items marked **(proposed)** were decided by the author and approved by the user.
 
 ## Intent
 

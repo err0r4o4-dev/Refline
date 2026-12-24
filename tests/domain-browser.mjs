@@ -326,6 +326,69 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor(`!${openDialog}&&(${card})?.innerText.includes('Deleted')&&!(${target})`);
     await shot('delete-branch-card');
   }
+  // A branch with unmerged commits needs its typed name. An empty one does not.
+  async function discardBranches(title) {
+    const ahead=async value=>assert.equal((await fetch(`${fixtureOrigin}/ahead?value=${value}`,{method:'POST',signal:AbortSignal.timeout(5000)})).status,204);
+    const created=await evaluate(`(async()=>{
+      const read=async path=>(await fetch('/api/v1/'+path)).json();
+      const {csrf_token}=await read('me');
+      const task=(await read('workspaces/${workspaceId}/tasks')).items.find(item=>item.title===${JSON.stringify(title)});
+      const codes=[];
+      for(const branch_name of ['fix/003-discard','fix/004-empty'])codes.push((await fetch('/api/v1/tasks/'+task.id+'/branches',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf_token,'Idempotency-Key':crypto.randomUUID()},body:JSON.stringify({repository_id:task.repository_id,base_branch:'main',branch_name})})).status);
+      return codes.join();
+    })()`);
+    assert.equal(created,'201,201');
+    const cardOf=name=>`[...document.querySelectorAll('.branch-operation')].find(item=>item.innerText.includes('${name}'))`;
+    const targetOf=name=>`[...(${cardOf(name)})?.querySelectorAll('button')??[]].find(item=>['Delete branch','ลบ branch'].includes(item.textContent.trim()))`;
+    const danger=`${openDialog}?.querySelector('.danger-button')`,field='#delete-branch-name',target=targetOf('fix/003-discard');
+    const before=deletePosts.length;
+    for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
+      await size(width,height,mobile);await setLocale(locale);
+      await navigate(`${workspace}/board`);
+      if(mobile)await evaluate("[...document.querySelectorAll('.status-tabs button')].at(-1).click();true");
+      await openTask(title);
+      await waitFor(`!!(${target})`);
+      await evaluate(`(${target}).click();true`);
+      await waitFor(`!!${openDialog}?.querySelector('${field}')`);
+      for(const theme of ['light','dark']) {
+        await setTheme(theme);await delay(250);
+        assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: discard dialog overflows`);
+        await shot(`discard-branch-${name}-${locale}-${theme}`);
+      }
+    }
+    await size(1280,800,false);await setLocale('en');
+    await navigate(`${workspace}/board`);await openTask(title);
+    await waitFor(`!!(${target})`);
+    await checkMotion(`(${target}).click()`,'.merge-dialog');
+    await evaluate(`(${target}).focus();true`);
+    await press('Enter',13,'\r');
+    await waitFor(`!!${openDialog}?.querySelector('${field}')`);
+    assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must stay in the dialog when the commits arrive');
+    await dialogSays('1 commit is not in main.');await dialogSays('Add login');
+    await fill(field,'fix/003');
+    await press('Enter',13,'\r');
+    assert.ok(await evaluate(`(${danger}).disabled`),'a partial name must not enable the deletion');
+    assert.equal(deletePosts.length,before,'a partial name must not delete');
+    await fill(field,'fix/003-discard');
+    await waitFor(`!(${danger}).disabled`);
+    await press('Enter',13,'\r');
+    await dialogSays('The branch was deleted on GitHub.');await dialogSays('Last commit:');
+    assert.equal(deletePosts.length,before+1);
+    assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must stay in the dialog after a deletion');
+    await delay(250);await shot('discard-branch-deleted');
+    await click('Done');
+    await waitFor(`!${openDialog}&&(${cardOf('fix/003-discard')})?.innerText.includes('Deleted')&&!(${target})`);
+    await ahead(0);
+    await evaluate(`(${targetOf('fix/004-empty')}).click();true`);
+    await dialogSays('All its commits are already in main.');
+    assert.ok(await evaluate(`!${openDialog}.querySelector('${field}')`),'an empty branch needs no typed name');
+    await delay(250);await shot('discard-branch-empty');
+    await evaluate(`(()=>{const target=${danger};target.click();target.click();return true})()`);
+    await dialogSays('The branch was deleted on GitHub.');
+    assert.equal(deletePosts.length,before+2,'Double click must submit exactly one deletion');
+    await click('Done');
+    await ahead(1);
+  }
   async function notificationSettings() {
     const hook=`https://hooks.slack.com/services/T${'1'.repeat(9)}/B${'2'.repeat(9)}/${'f'.repeat(24)}`;
     const openTab=async()=>{
@@ -453,6 +516,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await click('Close');
     await mergeBranch('Browser domain updated');
     await deleteBranch('Browser domain updated');
+    await discardBranches('Browser domain updated');
     await notificationSettings();
     await login('viewer');
     await navigate(`${workspace}/board`);
@@ -466,7 +530,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await evaluate('document.querySelector(\'dialog[aria-label="Archive task"] .danger-button\').click();true');
     await waitFor(`!(${titleButton('Browser domain updated')})`);
     if(optInWorkspaceId) await optInGitHubManagement();
-    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive, AI suggestion, reviewed branch, pull request, conflict, merge, branch deletion, notification settings, duplicate click, uncertain result and viewer denial');
+    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive, AI suggestion, reviewed branch, pull request, conflict, merge, branch deletion with and without unmerged commits, notification settings, duplicate click, uncertain result and viewer denial');
   } finally {
     try {await send('Browser.close');} finally {socket.close();}
   }

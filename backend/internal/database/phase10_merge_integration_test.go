@@ -121,6 +121,20 @@ func (p *fixturePullRequests) LatestPullRequest(_ context.Context, _, _, _, head
 	return found, nil
 }
 
+func (p *fixturePullRequests) MergedPullRequest(_ context.Context, _, _, _, head, base string, since time.Time) (repository.PullRequest, error) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	if p.denied != nil {
+		return repository.PullRequest{}, p.denied
+	}
+	for _, pull := range p.pulls {
+		if pull.Merged && pull.HeadBranch == head && pull.BaseBranch == base && !pull.CreatedAt.Before(since) {
+			return *pull, nil
+		}
+	}
+	return repository.PullRequest{}, apperr.ProviderNotFound
+}
+
 func (p *fixturePullRequests) CreatePullRequest(_ context.Context, _, _, _, head, base, _ string) (repository.PullRequest, error) {
 	p.lock.Lock()
 	defer p.lock.Unlock()

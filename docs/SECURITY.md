@@ -17,7 +17,7 @@ All repository-scoped operations also require the necessary GitHub access.
 | Generate/manual-edit branch names | Yes | Yes | Yes | No |
 | Create branch | Yes | Yes | Yes | No |
 | Open a pull request, merge | Yes | Yes | Yes | No |
-| Delete a merged branch | Yes | Yes | Yes | No |
+| Delete a branch | Yes | Yes | Yes | No |
 | Manage Discord and Slack notifications | Yes | Yes | No | No |
 | Invite/revoke pending invitations | Yes | Yes | No | No |
 | Manage members | Yes | Yes* | No | No |
@@ -80,7 +80,7 @@ Require reviewed input and explicit confirmation before remote branch creation. 
 Implemented in Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) holds the full rules. Independent review is required before production use.
 
 - Use the acting user's own token and require push access. Recheck membership, repository state and push access immediately before opening, merging or deleting. Never bypass GitHub branch protection.
-- Merge only the head SHA the user confirmed. Delete only a merged branch whose head is still the merged SHA.
+- Merge only the head SHA the user confirmed. Delete a branch only while its head is the commit the user saw, and a merged branch only while its head is still the merged SHA. The server compares an unmerged branch with its base on every request and requires the typed branch name when commits would be lost or cannot be counted. It never accepts a count from the browser. Before it treats a branch as unmerged, it looks for a merge that Refline missed.
 - Use an installation token only to read CI of a merge commit that Refline already tracks. Request it for one repository with Checks read and Commit statuses read, keep it in memory only, and never log it. It never answers a user's request, so it cannot give a member access that they lack. Only the server start reads the App private key, and an invalid key stops the start with an error that does not contain it.
 - The browser never sends a CI result. A webhook event is never proof of one either, so the server always reads the commit itself.
 - Never present an unknown result as merged or deleted.
@@ -112,7 +112,7 @@ Use TLS and suitable cookie configuration. Configure Cloudflare DNS initially an
 | Tenant isolation | Cross-tenant task, branch, member, repo and activity ID attempts |
 | GitHub | Revoked access, invalid webhook signature, repeated delivery, invitation partial success, distinct repository IDs, role escalation, read/write permission mismatch, unsupported provider permission, webhook-driven membership invalidation across instances, a webhook racing a roster import and a failed automatic sync that must not remove members |
 | Branches | Duplicate, simultaneous request, idempotency payload mismatch, timeout reconciliation |
-| Merge and deletion | Moved head, moved base, conflict, blocked merge, lost response, double click, merge against delete, commits added after merge, base or default branch |
+| Merge and deletion | Moved head, moved base, conflict, blocked merge, lost response, double click, merge against delete, commits added after merge, base or default branch, unmerged commits without the typed name, missed merge, branch that disappears or returns, reused name |
 | CI after a merge | Forged or unrelated event, other installation or workspace, repeated and simultaneous events, incomplete reading, manual move during a check, token scope, no key or token in logs and errors |
 | Notifications | Lookalike hosts, redirects, mention injection, duplicate events, URL absent from responses and logs |
 | AI | Malformed output, invalid branch name, timeout, quota enforcement and manual fallback |

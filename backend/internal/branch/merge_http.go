@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -69,13 +70,21 @@ func idempotencyKey(r *http.Request) (uuid.UUID, error) {
 	return key, nil
 }
 
-// decodeText reads an object that has exactly the given text fields.
-func decodeText(w http.ResponseWriter, r *http.Request, fields map[string]*string) error {
+// decodeText reads an object that has exactly the given text fields. Only the optional ones may be absent.
+func decodeText(w http.ResponseWriter, r *http.Request, fields map[string]*string, optional ...string) error {
 	var body map[string]json.RawMessage
-	if middleware.DecodeJSON(w, r, &body) != nil || len(body) != len(fields) {
+	if middleware.DecodeJSON(w, r, &body) != nil {
 		return apperr.ErrInvalid
 	}
+	for name := range body {
+		if fields[name] == nil {
+			return apperr.ErrInvalid
+		}
+	}
 	for name, target := range fields {
+		if _, present := body[name]; !present && slices.Contains(optional, name) {
+			continue
+		}
 		var text *string
 		if json.Unmarshal(body[name], &text) != nil || text == nil {
 			return apperr.ErrInvalid
@@ -146,10 +155,10 @@ func (s *MergeService) deleteHTTP(w http.ResponseWriter, r *http.Request, actor,
 	if err != nil {
 		return 0, nil, err
 	}
-	var head string
-	if err := decodeText(w, r, map[string]*string{"head_sha": &head}); err != nil {
+	var head, confirmName string
+	if err := decodeText(w, r, map[string]*string{"head_sha": &head, "confirm_name": &confirmName}, "confirm_name"); err != nil {
 		return 0, nil, err
 	}
-	result, _, err := s.Delete(r.Context(), actor, id, key, head)
+	result, _, err := s.Delete(r.Context(), actor, id, key, head, confirmName)
 	return actionStatus(result, 200), result, err
 }

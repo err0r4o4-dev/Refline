@@ -224,7 +224,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   </Dialog>;
 }
 
-function Changes({changes}:{changes:MergeChanges}) {
+export function Changes({changes}:{changes:MergeChanges}) {
   const t=useT();
   const {commits,files,total_commits,total_files,files_truncated}=changes;
   return <>

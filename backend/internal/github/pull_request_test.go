@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/branch"
@@ -212,6 +213,58 @@ func TestPullRequestChanges(t *testing.T) {
 	listed, err := api.PullRequestChanges(context.Background(), "token", "acme", "api", 7)
 	if err != nil || len(listed.Commits) != 1 || len(listed.Files) != 1 || listed.Files[0].Path != "f0" || listed.Files[0].Deletions != 2 {
 		t.Fatalf("changes = %+v, %v", listed, err)
+	}
+}
+
+func TestMergedPullRequest(t *testing.T) {
+	since := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	item := func(number int, created, merged string) string {
+		return pullJSON(fmt.Sprintf(`{"number":%d,"state":"closed","created_at":"%s","merged_at":%s}`, number, created, merged))
+	}
+	const day, at = "2026-12-22T00:00:00Z", `"2026-12-23T01:00:00Z"`
+	find := func(pages func(page string) (body string, more bool)) (int64, error) {
+		pull, err := apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			if r.URL.Path == "/repos/acme/api/pulls/7" {
+				io.WriteString(w, pullJSON(`{"state":"closed","merged":true,"merged_at":"2026-12-23T01:00:00Z","merged_by":{"id":42}}`))
+				return
+			}
+			if r.URL.Path != "/repos/acme/api/pulls" || q.Get("head") != "acme:feature/x" || q.Get("base") != "main" || q.Get("state") != "closed" || q.Get("sort") != "created" || q.Get("direction") != "desc" {
+				t.Errorf("request = %s", r.URL)
+			}
+			body, more := pages(q.Get("page"))
+			if more {
+				w.Header().Set("Link", `<https://api.github.com/repos/acme/api/pulls?page=2>; rel="next"`)
+			}
+			io.WriteString(w, body)
+		}).MergedPullRequest(context.Background(), "token", "acme", "api", "feature/x", "main", since)
+		return pull.Number, err
+	}
+	number, err := find(func(page string) (string, bool) {
+		if page == "2" {
+			return "[" + item(7, day, at) + "]", false
+		}
+		return "[" + item(9, day, "null") + "]", true
+	})
+	if err != nil || number != 7 {
+		t.Fatal("a merge behind a closed pull request on a later page", number, err)
+	}
+	if _, err := find(func(string) (string, bool) { return "[" + item(7, "2026-12-19T00:00:00Z", at) + "]", true }); !errors.Is(err, apperr.ProviderNotFound) {
+		t.Fatal("a merge of an earlier branch", err)
+	}
+	if _, err := find(func(string) (string, bool) { return "[" + item(9, day, "null") + "]", false }); !errors.Is(err, apperr.ProviderNotFound) {
+		t.Fatal("no merge", err)
+	}
+	if _, err := find(func(string) (string, bool) { return "[" + item(9, day, "null") + "]", true }); !errors.Is(err, apperr.ProviderUnavailable) {
+		t.Fatal("an endless list must not read as not merged", err)
+	}
+}
+
+func TestCompareNeedsATotal(t *testing.T) {
+	for _, body := range []string{`{"commits":[],"files":[]}`, `{"total_commits":0,"commits":[{"sha":"` + headSHA + `","commit":{"message":"x"}}],"files":[]}`} {
+		if _, err := reply(t, "GET", "/repos/acme/api/compare/main...feature/x", 200, body, nil).Compare(context.Background(), "token", "acme", "api", "main", "feature/x"); !errors.Is(err, apperr.ProviderUnavailable) {
+			t.Errorf("%s = %v", body, err)
+		}
 	}
 }
 
