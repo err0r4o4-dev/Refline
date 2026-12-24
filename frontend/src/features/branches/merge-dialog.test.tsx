@@ -539,3 +539,56 @@ it('does not repeat a CI reading that the App may not make',async()=>{
   await pass(30000);
   expect(fetcher).toHaveBeenCalledTimes(before);
 });
+
+const limited:Reply={status:429,body:{code:'rate_limited',message:'Try again later'}};
+
+it('waits 5 minutes after a 429 response, then continues',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  views=[limited,{body:open}];
+  await show({...open,checks:running});
+  await pass(10_000);
+  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  await pass(290_000);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  await pass(10_000);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('continues without the wait after a successful retry',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  views=[limited,{body:{...open,checks:running}}];
+  await show({...open,checks:running});
+  await pass(10_000);
+  await click('Retry');
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  await pass(10_000);
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});
+
+it('waits again when the retry is limited too',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  views=[limited];
+  await show({...open,checks:running});
+  await pass(10_000);
+  await click('Retry');
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  await pass(290_000);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
+it('stops following CI for an idle user and continues with the next input',async()=>{
+  vi.useFakeTimers();
+  const later=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);});
+  views=[{body:{...open,checks:running}}];
+  render(<QueryClientProvider client={new QueryClient()}><MergeDialog branch={branch} task={task} remaining={0} canWrite profile={profile} {...callbacks}/></QueryClientProvider>);
+  await later(300_050);
+  const count=fetcher.mock.calls.length;
+  expect(count).toBeGreaterThan(10);
+  await later(300_000);
+  expect(fetcher).toHaveBeenCalledTimes(count);
+  fireEvent.pointerMove(window);
+  await later(10_050);
+  expect(fetcher).toHaveBeenCalledTimes(count+1);
+});

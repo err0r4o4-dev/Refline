@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
-import { act,cleanup,render,screen } from '@testing-library/react';
+import { act,cleanup,fireEvent,render,screen } from '@testing-library/react';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import type { components } from '@/lib/api-types';
 import { BranchOperationCard,type BranchOperation } from './branch-operation';
@@ -11,7 +11,7 @@ const mergedAt='2026-12-24T10:00:00Z',minute=60_000;
 const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'develop',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:mergedAt,updated_at:mergedAt,pull_request:{number:7,state:'merged',head_sha:'sha',html_url:'https://github.com/acme/api/pull/7',merged_at:mergedAt,merged_by:'user'},deleted_at:null};
 const ci=(state:Checks['state'],denied=false):Checks=>({state,denied,total:state==='none'||state==='unavailable'?0:1,items:state==='none'||state==='unavailable'?[]:[{name:'build',state,url:'https://github.com/acme/api/actions/runs/1',provider:'github_actions'}]});
 
-let replies:(Checks|null|Error)[];
+let replies:(Checks|null|Error|Response)[];
 const fetcher=vi.fn<typeof fetch>();
 beforeEach(()=>{
   vi.useFakeTimers();vi.setSystemTime(Date.parse(mergedAt)+minute);
@@ -22,6 +22,7 @@ beforeEach(()=>{
     if(input!=='/api/v1/branches/branch/merge')throw new Error(`unexpected request: ${String(input)}`);
     const reply=replies.length>1?replies.shift():replies[0];
     if(reply instanceof Error)throw reply;
+    if(reply instanceof Response)return reply.clone();
     return Response.json({branch,action:null,head_sha:'sha',mergeability:'none',methods:[],changes:null,checks:reply});
   });
   vi.stubGlobal('fetch',fetcher);
@@ -85,4 +86,26 @@ it('leads to the approval page when the App may not read CI',async()=>{
 it('shows nothing when the merge commit is unknown',async()=>{
   await show(null);
   expect(screen.queryByText('CI on develop after the merge')).toBeNull();
+});
+
+it('waits 5 minutes after a 429 response, then continues',async()=>{
+  await show(ci('running'),Response.json({code:'rate_limited',message:'Try again later'},{status:429}),ci('passed'));
+  await pass(10_050);
+  expect(screen.getByRole('alert')).toBeTruthy();
+  for(let i=0;i<4;i++){fireEvent.pointerMove(window);await pass(minute);}
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  await pass(minute+50);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+});
+
+it('stops for an idle user and continues with the next input',async()=>{
+  await show(ci('running'));
+  await pass(5*minute);
+  const count=fetcher.mock.calls.length;
+  await pass(5*minute);
+  expect(fetcher).toHaveBeenCalledTimes(count);
+  fireEvent.pointerMove(window);
+  await pass(10_050);
+  expect(fetcher).toHaveBeenCalledTimes(count+1);
 });

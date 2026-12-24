@@ -3,6 +3,7 @@ import { QueryClient,QueryClientProvider,useQuery } from '@tanstack/react-query'
 import { act,cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
+import { queryDefaults } from '@/lib/rate-limit';
 import type { Profile } from '../auth/api';
 import { TasksPanel } from './tasks-panel';
 import type { Task } from './task-model';
@@ -112,7 +113,7 @@ describe('refresh',()=>{
   const status=(name='REF-001')=>screen.getByRole<HTMLSelectElement>('combobox',{name:`Status of ${name}`});
 
   // Uses the query defaults of the app.
-  const newClient=()=>new QueryClient({defaultOptions:{queries:{retry:false,staleTime:10_000}}});
+  const newClient=()=>new QueryClient({defaultOptions:{queries:queryDefaults}});
   let select:(repository:string)=>void;
   function Panel({mine,linked}:{mine:boolean;linked?:Task}){
     const [repository,setRepository]=useState('repo');

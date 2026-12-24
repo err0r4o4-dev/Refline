@@ -82,6 +82,8 @@ Vercel Hobby currently includes 1 million function invocations, 4 active CPU hou
 
 Neon Free currently includes 100 CU-hours per project per month, 1 GB Postgres storage per project and 5 GB public transfer per month. Compute suspends after five minutes idle, and resource exhaustion can suspend database access or block writes. Back up before quotas are exhausted.
 
+Refline does not count Vercel or Neon usage. A request that Refline answers with 429 still counts as a function call. Check both usage pages regularly.
+
 Cloudflare describes standard stateless Workers AI inference as zero-retention and excludes customer input from training, with operational metadata and specified safety/legal exceptions. Do not enable AI Gateway logging, caching or storage. Review applicable Llama 3.3 license and acceptable-use terms, including attribution requirements for products containing Llama Materials, before selecting the public production model. Confirm the user-facing privacy notice and avoid sending private code, credentials or personal information.
 
 ## Official references
