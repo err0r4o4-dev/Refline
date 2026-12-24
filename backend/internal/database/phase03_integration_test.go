@@ -295,9 +295,7 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 	}
 	t.Run("workspace requests are limited per user", func(t *testing.T) {
 		router := health.NewRouter(pool, logger)
-		workspace.NewService(pool, logger).RegisterReadAndUpdate(router, handler.Require, func(authenticate func(http.Handler) http.Handler) func(http.Handler) http.Handler {
-			return authenticate
-		})
+		workspace.NewService(pool, logger).RegisterReadAndUpdate(router, handler.Require)
 		call := func(path string, session *http.Cookie) int {
 			r := httptest.NewRequest("GET", path, nil)
 			r.AddCookie(session)

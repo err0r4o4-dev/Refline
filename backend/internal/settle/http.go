@@ -35,12 +35,8 @@ type refreshResult struct {
 // Register adds the check that an open board requests. It covers lost webhooks and servers without an App key.
 func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
 	limit := &middleware.UserLimit{Max: 30}
-	r.With(middleware.Timeout(requestTimeout), authenticate).Post("/api/v1/workspaces/{workspace_id}/merge-checks", func(w http.ResponseWriter, r *http.Request) {
+	r.With(middleware.Timeout(requestTimeout), middleware.CountUser(limit, limit), authenticate).Post("/api/v1/workspaces/{workspace_id}/merge-checks", func(w http.ResponseWriter, r *http.Request) {
 		actor := auth.ProfileFromContext(r.Context()).User.ID
-		if !limit.Allow(actor) {
-			middleware.Error(w, 429, "rate_limited", "Try again later")
-			return
-		}
 		workspace, err := middleware.ParseID(chi.URLParam(r, "workspace_id"))
 		if err != nil {
 			apperr.Write(s.logger, w, "merge_checks", apperr.ErrInvalid)

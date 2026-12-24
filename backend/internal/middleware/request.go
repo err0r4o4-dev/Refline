@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -72,4 +73,35 @@ func (l *UserLimit) Allow(user uuid.UUID) bool {
 	}
 	l.counts[user]++
 	return true
+}
+
+type userLimitsKey struct{}
+
+type userLimits struct{ reads, writes *UserLimit }
+
+// CountUser sets the limits of the routes behind it. Place it before the sign-in, which counts the request as soon as it
+// knows the user. Later checks can call GitHub and fail, and such requests must count too.
+func CountUser(reads, writes *UserLimit) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userLimitsKey{}, userLimits{reads, writes})))
+		})
+	}
+}
+
+// AllowUser counts a request of the signed-in user. Over the limit it answers 429 and returns false.
+func AllowUser(w http.ResponseWriter, r *http.Request, user uuid.UUID) bool {
+	limits, ok := r.Context().Value(userLimitsKey{}).(userLimits)
+	if !ok {
+		return true
+	}
+	limit := limits.writes
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		limit = limits.reads
+	}
+	if limit.Allow(user) {
+		return true
+	}
+	Error(w, http.StatusTooManyRequests, "rate_limited", "Try again later")
+	return false
 }

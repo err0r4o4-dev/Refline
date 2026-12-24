@@ -121,6 +121,9 @@ func (h *Handler) Require(next http.Handler) http.Handler {
 			middleware.Error(w, 403, "forbidden", "Invalid request origin or CSRF token")
 			return
 		}
+		if !middleware.AllowUser(w, r, profile.User.ID) {
+			return
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), profileKey{}, profile)))
 	})
 }

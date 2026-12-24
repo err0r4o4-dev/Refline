@@ -166,7 +166,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 
 	repositories := repository.NewService(pool, github, service, "refline-test", logger)
 	membership := repositories.RequireGitHubMembership(handler.Require)
-	workspace.NewService(pool, logger).RegisterReadAndUpdate(router, handler.Require, repositories.RequireGitHubMembership)
+	workspace.NewService(pool, logger).RegisterReadAndUpdate(router, membership)
 	repositories.Register(router, membership)
 	repositories.RegisterManagedCreation(router, membership)
 	member.NewService(pool, github, service, logger).WithSharedLimit(sharedLimit).Register(router, membership)

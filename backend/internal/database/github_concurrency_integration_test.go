@@ -82,7 +82,7 @@ func newObservedFixture(t *testing.T, env string, ttl time.Duration) observedFix
 	router := health.NewRouter(m.f.pool, logger)
 	handler.Register(router)
 	require := service.RequireGitHubMembership(handler.Require)
-	workspace.NewService(m.f.pool, logger).RegisterReadAndUpdate(router, handler.Require, service.RequireGitHubMembership)
+	workspace.NewService(m.f.pool, logger).RegisterReadAndUpdate(router, require)
 	service.Register(router, require)
 	service.RegisterManagedCreation(router, require)
 	task.NewService(m.f.pool, service, logger).Register(router, require)
@@ -364,18 +364,22 @@ func TestUnverifiedWorkspaceDoesNotBlockOthersDisposable(t *testing.T) {
 		o.github.set(func() { total = o.github.listed })
 		return total
 	}
-	before, refused := listed(), 0
-	// More than two full windows, because the minute can change during the loop.
-	for range 250 {
-		if dev.send("GET", "workspaces", "").Code == 429 {
-			refused++
+	for _, target := range []struct{ method, path string }{
+		{"GET", "workspaces"}, {"POST", "workspaces"}, {"GET", "workspaces/" + healthy.String() + "/tasks"}, {"GET", "workspaces/" + healthy.String() + "/activity"},
+	} {
+		before, refused := listed(), 0
+		// More than two full windows, because the minute can change during the loop.
+		for range 250 {
+			if dev.send(target.method, target.path, "").Code == 429 {
+				refused++
+			}
 		}
-	}
-	if sent := listed() - before; refused == 0 || sent > 250-refused {
-		t.Fatalf("%d requests were refused and %d reached GitHub", refused, sent)
-	}
-	if code := owner.send("GET", "workspaces", "").Code; code != 502 {
-		t.Fatalf("another user was limited too: %d", code)
+		if sent := listed() - before; refused == 0 || sent > 250-refused {
+			t.Errorf("%s %s: %d requests were refused and %d reached GitHub", target.method, target.path, refused, sent)
+		}
+		if code := owner.send(target.method, target.path, "").Code; code != 502 {
+			t.Errorf("%s %s: another user was limited too: %d", target.method, target.path, code)
+		}
 	}
 }
 

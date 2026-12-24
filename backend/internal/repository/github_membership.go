@@ -695,7 +695,7 @@ func (s *Service) RequireGitHubMembership(authenticate func(http.Handler) http.H
 // RegisterManagedCreation preserves the public workspace creation route for the repository-first contract.
 func (s *Service) RegisterManagedCreation(r chi.Router, authenticate func(http.Handler) http.Handler) {
 	r.Group(func(protected chi.Router) {
-		protected.Use(middleware.Timeout(requestTimeout), authenticate)
+		protected.Use(middleware.Timeout(requestTimeout), middleware.CountUser(&s.limit, &s.limit), authenticate)
 		protected.Post("/api/v1/workspaces", s.onboardingHTTP)
 	})
 }

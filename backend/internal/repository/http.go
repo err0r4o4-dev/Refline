@@ -21,7 +21,7 @@ var githubIDPattern = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
 
 func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
 	r.Group(func(protected chi.Router) {
-		protected.Use(middleware.Timeout(requestTimeout), authenticate)
+		protected.Use(middleware.Timeout(requestTimeout), middleware.CountUser(&s.limit, &s.limit), authenticate)
 		protected.Get("/api/v1/workspaces/github/repositories", s.onboardingHTTP)
 		protected.Get("/api/v1/workspaces/github/installation-url", s.onboardingHTTP)
 
@@ -42,10 +42,6 @@ type endpoint func(w http.ResponseWriter, r *http.Request, actor, id uuid.UUID) 
 func (s *Service) handle(parameter string, next endpoint) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor := auth.ProfileFromContext(r.Context()).User.ID
-		if !s.limit.Allow(actor) {
-			middleware.Error(w, 429, "rate_limited", "Try again later")
-			return
-		}
 		id, err := middleware.ParseID(chi.URLParam(r, parameter))
 		if err != nil {
 			apperr.Write(s.logger, w, "repository", apperr.ErrInvalid)
@@ -123,10 +119,6 @@ func (s *Service) branchesHTTP(_ http.ResponseWriter, r *http.Request, actor, id
 
 func (s *Service) onboardingHTTP(w http.ResponseWriter, r *http.Request) {
 	actor := auth.ProfileFromContext(r.Context()).User.ID
-	if !s.limit.Allow(actor) {
-		middleware.Error(w, 429, "rate_limited", "Try again later")
-		return
-	}
 	var result any
 	var err error
 	status := 200

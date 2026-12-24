@@ -77,7 +77,7 @@ func decodeMutation(w http.ResponseWriter, r *http.Request, target any, limit in
 
 func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
 	r.Group(func(p chi.Router) {
-		p.Use(middleware.Timeout(11*time.Second), authenticate)
+		p.Use(middleware.Timeout(11*time.Second), middleware.CountUser(&s.limit, &s.limit), authenticate)
 		p.Get("/api/v1/workspaces/{workspace_id}/tasks", s.handle("workspace_id", s.listHTTP))
 		p.Post("/api/v1/workspaces/{workspace_id}/tasks", s.handle("workspace_id", s.createHTTP))
 		p.Get("/api/v1/tasks/{task_id}", s.handle("task_id", s.getHTTP))
@@ -89,10 +89,6 @@ func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Ha
 func (s *Service) handle(parameter string, next endpoint) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor := auth.ProfileFromContext(r.Context()).User.ID
-		if !s.limit.Allow(actor) {
-			middleware.Error(w, 429, "rate_limited", "Try again later")
-			return
-		}
 		id, err := middleware.ParseID(chi.URLParam(r, parameter))
 		if err != nil {
 			apperr.Write(s.logger, w, "task", apperr.ErrInvalid)
