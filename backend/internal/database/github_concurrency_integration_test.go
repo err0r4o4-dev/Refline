@@ -374,7 +374,8 @@ func TestUnverifiedWorkspaceDoesNotBlockOthersDisposable(t *testing.T) {
 				refused++
 			}
 		}
-		if sent := listed() - before; refused == 0 || sent > 250-refused {
+		// Each request within the limit lists the installations once.
+		if sent := listed() - before; refused == 0 || sent != 250-refused {
 			t.Errorf("%s %s: %d requests were refused and %d reached GitHub", target.method, target.path, refused, sent)
 		}
 		if code := owner.send(target.method, target.path, "").Code; code != 502 {

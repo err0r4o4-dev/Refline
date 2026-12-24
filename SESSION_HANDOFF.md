@@ -1,5 +1,65 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261224-232048
+Timestamp: 2026-12-24T23:20:48+07:00
+Branch/Workspace: `fix/system-fix` at `cad2c7e`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this handoff update.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. The last request, counting the request limit of the remaining endpoints before the GitHub membership check, is complete. The user committed it as `cad2c7e`.
+
+Authorized scope now: saving this handoff only. Independent review was authorized for two earlier rounds (membership cache and rate limits, committed in `0108633`), not for `cad2c7e`.
+
+## 2. Completed And Verified Work
+
+Commits on this branch, all made by the user:
+
+- `482ba07`: wall-clock expiry of the membership cache, keyboard focus and navigation feedback.
+- `0108633`: fixes from two independent reviews of the cache and rate limits. The second review approved them with low follow-ups. Two later merge dialog fixes were not reviewed again.
+- `cad2c7e`: every route behind `requireMembership` counts a request in `auth.Require`, after the session and CSRF checks and before the membership check. Route groups attach their counters with `middleware.CountUser`. Limits and the 429 response are unchanged.
+
+Results for the code in `cad2c7e` (2026-12-24, run before the commit, not rerun for this handoff):
+
+- `go vet ./...`, also with `-tags=integration`, and `go test ./...` passed.
+- `backend/cmd/api/limits_test.go` failed for 40 routes before the change and passes now. `TestUnverifiedWorkspaceDoesNotBlockOthersDisposable` also failed first and passes now.
+- `tests/foundation-smoke.ps1 -FrontendPort 13105 -ApiPort 18105 -DatabasePort 15435` passed: 50 PASS, 2 expected SKIP. It used an integration test binary built in a Go container, because Windows had too little memory to link it.
+- `tests/domain-e2e.ps1` passed twice in a row (about 100 seconds each) with the normal toolchain.
+- Frontend tests were not rerun for `cad2c7e`, which has no frontend change. The last run, for the code in `0108633`, passed 418 tests, lint, type check and build.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is authoritative. Closest to this work:
+
+- Independent review of `cad2c7e`. It changes the order of steps in the authorization path, so the user's rules require it.
+- The decision on the narrow race between a limited board and a webhook that read the same CI result.
+- The independent review before production use, listed under Phase 10, and the live GitHub, Vercel and Neon checks.
+
+## 4. Verified Decisions
+
+- The per-minute request limits stay process-local. The PostgreSQL limits (branch creation, merges, notification changes, invitations) still count after the membership check. See [SECURITY.md](docs/SECURITY.md).
+- A route group without `CountUser` has no request limit. Add each new service to `limits_test.go`, because its list of services is written by hand.
+
+## 5. Known Failures And Limits
+
+- `domain-e2e.ps1` failed while Windows had about 1 GB of commit memory free. The code from `0108633` failed too, at a different step. Both suites also hit out-of-memory errors when linking. Check free memory first, and run heavy suites one at a time.
+- The computer restarted at 22:18 on 2026-12-24 during a test run. The cause is unknown. Docker Desktop was started again, but the containers of `refline`, `jobjumweb_application` and `rodyunai-haystack` were still stopped when last checked, around 22:25.
+- Not tested: real GitHub, Vercel or Neon, and a real screen reader.
+- As checked earlier in this session, `main` (`5f98208`) has neither Phase 10 nor migrations 00012 to 00016. None of this work is released.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested: independent review of `cad2c7e`.
+
+Required Approval: any reviewer or other subagent, every Git write, live GitHub or provider calls, GitHub App changes, migrations on a persistent database, and deployment. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261224-232048
+
+The following Phase 08 handoff is retained as historical evidence. Its status and resume boundary have been superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261220-213738
 Timestamp: 2026-12-20T21:37:38+07:00
 Branch/Workspace: `feature/phase-8` at `f42ab7d`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this handoff update.

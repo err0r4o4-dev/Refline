@@ -27,9 +27,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pressly/goose/v3"
+	"refline/backend/internal/activity"
 	"refline/backend/internal/auth"
+	"refline/backend/internal/branch"
 	"refline/backend/internal/health"
+	"refline/backend/internal/member"
 	"refline/backend/internal/middleware"
+	"refline/backend/internal/notify"
+	"refline/backend/internal/repository"
+	"refline/backend/internal/settle"
+	"refline/backend/internal/task"
 	"refline/backend/internal/workspace"
 	"refline/backend/migrations"
 )
@@ -312,6 +319,55 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 		}
 		if limited == 0 || call("/api/v1/workspaces", rotated) != 200 {
 			t.Fatalf("limited %d requests, or limited another user", limited)
+		}
+	})
+	t.Run("each request counts once and only after the CSRF check", func(t *testing.T) {
+		// The invalid ID or body ends each request in the handler, so a second count there would show too.
+		for _, target := range []struct {
+			method, path string
+			max          int
+		}{
+			{"GET", "workspaces/x", 120}, {"POST", "workspaces", 120}, {"GET", "repositories/x", 120}, {"GET", "tasks/x", 120},
+			{"GET", "workspaces/x/members", 120}, {"GET", "workspaces/x/notifications", 120}, {"GET", "workspaces/x/activity", 120},
+			{"POST", "tasks/x/branch-suggestions", 30}, {"POST", "workspaces/x/merge-checks", 30},
+			{"GET", "branches/x", 120}, {"GET", "branches/x/merge", 120},
+		} {
+			router := health.NewRouter(pool, logger)
+			repositories := repository.NewService(pool, nil, service, "refline-test", logger)
+			workspace.NewService(pool, logger).RegisterReadAndUpdate(router, handler.Require)
+			repositories.Register(router, handler.Require)
+			repositories.RegisterManagedCreation(router, handler.Require)
+			task.NewService(pool, repositories, logger).Register(router, handler.Require)
+			branch.NewService(pool, repositories, nil, "", 0, logger).Register(router, handler.Require)
+			branch.NewCreationService(pool, repositories, nil, logger).Register(router, handler.Require)
+			branch.NewMergeService(pool, repositories, nil, logger).Register(router, handler.Require)
+			notify.NewService(pool, cipher, nil, logger).Register(router, handler.Require)
+			settle.NewService(pool, repositories, nil, logger).Register(router, handler.Require)
+			member.NewService(pool, nil, service, logger).Register(router, handler.Require)
+			activity.NewService(pool, repositories, logger).Register(router, handler.Require)
+			send := func(csrf string) int {
+				r := httptest.NewRequest(target.method, "/api/v1/"+target.path, nil)
+				r.AddCookie(second)
+				r.Header.Set("X-CSRF-Token", csrf)
+				r.Header.Set("Origin", origin)
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, r)
+				return w.Code
+			}
+			if target.method != "GET" {
+				for range target.max + 5 {
+					if code := send("invalid"); code != 403 {
+						t.Fatalf("%s %s with an invalid CSRF token: %d", target.method, target.path, code)
+					}
+				}
+			}
+			statuses := map[int]int{}
+			for range target.max + 5 {
+				statuses[send(other.CSRFToken)]++
+			}
+			if statuses[400] != target.max || statuses[429] != 5 {
+				t.Errorf("%s %s: statuses %v, want %d requests within the limit", target.method, target.path, statuses, target.max)
+			}
 		}
 	})
 	assertStatus(request("POST", "/api/v1/workspaces", `{"name":"duplicate","slug":"one"}`, second, other.CSRFToken, origin), 409)

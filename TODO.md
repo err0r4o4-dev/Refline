@@ -220,7 +220,9 @@ Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and
   - The access caches expire when the wall clock moves backwards
   - A 429 from a merge dialog action pauses polling and offers a retry, and a pause counts from the failure
   - Both dialog findings of the second review are fixed with tests, but were not reviewed again
-- [x] Count the requests to all other protected endpoints before the membership check too (independent review of this change still open)
+- [x] Count the requests to all other protected endpoints before the membership check too
+- [x] Independent review of that change (`cad2c7e`, 2026-12-24, reading only): approved with four low follow-ups on tests and documentation, all addressed. These later changes were not reviewed again
+- [ ] Decide on a request limit for `/me` and sign-out. The API contract lists a 429 for them, but the server never returns one
 - [ ] Decide on a narrow race: a limited board can discard a CI result that a webhook reads at the same time. The next board read repairs it
 - [x] Step 3: show feedback on sidebar links and the workspace link (Task 6)
 - [x] Step 3: refresh Board and My Tasks 30 seconds after the last answer (Task 7)
