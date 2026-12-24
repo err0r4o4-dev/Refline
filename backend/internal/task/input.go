@@ -41,7 +41,7 @@ func validIDs(ids []uuid.UUID) bool {
 }
 
 func validStatus(value string) bool {
-	return value == "todo" || value == "in_progress" || value == "done"
+	return value == "todo" || value == "in_progress" || value == "merged" || value == "done"
 }
 
 func validPriority(value string) bool {

@@ -187,6 +187,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
     {view&&<div className="merge-state" key={state}>
       <p role="status" ref={status} tabIndex={-1} className="merge-summary" data-tone={state==='merged'||view.mergeability==='clean'?'success':view.mergeability==='conflict'?'danger':undefined}>{checking&&!stalled&&spinner}<span>{notice&&`${t(notice)} `}{summary}</span></p>
       {state==='merged'&&remaining>0&&<p className="item-meta">{t(remaining===1?'merge.remaining.one':'merge.remaining.many',{count:remaining})}</p>}
+      {state==='merged'&&task.status==='merged'&&task.merge_checks==='waiting'&&<p className="item-meta">{t('merge.autoDone')}</p>}
       {state==='open'&&view.mergeability==='conflict'&&<div className="merge-conflict">
         <p>{t('merge.conflictHelp')}</p>
         {local&&isSafeName(base)&&<><p className="item-meta">{t('merge.conflictLocal')}</p><pre className="branch-command"><code>{`${local}\ngit merge origin/${base}`}</code></pre></>}
@@ -209,7 +210,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         {state==='unresolved'&&<button type="button" className="secondary-button" disabled={query.isFetching} onClick={()=>void reload()}>{query.isFetching&&spinner}{t('branchOp.check')}</button>}
         {canWrite&&state==='open'&&<button type="button" className="primary-button" aria-busy={!!busy} disabled={!!busy||query.isFetching||view.mergeability!=='clean'||!method} onClick={()=>{if(method)void submit({path:'merge',body:{method,head_sha:view.head_sha}});}}>{busy&&spinner}{busy?t('merge.merging'):t('merge.confirm',{base})}</button>}
         {canWrite&&state==='merged'&&!current.deleted_at&&<button type="button" className="secondary-button" data-tone="danger" onClick={()=>onDelete(current)}><Icon name="trash"/>{t('deleteBranch.action')}</button>}
-        {canWrite&&state==='merged'&&task.status!=='done'&&<button type="button" className="primary-button" onClick={onDone}><Icon name="check"/>{t('merge.moveDone')}</button>}
+        {canWrite&&state==='merged'&&task.status!=='done'&&task.merge_checks!=='waiting'&&<button type="button" className="primary-button" onClick={onDone}><Icon name="check"/>{t('merge.moveDone')}</button>}
       </div>
     </div>}
   </Dialog>;

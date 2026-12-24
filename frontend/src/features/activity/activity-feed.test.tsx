@@ -21,10 +21,10 @@ it('describes every action the backend records under a fixed name',()=>{
   for(const file of readdirSync(root,{recursive:true,encoding:'utf8'})){
     if(!file.endsWith('.go')||file.endsWith('_test.go'))continue;
     for(const line of readFileSync(resolve(root,file),'utf8').split('\n')){
-      if(/\bAction: |\brecord\(|action :?= /.test(line))for(const [,action] of line.matchAll(/"([a-z]+\.[a-z_]+)"/g))actions.add(action);
+      if(/\bAction: |\brecord\(|action :?= |\bsystemMoves = /.test(line))for(const [,action] of line.matchAll(/"([a-z]+\.[a-z_]+)"/g))actions.add(action);
     }
   }
-  expect([...actions]).toEqual(expect.arrayContaining(['workspace.created','workspace.updated','workspace.archived','workspace.github_management_enabled','repository.connected','task.created']));
+  expect([...actions]).toEqual(expect.arrayContaining(['workspace.created','workspace.updated','workspace.archived','workspace.github_management_enabled','repository.connected','task.created','task.merged','task.completed']));
   for(const action of actions){
     render(<ActivityItem item={item(action)} members={[]}/>);
     expect(screen.queryByText(action),action).toBeNull();

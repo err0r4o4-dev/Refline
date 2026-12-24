@@ -20,6 +20,10 @@ func checkSuite(conclusion string) string {
 	return `{"action":"completed","installation":{"id":1},"repository":{"id":1},"check_suite":{"head_sha":"` + strings.Repeat("a", 40) + `","conclusion":"` + conclusion + `"}}`
 }
 
+func commitStatus(state, sha string) string {
+	return `{"state":"` + state + `","sha":"` + sha + `","installation":{"id":1},"repository":{"id":1}}`
+}
+
 func TestSignatureAndLimitsBeforeProcessing(t *testing.T) {
 	secret := []byte("fixture-secret-fixture-secret-32")
 	// A nil pool proves that rejected and unsupported deliveries never reach the database.
@@ -50,6 +54,10 @@ func TestSignatureAndLimitsBeforeProcessing(t *testing.T) {
 		{"unsupported event", sign([]byte(`{}`)), "push", "d", []byte(`{}`), 202},
 		{"successful CI", sign([]byte(checkSuite("success"))), "check_suite", "d", []byte(checkSuite("success")), 202},
 		{"CI without a commit", sign([]byte(`{"action":"completed","installation":{"id":1},"repository":{"id":1}}`)), "check_suite", "d", []byte(`{"action":"completed","installation":{"id":1},"repository":{"id":1}}`), 400},
+		{"commit status", sign([]byte(commitStatus("success", strings.Repeat("a", 40)))), "status", "d", []byte(commitStatus("success", strings.Repeat("a", 40))), 202},
+		{"pending commit status", sign([]byte(commitStatus("pending", strings.Repeat("a", 40)))), "status", "d", []byte(commitStatus("pending", strings.Repeat("a", 40))), 202},
+		{"commit status without a commit", sign([]byte(commitStatus("success", "main"))), "status", "d", []byte(commitStatus("success", "main")), 400},
+		{"commit status without an installation", sign([]byte(`{"state":"success","repository":{"id":1}}`)), "status", "d", []byte(`{"state":"success","repository":{"id":1}}`), 400},
 		{"unused action", sign([]byte(`{"action":"created","installation":{"id":1}}`)), "installation", "d", []byte(`{"action":"created","installation":{"id":1}}`), 202},
 	} {
 		t.Run(test.name, func(t *testing.T) {

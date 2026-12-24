@@ -181,6 +181,24 @@ it('does not offer Done for a finished task',async()=>{
   expect(screen.queryByRole('button',{name:'Move task to Done'})).toBeNull();
 });
 
+it('leaves the move to Done to CI and offers it only when CI cannot decide',async()=>{
+  const view={...open,branch:{...branch,pull_request:merged},mergeability:'none' as const,methods:[],changes:null};
+  await show(view,{task:{...task,status:'merged',merge_checks:'waiting'}});
+  expect(screen.getByText('The task is in Merged. It moves to Done when CI passes.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Move task to Done'})).toBeNull();
+  cleanup();views=[];
+  await show(view,{remaining:1,task:{...task,status:'in_progress',merge_checks:'waiting'}});
+  expect(screen.queryByText(/It moves to Done when CI passes/)).toBeNull();
+  expect(screen.getByText('1 other branch of this task is not merged yet.')).toBeTruthy();
+  for(const merge_checks of ['failed','none','unavailable'] as const){
+    cleanup();views=[];
+    await show(view,{task:{...task,status:'merged',merge_checks}});
+    expect(screen.queryByText(/It moves to Done when CI passes/)).toBeNull();
+    await click('Move task to Done');
+  }
+  expect(callbacks.onDone).toHaveBeenCalledTimes(3);
+});
+
 it('reloads changes after new commits and needs another click',async()=>{
   await show(open);
   posts=[{status:409,body:{code:'head_changed',message:'The branch has new commits'}}];

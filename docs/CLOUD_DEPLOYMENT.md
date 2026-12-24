@@ -66,6 +66,18 @@ Migration 00011 adds minute-window request counters and AI cooldown metadata. Ho
 
 Set REFLINE_DEPLOYMENT_MODE=vercel in both projects and enable Vercel system environment variables (VERCEL=1). Hosted mode fails when the system identity or HMAC key is missing. HTTPS application origins require an explicit deployment mode, so they cannot silently use local defaults. Use self-hosted only for the existing Docker deployment. Generate a random 32-byte HMAC key in a credential store and install its 64-character hex representation as LOGIN_PROXY_HMAC_KEY in both server environments. Never use a NEXT_PUBLIC variable or reuse a staging key in production. The frontend trusts the Vercel-overwritten x-vercel-forwarded-for address, sends a keyed pseudonym and a timestamped HMAC assertion to Go, and Go rejects missing, forged and expired assertions. Raw IP addresses are not stored in the rate-limit table. Only OAuth start requires this internal assertion; callbacks and signed GitHub webhooks retain their original paths and checks. Use DNS-only Cloudflare records for the Vercel frontend when cutover is approved, or verify that an upstream proxy does not collapse user addresses before public use.
 
+## CI after a merge
+
+A merged task moves to Done without an open board only if the backend can read CI by itself. This needs three settings, and each change needs explicit approval:
+
+1. In the GitHub App, subscribe to `Pull request`, `Check suite` and `Status` events. The App needs read access to Pull requests, Checks and Commit statuses.
+2. In the GitHub App, generate a private key. Store it as `GITHUB_APP_PRIVATE_KEY` in the backend project only, marked as sensitive, together with `GITHUB_APP_ID`. Never paste the key in chat, a file in the repository or a command line. Delete the downloaded file afterwards.
+3. Redeploy the backend. The start log says if CI after a merge is read by webhook or only by an open board.
+
+Both variables are optional. Without the key, Refline uses only the open board. To replace the key, generate a second one, update the variable, redeploy, confirm the start log and then delete the old key in GitHub. If a key may have leaked, delete it in GitHub first.
+
+Release migration 00016 first, then the backend and the frontend directly after each other. An older frontend has no Merged column and hides such tasks. To undo, turn `merged` tasks into `in_progress` before the older frontend returns. This changes data and needs approval.
+
 ## Deployment and rollback gates
 
 - Verify Hobby eligibility for personal or non-commercial use, Neon Free eligibility, quotas, billing settings and anticipated workload. No automatic upgrades.

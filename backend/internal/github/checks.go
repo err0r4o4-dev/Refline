@@ -73,6 +73,31 @@ func check(name, state, link string, provider *string) repository.Check {
 	return item
 }
 
+// unfinishedSuites lists the check suites that contradict finished runs. A job that waits for another job, or a workflow
+// that is held back, has no check run yet. Other apps can leave a suite without runs queued forever, so only a suite of
+// GitHub Actions counts without runs. The result is false when the suites were not read completely.
+func (a *API) unfinishedSuites(ctx context.Context, client *gh.Client, owner, repo, sha string) ([]repository.Check, bool) {
+	suites, _, err := client.Checks.ListCheckSuitesForRef(ctx, owner, repo, sha, &gh.ListCheckSuiteOptions{ListOptions: gh.ListOptions{PerPage: 100}})
+	if err != nil {
+		return nil, false
+	}
+	items, complete := []repository.Check{}, suites.GetTotal() <= len(suites.CheckSuites)
+	for _, suite := range suites.CheckSuites {
+		app := suite.GetApp()
+		if app.GetSlug() != "github-actions" && suite.GetLatestCheckRunsCount() == 0 {
+			continue
+		}
+		switch state := checkState(suite.GetStatus(), suite.GetConclusion()); state {
+		case "passed":
+		case "":
+			complete = false
+		default:
+			items = append(items, check(cmp.Or(app.GetName(), "CI"), state, "", appProvider(app.GetSlug())))
+		}
+	}
+	return items, complete
+}
+
 // Checks combines the check runs and commit statuses of a commit. A failed read is a result, not an error,
 // and a result that was not read completely is never reported as passed.
 func (a *API) Checks(ctx context.Context, token, owner, repo, sha string) repository.Checks {
@@ -116,6 +141,13 @@ func (a *API) Checks(ctx context.Context, token, owner, repo, sha string) reposi
 		}
 		result.Total += max(combined.GetTotalCount(), len(combined.Statuses))
 		complete = complete && combined.GetTotalCount() <= len(combined.Statuses)
+	}
+	// Suites matter only when nothing else says that CI is running or has failed.
+	if complete && !slices.ContainsFunc(result.Items, func(item repository.Check) bool { return item.State != "passed" }) {
+		var unfinished []repository.Check
+		unfinished, complete = a.unfinishedSuites(ctx, client, owner, repo, sha)
+		result.Items = append(result.Items, unfinished...)
+		result.Total += len(unfinished)
 	}
 	slices.SortStableFunc(result.Items, func(a, b repository.Check) int {
 		return cmp.Or(cmp.Compare(checkOrder[a.State], checkOrder[b.State]), cmp.Compare(a.Name, b.Name))

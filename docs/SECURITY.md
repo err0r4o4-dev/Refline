@@ -81,6 +81,8 @@ Implemented in Phase 10. The [design](superpowers/specs/2026-12-23-merge-through
 
 - Use the acting user's own token and require push access. Recheck membership, repository state and push access immediately before opening, merging or deleting. Never bypass GitHub branch protection.
 - Merge only the head SHA the user confirmed. Delete only a merged branch whose head is still the merged SHA.
+- Use an installation token only to read CI of a merge commit that Refline already tracks. Request it for one repository with Checks read and Commit statuses read, keep it in memory only, and never log it. It never answers a user's request, so it cannot give a member access that they lack. Only the server start reads the App private key, and an invalid key stops the start with an error that does not contain it.
+- The browser never sends a CI result. A webhook event is never proof of one either, so the server always reads the commit itself.
 - Never present an unknown result as merged or deleted.
 - Use a `pull_request` event only after its signature is verified. Ignore forks, and name the person who merged only if they are an active member of that workspace.
 - Send only the title the user reviewed to a pull request. Never send the task description.
@@ -111,6 +113,7 @@ Use TLS and suitable cookie configuration. Configure Cloudflare DNS initially an
 | GitHub | Revoked access, invalid webhook signature, repeated delivery, invitation partial success, distinct repository IDs, role escalation, read/write permission mismatch, unsupported provider permission, webhook-driven membership invalidation across instances, a webhook racing a roster import and a failed automatic sync that must not remove members |
 | Branches | Duplicate, simultaneous request, idempotency payload mismatch, timeout reconciliation |
 | Merge and deletion | Moved head, moved base, conflict, blocked merge, lost response, double click, merge against delete, commits added after merge, base or default branch |
+| CI after a merge | Forged or unrelated event, other installation or workspace, repeated and simultaneous events, incomplete reading, manual move during a check, token scope, no key or token in logs and errors |
 | Notifications | Lookalike hosts, redirects, mention injection, duplicate events, URL absent from responses and logs |
 | AI | Malformed output, invalid branch name, timeout, quota enforcement and manual fallback |
 | Logs | No credential/session/token exposure, safe error envelopes |

@@ -23,10 +23,13 @@ RETURNING *;
 
 -- name: UpsertPullRequest :one
 -- A merged row is final and late reports are ignored. No row is returned for an ignored report.
-INSERT INTO pull_requests (id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at)
-VALUES (sqlc.arg(id), sqlc.arg(workspace_id), sqlc.arg(branch_id), sqlc.arg(repository_id), sqlc.arg(number), sqlc.arg(state), sqlc.arg(head_sha), sqlc.narg(merge_sha), sqlc.narg(merged_at), sqlc.narg(merged_by), sqlc.arg(provider_updated_at))
+-- The first report of a merge starts to wait for CI and marks the task for its move.
+INSERT INTO pull_requests (id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, merge_checks, merge_move_pending)
+VALUES (sqlc.arg(id), sqlc.arg(workspace_id), sqlc.arg(branch_id), sqlc.arg(repository_id), sqlc.arg(number), sqlc.arg(state), sqlc.arg(head_sha), sqlc.narg(merge_sha), sqlc.narg(merged_at), sqlc.narg(merged_by), sqlc.arg(provider_updated_at),
+    CASE WHEN sqlc.arg(state) <> 'merged' THEN NULL WHEN sqlc.narg(merge_sha)::text IS NULL THEN 'unavailable' ELSE 'waiting' END, sqlc.arg(state) = 'merged')
 ON CONFLICT (repository_id, number) DO UPDATE SET state = excluded.state, head_sha = excluded.head_sha, merge_sha = excluded.merge_sha,
-    merged_at = excluded.merged_at, merged_by = excluded.merged_by, provider_updated_at = excluded.provider_updated_at, updated_at = now()
+    merged_at = excluded.merged_at, merged_by = excluded.merged_by, provider_updated_at = excluded.provider_updated_at,
+    merge_checks = excluded.merge_checks, merge_move_pending = excluded.merge_move_pending, updated_at = now()
 WHERE pull_requests.branch_id = excluded.branch_id AND pull_requests.state <> 'merged'
 AND (excluded.state = 'merged' OR excluded.provider_updated_at >= pull_requests.provider_updated_at)
 RETURNING *;

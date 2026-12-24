@@ -24,6 +24,7 @@ import (
 	"refline/backend/internal/middleware"
 	"refline/backend/internal/notify"
 	"refline/backend/internal/repository"
+	"refline/backend/internal/settle"
 )
 
 var (
@@ -65,6 +66,7 @@ type MergeService struct {
 	logger      *slog.Logger
 	sharedLimit *middleware.SharedLimit
 	notifier    *notify.Service
+	settler     *settle.Service
 }
 
 func NewMergeService(pool *pgxpool.Pool, access CreationAccess, provider PullRequestProvider, logger *slog.Logger) *MergeService {
@@ -79,6 +81,12 @@ func (s *MergeService) WithSharedLimit(limit *middleware.SharedLimit) *MergeServ
 // WithNotifications sends due messages after a request. Without it, events are only stored.
 func (s *MergeService) WithNotifications(notifier *notify.Service) *MergeService {
 	s.notifier = notifier
+	return s
+}
+
+// WithSettler moves the task after a request that stored a merge.
+func (s *MergeService) WithSettler(settler *settle.Service) *MergeService {
+	s.settler = settler
 	return s
 }
 

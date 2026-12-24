@@ -113,3 +113,16 @@ func TestTaskTypeUpdatePreservesLegacyAndTypedTasks(t *testing.T) {
 		}
 	}
 }
+
+func TestValidStatus(t *testing.T) {
+	for _, value := range []string{"todo", "in_progress", "merged", "done"} {
+		if !validStatus(value) {
+			t.Errorf("rejected %s", value)
+		}
+	}
+	for _, value := range []string{"", "Merged", "marge"} {
+		if validStatus(value) {
+			t.Errorf("accepted %q", value)
+		}
+	}
+}

@@ -67,7 +67,12 @@ type Task struct {
 	CreatedAt       time.Time   `json:"created_at"`
 	UpdatedAt       time.Time   `json:"updated_at"`
 	ArchivedAt      *time.Time  `json:"archived_at"`
+	// MergeChecks is the CI state of the merged work, or nil without a merge that Refline follows.
+	MergeChecks *string `json:"merge_checks"`
 }
+
+// mergeCheckOrder puts the state that needs attention first.
+var mergeCheckOrder = []string{"failed", "waiting", "unavailable", "none", "passed"}
 
 func dateValue(value *string) pgtype.Date {
 	if value == nil {
@@ -102,6 +107,17 @@ func taskViews(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, rows [
 	for _, link := range assigned {
 		assignees[link.TaskID] = append(assignees[link.TaskID], link.UserID)
 	}
+	checks, err := q.ListMergeChecksOfTasks(ctx, sqlc.ListMergeChecksOfTasksParams{WorkspaceID: workspace, TaskIds: ids})
+	if err != nil {
+		return nil, err
+	}
+	mergeChecks := map[uuid.UUID]string{}
+	for _, check := range checks {
+		current, found := mergeChecks[check.TaskID]
+		if !found || slices.Index(mergeCheckOrder, check.MergeChecks) < slices.Index(mergeCheckOrder, current) {
+			mergeChecks[check.TaskID] = check.MergeChecks
+		}
+	}
 	for _, row := range rows {
 		item := Task{ID: row.ID, WorkspaceID: row.WorkspaceID, RepositoryID: row.RepositoryID, RepositoryState: states[row.RepositoryID], DisplayID: fmt.Sprintf("%s-%03d", prefix, row.TaskNumber), TaskNumber: row.TaskNumber, Title: row.Title, Description: row.Description, Status: row.Status, Priority: row.Priority, AssigneeIDs: append([]uuid.UUID{}, assignees[row.ID]...), Position: strconv.FormatInt(row.Position, 10), Version: row.Version, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
 		if row.TaskType.Valid {
@@ -114,6 +130,9 @@ func taskViews(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, rows [
 		if row.ArchivedAt.Valid {
 			value := row.ArchivedAt.Time.UTC()
 			item.ArchivedAt = &value
+		}
+		if state, found := mergeChecks[row.ID]; found {
+			item.MergeChecks = &state
 		}
 		items = append(items, item)
 	}
@@ -275,6 +294,28 @@ func position(ctx context.Context, q *sqlc.Queries, workspace, repo, id uuid.UUI
 
 func record(ctx context.Context, q *sqlc.Queries, actor uuid.UUID, row sqlc.Task, action string) error {
 	return activity.Record(ctx, q, activity.Entry{Workspace: row.WorkspaceID, Actor: actor, Action: action, ResourceType: "task", Resource: row.ID, Repository: row.RepositoryID, Outcome: "success"})
+}
+
+var systemMoves = map[string]string{"merged": "task.merged", "done": "task.completed"}
+
+// MoveBySystem moves a task to the end of the merged or done column after a verified event. The caller holds the
+// workspace lock. It reports false when the task is archived or not in one of the from statuses.
+func MoveBySystem(ctx context.Context, q *sqlc.Queries, workspace, id uuid.UUID, from []string, to string) (bool, error) {
+	row, err := q.GetWorkspaceTask(ctx, sqlc.GetWorkspaceTaskParams{WorkspaceID: workspace, ID: id})
+	if err != nil {
+		return false, notFound(err)
+	}
+	if row.ArchivedAt.Valid || !slices.Contains(from, row.Status) {
+		return false, nil
+	}
+	pos, err := position(ctx, q, workspace, row.RepositoryID, id, to, nil)
+	if err != nil {
+		return false, err
+	}
+	if row, err = q.MoveTaskStatus(ctx, sqlc.MoveTaskStatusParams{WorkspaceID: workspace, ID: id, Status: to, Position: pos}); err != nil {
+		return false, err
+	}
+	return true, record(ctx, q, uuid.Nil, row, systemMoves[to])
 }
 
 func (s *Service) Create(ctx context.Context, actor, workspace uuid.UUID, input CreateInput) (Task, error) {

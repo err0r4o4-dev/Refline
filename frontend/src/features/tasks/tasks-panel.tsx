@@ -19,12 +19,16 @@ import { BranchOperations,type BranchCreate,type BranchOperation } from '../bran
 import { DeleteBranchDialog } from '../branches/delete-branch-dialog';
 import { MergeDialog } from '../branches/merge-dialog';
 import { WorkspaceMembers } from '../workspace/workspace-members';
+import { MergeState } from './merge-state';
 import { MoveTaskDialog } from './move-task-dialog';
 import { PriorityBadge,StatusIcon,TaskTypeBadge } from './task-badges';
 import { TaskDialog } from './task-dialog';
-import { formatCardDate,formatDueDate,groupTasks,inactiveRepositoryKeys,localDay,sortKeys,sortTasks,taskChanges,priorities,priorityKeys,statuses,taskStatusKeys,type Sort,type Status,type Task,type TaskFormInput,type TaskGroup,type TaskUpdate } from './task-model';
+import { formatCardDate,formatDueDate,groupTasks,inactiveRepositoryKeys,localDay,needsDoneConfirmation,sortKeys,sortTasks,taskChanges,priorities,priorityKeys,statuses,taskStatusKeys,type Sort,type Status,type Task,type TaskFormInput,type TaskGroup,type TaskUpdate } from './task-model';
+import { useMergeChecks } from './use-merge-checks';
 
 type Editor={task?:Task;status?:Status};
+const versionConflict=(error:Error|null)=>error instanceof APIError&&error.code==='version_conflict';
+type Confirming={task:Task;run:()=>void};
 
 const detailBreakpoint='(max-width: 1279px)';
 function subscribeDetail(callback:()=>void){const media=window.matchMedia(detailBreakpoint);media.addEventListener('change',callback);return ()=>media.removeEventListener('change',callback);}
@@ -51,6 +55,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   const [selected,setSelected]=useState<string|null>(props.initialTask??null);
   const [expanded,setExpanded]=useState(false);
   const [archiving,setArchiving]=useState<Task|null>(null);
+  const [confirming,setConfirming]=useState<Confirming|null>(null);
   const [relocating,setRelocating]=useState<Task|null>(null);
   const [naming,setNaming]=useState<Task|null>(null);
   const [merging,setMerging]=useState<{branch:BranchOperation;remaining:number}|null>(null);
@@ -72,7 +77,15 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   const canCreate=writable&&repositories.items.some(item=>item.id===repo&&item.state==='active');
   const members=usePages<Member>(['members',profile.user.id,workspaceId],`workspaces/${workspaceId}/members`);
   const refresh=()=>client.invalidateQueries({queryKey:key});
-  const save=useMutation({mutationFn:({task,input}:{task?:Task;input:TaskFormInput})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(task?`tasks/${task.id}`:`workspaces/${workspaceId}/tasks`,{method:task?'PATCH':'POST',body:task?taskChanges(task,input):input,csrf})),onSuccess:async (result,{task})=>{setEditor(null);toast.success(task?t('tasks.saved'):t('task.createdNotice',{id:result.display_id}),'task');if(result.repository_id!==repo)props.onRepositoryChange(result.repository_id);await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setEditor(null);toast.error(t('tasks.changedEdit'),'task');await refresh();}}});
+  const save=useMutation({mutationFn:({task,input}:{task?:Task;input:TaskFormInput})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(task?`tasks/${task.id}`:`workspaces/${workspaceId}/tasks`,{method:task?'PATCH':'POST',body:task?taskChanges(task,input):input,csrf})),onSuccess:async (result,{task})=>{setEditor(null);toast.success(task?t('tasks.saved'):t('task.createdNotice',{id:result.display_id}),'task');if(result.repository_id!==repo)props.onRepositoryChange(result.repository_id);await refresh();},onError:async (error,{task})=>{
+    if(!(error instanceof APIError)||error.status!==409)return;
+    if(task&&versionConflict(error)){
+      // CI can move a task at any time. The form keeps the typed values and continues on the newest version.
+      const latest=await api<Task>(`tasks/${task.id}`).catch(()=>task);
+      if(!latest.archived_at){setEditor(current=>current?.task?.id===latest.id?{...current,task:latest}:current);await refresh();return;}
+    }
+    setEditor(null);toast.error(t('tasks.changedEdit'),'task');await refresh();
+  }});
   const move=useMutation({mutationFn:({task,input}:{task:Task;input:TaskUpdate})=>withCurrentSession(profile,onProfile,csrf=>api<Task>(`tasks/${task.id}`,{method:'PATCH',body:input,csrf})),onSuccess:result=>{setRelocating(null);toast.success(t('tasks.moved'),'task');if(result.repository_id!==repo)props.onRepositoryChange(result.repository_id);},onError:error=>{if(relocating&&error instanceof APIError&&error.status===409){setRelocating(null);move.reset();toast.error(t('tasks.moveConflict'),'task');void repositories.refetch();}},onSettled:async()=>{await refresh();}});
   const suggestion=useMutation({mutationFn:({task,input}:{task:Task;input:SuggestionInput})=>withCurrentSession(profile,onProfile,csrf=>api<Suggestion>(`tasks/${task.id}/branch-suggestions`,{method:'POST',body:input,csrf})),retry:false});
   async function refreshBranches(repositoryId?:string){
@@ -84,7 +97,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   }
   const archive=useMutation({mutationFn:(task:Task)=>withCurrentSession(profile,onProfile,csrf=>api<void>(`tasks/${task.id}?version=${task.version}`,{method:'DELETE',csrf})),onSuccess:async()=>{setArchiving(null);setSelected(null);toast.success(t('tasks.archived'),'task');await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setArchiving(null);toast.error(t('tasks.changedArchive'),'task');await refresh();}}});
   // The overlay would open above these dialogs when the window crosses the breakpoint.
-  const dialogOpen=!!(editor||archiving||relocating||naming||merging||deleting);
+  const dialogOpen=!!(editor||confirming||archiving||relocating||naming||merging||deleting);
   const path=`workspaces/${workspaceId}/tasks?${query}`;
   const listKey=[...key,query.toString()];
   const linked=props.linkedTask?.id===selected&&!props.linkedTask.archived_at?props.linkedTask:undefined;
@@ -93,6 +106,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   // Other people's changes wait until the user has finished.
   const working=!!dragged||dialogOpen||save.isPending||move.isPending||archive.isPending;
   const tasks=usePages<Task>(listKey,path,true,present&&!working&&!covered&&30_000);
+  useMergeChecks({workspaceId,profile,onProfile,tasks:tasks.items,enabled:writable&&present&&!working&&!covered&&tasks.isSuccess&&!tasks.error,onChanged:()=>void client.invalidateQueries({queryKey:key,refetchType:working?'none':'active'})});
   // A link can name a task that is not in the loaded pages.
   const active=tasks.items.find(task=>task.id===selected)??linked;
   // A refresh that is already running could remove the card or the dialog in use.
@@ -130,7 +144,15 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   function startEdit(task?:Task,status?:Status){if(!task&&!canCreate)return;save.reset();setEditor({task,status});}
   function moveTask(task:Task,next:Status,before?:Task){
     if(move.isPending||!editable(task)||before?.id===task.id)return;
-    move.reset();move.mutate({task,input:{version:task.version,status:next,before_task_id:before?.id??null}});
+    const run=()=>{move.reset();move.mutate({task,input:{version:task.version,status:next,before_task_id:before?.id??null}});};
+    if(next==='done'&&needsDoneConfirmation(task))setConfirming({task,run});
+    else run();
+  }
+  function saveTask(task:Task|undefined,input:TaskFormInput){
+    if(task&&Object.keys(taskChanges(task,input)).length===1){setEditor(null);return;}
+    const run=()=>save.mutate({task,input});
+    if(task&&input.status==='done'&&needsDoneConfirmation(task))setConfirming({task,run});
+    else run();
   }
   function drop(next:Status,before?:Task){
     const task=tasks.items.find(item=>item.id===dragged);setDragged(null);
@@ -152,6 +174,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
     <button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={t('tasks.openLabel',{id:task.display_id,title:task.title})} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>
     {task.task_type&&<TaskTypeBadge type={task.task_type}/>}
     <p className="task-repository"><Icon name="database"/><span>{repositoryNotice(task)??taskRepo(task)}</span></p>
+    {task.status==='merged'&&<MergeState task={task} onDone={editable(task)?()=>moveTask(task,'done'):undefined}/>}
     <div className="task-card-footer">
       <span className="task-status-control"><StatusIcon status={task.status}/>{editable(task)?statusSelect(task,t('tasks.statusOf',{id:task.display_id})):t(taskStatusKeys[task.status])}</span>
       {task.due_date&&<time dateTime={task.due_date} title={formatDueDate(task.due_date,locale)}>{formatCardDate(task.due_date,new Date(),locale)}</time>}
@@ -160,7 +183,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   </article>;}
   function row(task:Task){return <li key={task.id} className="task-card task-row" data-selected={task.id===selected||undefined} data-done={task.status==='done'||undefined} onClick={event=>openFromCard(event,task.id)}>
     <span className="item-meta">{task.display_id}</span>
-    <div className="row-title"><button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={t('tasks.openLabel',{id:task.display_id,title:task.title})} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>{task.task_type&&<TaskTypeBadge type={task.task_type}/>}<span className="item-meta">{repositoryNotice(task)??taskRepo(task)}</span></div>
+    <div className="row-title"><button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={t('tasks.openLabel',{id:task.display_id,title:task.title})} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>{task.task_type&&<TaskTypeBadge type={task.task_type}/>}<span className="item-meta">{repositoryNotice(task)??taskRepo(task)}</span>{task.status==='merged'&&<MergeState task={task}/>}</div>
     <span className="task-status-control chip"><StatusIcon status={task.status}/>{editable(task)?statusSelect(task,t('tasks.statusOf',{id:task.display_id})):t(taskStatusKeys[task.status])}</span>
     <span>{task.assignee_ids.length?<AvatarGroup people={people(task)} max={3} label={t('tasks.assignees')}/>:<span className="item-meta">{t('task.unassigned')}</span>}</span>
     <PriorityBadge priority={task.priority}/>
@@ -176,6 +199,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   const full=!!active&&expanded&&!overlay;
   const properties=active&&<dl className="detail-properties">
       <div><dt><Icon name="circle"/>{t('task.status')}</dt><dd>{editable(active)?statusSelect(active,t('tasks.taskStatus')):t(taskStatusKeys[active.status])}</dd></div>
+      {active.merge_checks&&<div><dt><Icon name="branch"/>{t('mergeState.label')}</dt><dd><MergeState task={active} onDone={editable(active)?()=>moveTask(active,'done'):undefined}/></dd></div>}
       <div><dt><Icon name="priority"/>{t('task.priority')}</dt><dd><PriorityBadge priority={active.priority}/></dd></div>
       <div><dt><Icon name="tag"/>{t('task.type')}</dt><dd>{active.task_type?<TaskTypeBadge type={active.task_type}/>:t('task.unclassified')}</dd></div>
       <div><dt><Icon name="user"/>{t('task.assignee')}</dt><dd>{active.assignee_ids.length?<><AvatarGroup people={people(active)} label={t('tasks.assignees')}/><span>{people(active).map(person=>person.name).join(', ')}</span></>:t('task.unassigned')}</dd></div>
@@ -237,7 +261,8 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
     </div>}
     {active&&!overlay&&!full&&<aside className="task-detail" aria-label={t('tasks.detailsOf',{id:active.display_id})}>{detail}</aside>}
     {active&&overlay&&!dialogOpen&&<Dialog title={t('tasks.details')} className="task-details-dialog" closable={false} onDismiss={()=>setSelected(null)}><RequestError error={move.error}/>{detail}</Dialog>}
-    {editor&&<TaskDialog currentUserId={profile.user.id} task={editor.task} initialStatus={editor.status} initialRepository={repo||undefined} repositories={repositories} members={members} busy={save.isPending} error={save.error} onDismiss={()=>setEditor(null)} onSave={input=>{if(editor.task&&Object.keys(taskChanges(editor.task,input)).length===1){setEditor(null);return;}save.mutate({task:editor.task,input});}}/>}
+    {editor&&<TaskDialog currentUserId={profile.user.id} task={editor.task} initialStatus={editor.status} initialRepository={repo||undefined} repositories={repositories} members={members} busy={save.isPending} error={editor.task&&versionConflict(save.error)?new APIError(409,'task.conflict'):save.error} onDismiss={()=>setEditor(null)} onSave={input=>saveTask(editor.task,input)}/>}
+    {confirming&&<ConfirmDialog title={t('mergeState.confirmTitle')} message={t(confirming.task.merge_checks==='failed'?'mergeState.confirmFailed':'mergeState.confirmWaiting',{id:confirming.task.display_id})} action={t('mergeState.moveDone')} busy={false} onConfirm={()=>{setConfirming(null);confirming.run();}} onDismiss={()=>setConfirming(null)}/>}
     {archiving&&<ConfirmDialog title={t('tasks.archive.title')} message={t('tasks.archive.message',{id:archiving.display_id})} action={t('tasks.archive')} busy={archive.isPending} error={archive.error} onConfirm={()=>archive.mutate(archiving)} onDismiss={()=>setArchiving(null)}/>}
     {relocating&&<MoveTaskDialog task={relocating} repositories={repositories} busy={move.isPending} error={move.error} onDismiss={()=>{move.reset();setRelocating(null);}} onMove={repository_id=>move.mutate({task:relocating,input:{version:relocating.version,repository_id}})}/>}
     {naming&&<BranchNameDialog task={naming} repositories={repositories} userId={profile.user.id} busy={suggestion.isPending} error={suggestion.error} onDismiss={()=>{suggestion.reset();setNaming(null);}} onGenerate={input=>suggestion.mutateAsync({task:naming,input})} onCreate={(input,key)=>createBranch(naming,input,key)} onRefresh={async id=>{const result=await api<BranchOperation>(`branches/${id}`);await refreshBranches();return result;}}/>}

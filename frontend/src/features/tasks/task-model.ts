@@ -9,16 +9,22 @@ export type TaskFormInput=Omit<TaskCreate,'task_type'>&{task_type?:TaskType};
 export type TaskUpdate=components['schemas']['TaskUpdate'];
 export type Status=Task['status'];
 export type Priority=Task['priority'];
+export type MergeChecks=NonNullable<Task['merge_checks']>;
 export const inactiveRepositoryNames={unavailable:'Repository unavailable',disconnected:'Repository disconnected'} as const;
 export const inactiveRepositoryKeys={unavailable:'repo.unavailable',disconnected:'repo.disconnectedName'} as const satisfies Record<keyof typeof inactiveRepositoryNames,MessageKey>;
-export const statuses=['todo','in_progress','done'] as const;
+export const statuses=['todo','in_progress','merged','done'] as const;
 export const priorities=['urgent','high','medium','low'] as const;
 export const taskTypes=['feature','fix','hotfix','refactor','docs','test','chore'] as const satisfies readonly TaskType[];
 export const taskTypeNames:Record<TaskType,string>={feature:'Feature',fix:'Fix',hotfix:'Hotfix',refactor:'Refactor',docs:'Docs',test:'Test',chore:'Chore'};
-export const statusNames:Record<Status,string>={todo:'To do',in_progress:'In progress',done:'Done'};
+export const statusNames:Record<Status,string>={todo:'To do',in_progress:'In progress',merged:'Merged',done:'Done'};
 export const priorityNames:Record<Priority,string>={urgent:'Urgent',high:'High',medium:'Medium',low:'Low'};
-export const taskStatusKeys={todo:'status.todo',in_progress:'status.in_progress',done:'status.done'} as const satisfies Record<Status,MessageKey>;
+export const taskStatusKeys={todo:'status.todo',in_progress:'status.in_progress',merged:'status.merged',done:'status.done'} as const satisfies Record<Status,MessageKey>;
 export const priorityKeys={urgent:'priority.urgent',high:'priority.high',medium:'priority.medium',low:'priority.low'} as const satisfies Record<Priority,MessageKey>;
+
+// Unfinished or failed CI of merged code needs a decision before the task counts as done.
+export function needsDoneConfirmation(task:Task):boolean {
+  return task.status!=='done'&&(task.merge_checks==='waiting'||task.merge_checks==='failed');
+}
 
 export function compareTaskPosition(a:Pick<Task,'position'|'id'>,b:Pick<Task,'position'|'id'>) {
   const difference=BigInt(a.position)-BigInt(b.position);

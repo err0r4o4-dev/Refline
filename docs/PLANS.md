@@ -154,6 +154,12 @@ Implemented and verified with fake providers. Live checks and the independent re
 
 **Acceptance** — requirements R13 to R17 in the [PRD](PRD.md) pass with fake providers, and an authorized independent review is complete before production use.
 
+## Merged status and automatic Done (2026-12-24)
+
+Implemented and tested with a fake GitHub. Nothing is committed or released. Follow the [design](superpowers/specs/2026-12-24-merged-status-design.md) and the [implementation plan](superpowers/plans/2026-12-24-merged-status.md). The settings and release order are in [Cloud deployment](CLOUD_DEPLOYMENT.md#ci-after-a-merge).
+
+**Acceptance** — requirement R18 in the [PRD](PRD.md) passes with fake providers, an authorized independent review is complete, and passing, failing and re-run CI are checked with a real merge in a test repository.
+
 ## API latency (2026-12-24)
 
 All three steps are implemented and tested with a fake GitHub. Nothing is committed or released. The independent review approved step 2 without critical or important findings. Follow the [design](superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](superpowers/plans/2026-12-24-api-latency.md).

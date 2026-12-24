@@ -119,7 +119,10 @@ Implemented in Phase 10. The [design](superpowers/specs/2026-12-23-merge-through
 - Signed `pull_request` events (opened, reopened, synchronize, closed) update the pull request of every matching branch in an active repository. A match needs the same installation, repository, branch and base, a head in the same repository, and a pull request newer than the branch. A merge is final, and an older report never replaces a newer one. Opening the merge view corrects a missed event. A direct push without a pull request is not detected.
 - A branch is deleted only after its pull request is merged and while its head is still the merged commit. The default branch and a branch used by another open pull request are refused.
 - Notifications use a PostgreSQL outbox. An event stores its messages in its own transaction, and the request sends them after the commit. The backend has no background worker, so retries run during later webhook deliveries and merge requests.
-- The GitHub App needs Pull requests write, Contents write, Checks read and Commit statuses read, plus the `pull_request` and `check_suite` events. The live App is not subscribed to either event yet (checked 2026-12-24).
+- The first report of a merge marks the pull request. `internal/settle` then moves the task to Merged when all of its branches are merged, and to Done when CI passed for all of them. This is a separate transaction, because recording a merge holds a branch lock and a task change locks the workspace first. The marker lets a later request finish an interrupted move.
+- A completed `check_suite` event or a finished `status` event only names a commit. If it is the merge commit of a tracked pull request, the server reads all of its checks with an installation token and stores the result. It never takes the event as proof. Finished checks count as passed only if no GitHub Actions suite, and no suite with checks, is still unfinished, because a waiting job has no check yet.
+- An open board also asks the server to check waiting tasks, at most every 30 seconds, because a webhook can be lost. The server uses the token of that user. It reads a commit with running CI again after 25 seconds, and any other unfinished result after 5 minutes. Without a private key, this is the only way a task reaches Done by itself. Done and archived tasks are not checked.
+- The GitHub App needs Pull requests write, Contents write, Checks read and Commit statuses read, plus the `pull_request`, `check_suite` and `status` events. The live App is not subscribed to any of the three yet (checked 2026-12-24).
 
 ## Naming policy
 
@@ -139,6 +142,7 @@ Planned environment variable names (values supplied through local environment or
 | Go | PORT, APP_ORIGIN, API_PUBLIC_URL, DATABASE_URL, SESSION_SECRET |
 | GitHub App web authorization | GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_CALLBACK_URL |
 | GitHub App integration | GITHUB_APP_SLUG, GITHUB_WEBHOOK_SECRET, TOKEN_ENCRYPTION_KEY |
+| CI after a merge (optional) | GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY |
 | AI | AI_BASE_URL, AI_API_KEY, AI_MODEL, AI_TIMEOUT, AI_DAILY_LIMIT, AI_GLOBAL_DAILY_LIMIT, AI_CLOUDFLARE_FREE_PLAN_CONFIRMED |
 | Hosted login proxy | REFLINE_DEPLOYMENT_MODE, LOGIN_PROXY_HMAC_KEY (server-only, both projects) |
 

@@ -56,7 +56,7 @@ All entity `id` fields below are UUID v7 primary keys unless noted. Tenant table
 | Domain | Values |
 | --- | --- |
 | role | owner, admin, member, viewer |
-| status (task) | todo, in_progress, done |
+| status (task) | todo, in_progress, merged, done |
 | priority | urgent, high, medium, low |
 | invitation.status | pending, accepted, expired, revoked |
 | invitation_repositories.requested_permission | pull, push |
@@ -122,8 +122,10 @@ The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md)
 | 00015 | `notification_channels` | One channel per workspace and provider. The URL is encrypted. |
 | 00015 | `notification_deliveries` | Outbox with a unique deduplication key per channel. Rows are kept for 30 days. |
 | 00015 | `request_rate_limits.scope` | Also accepts `notification_change` and `notification_test`. |
+| 00016 | `tasks.status` | Also accepts `merged`. |
+| 00016 | `pull_requests.merge_checks`, `merge_checks_at`, `merge_move_pending` | CI state of the merge commit, the time of its last read, and a marker that the merge has not been applied to the task. Only merged rows can have a state. Older merges stay empty and are not processed. |
 
-Both migrations only add objects. Rolling one back deletes the history stored in its tables.
+Migrations 00012 and 00015 only add objects. Rolling one back deletes the history stored in its tables. Migration 00016 changes no existing data. Rolling it back turns `merged` tasks into `in_progress` and deletes the stored CI states.
 
 ## Open decisions
 

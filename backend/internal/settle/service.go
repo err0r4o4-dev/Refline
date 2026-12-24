@@ -1,0 +1,125 @@
+// Package settle moves tasks to Merged after a merge and to Done after CI of the merge commit has passed.
+package settle
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"refline/backend/internal/database/sqlc"
+	"refline/backend/internal/repository"
+	"refline/backend/internal/task"
+)
+
+// ChecksProvider reads the CI of a commit.
+type ChecksProvider interface {
+	Checks(ctx context.Context, token, owner, repo, sha string) repository.Checks
+}
+
+// TokenSource returns a token of the App that can only read the CI of one repository.
+type TokenSource interface {
+	ChecksToken(ctx context.Context, installation, repositoryID int64) (string, error)
+}
+
+// Access confirms the actor's own access to a repository.
+type Access interface {
+	BranchTarget(ctx context.Context, actor, workspace, repository uuid.UUID, write bool) (repository.BranchTarget, error)
+}
+
+type Service struct {
+	pool   *pgxpool.Pool
+	q      *sqlc.Queries
+	access Access
+	checks ChecksProvider
+	tokens TokenSource
+	logger *slog.Logger
+}
+
+func NewService(pool *pgxpool.Pool, access Access, checks ChecksProvider, logger *slog.Logger) *Service {
+	return &Service{pool: pool, q: sqlc.New(pool), access: access, checks: checks, logger: logger}
+}
+
+// WithAppTokens lets signed webhooks read CI. Without it, only a member's open board does.
+func (s *Service) WithAppTokens(tokens TokenSource) *Service {
+	s.tokens = tokens
+	return s
+}
+
+// Moves applies merges that are stored but not yet applied to their task. One failure does not stop the others.
+func (s *Service) Moves(ctx context.Context) error {
+	_, err := s.moves(ctx, pgtype.UUID{})
+	return err
+}
+
+// moves reports whether a task moved. A valid workspace limits it to that workspace.
+func (s *Service) moves(ctx context.Context, workspace pgtype.UUID) (bool, error) {
+	pending, err := s.q.PendingMergeMoves(ctx, workspace)
+	if err != nil {
+		return false, err
+	}
+	var failed error
+	changed := false
+	for _, item := range pending {
+		moved, err := s.evaluate(ctx, item.WorkspaceID, item.TaskID, nil)
+		changed, failed = changed || moved, errors.Join(failed, err)
+	}
+	return changed, failed
+}
+
+// evaluate moves the task as far as its stored merges allow and reports whether anything changed. Callers may repeat it.
+// The optional first step runs in the same transaction, so a stored result is never left without its move.
+// Other writers lock a branch before its pull requests, so this must not run in their transaction.
+func (s *Service) evaluate(ctx context.Context, workspace, id uuid.UUID, first func(*sqlc.Queries) (bool, error)) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	q := s.q.WithTx(tx)
+	if _, err := q.LockWorkspace(ctx, workspace); errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	changed := false
+	if first != nil {
+		if changed, err = first(q); err != nil {
+			return false, err
+		}
+	}
+	// Clear first: a merge that is stored after this statement keeps its mark and is applied by the next run.
+	marked, err := q.ClearMergeMoves(ctx, sqlc.ClearMergeMovesParams{WorkspaceID: workspace, TaskID: id})
+	if err != nil {
+		return false, err
+	}
+	merges, err := q.ListTaskMerges(ctx, sqlc.ListTaskMergesParams{WorkspaceID: workspace, TaskID: id})
+	if err != nil {
+		return false, err
+	}
+	merged, passed := len(merges) > 0, false
+	finished := true
+	for _, merge := range merges {
+		merged = merged && merge.Merged
+		passed = passed || merge.MergeChecks.String == "passed"
+		// Merges from before this feature have no state and do not hold back the task.
+		finished = finished && (!merge.MergeChecks.Valid || merge.MergeChecks.String == "passed")
+	}
+	moved := false
+	if marked > 0 && merged {
+		if moved, err = task.MoveBySystem(ctx, q, workspace, id, []string{"todo", "in_progress"}, "merged"); err != nil {
+			return false, err
+		}
+	}
+	if merged && finished && passed {
+		done, err := task.MoveBySystem(ctx, q, workspace, id, []string{"merged"}, "done")
+		if err != nil {
+			return false, err
+		}
+		moved = moved || done
+	}
+	return changed || moved, tx.Commit(ctx)
+}

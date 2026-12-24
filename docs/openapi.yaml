@@ -1460,6 +1460,57 @@
         }
       }
     },
+    "/workspaces/{workspace_id}/merge-checks": {
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "operationId": "checkMergedTasks",
+        "summary": "Check CI of merged tasks",
+        "description": "Reads due CI results of merge commits with the caller's GitHub access and moves the tasks that are finished. Reads at most five commits per request, and each commit at most every 25 seconds. Needs a role that can change tasks. Repositories without push access are skipped.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeCheckRun"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/workspaces/{workspace_id}/tasks": {
       "get": {
         "tags": [
@@ -1497,6 +1548,7 @@
               "enum": [
                 "todo",
                 "in_progress",
+                "merged",
                 "done"
               ]
             }
@@ -3900,6 +3952,7 @@
             "enum": [
               "todo",
               "in_progress",
+              "merged",
               "done"
             ]
           },
@@ -3958,6 +4011,21 @@
                 "type": "null"
               }
             ]
+          },
+          "merge_checks": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "waiting",
+              "failed",
+              "passed",
+              "none",
+              "unavailable",
+              null
+            ],
+            "description": "CI of the merged work in the task's repository. The state that needs attention comes first when several branches were merged. Null without a merge that Refline follows."
           }
         },
         "required": [
@@ -3978,7 +4046,21 @@
           "version",
           "created_at",
           "updated_at",
-          "archived_at"
+          "archived_at",
+          "merge_checks"
+        ]
+      },
+      "MergeCheckRun": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "type": "boolean",
+            "description": "Whether a task moved or a CI state changed."
+          }
+        },
+        "required": [
+          "changed"
         ]
       },
       "TaskCreate": {
@@ -4008,6 +4090,7 @@
             "enum": [
               "todo",
               "in_progress",
+              "merged",
               "done"
             ],
             "default": "todo"
@@ -4078,6 +4161,7 @@
             "enum": [
               "todo",
               "in_progress",
+              "merged",
               "done"
             ]
           },

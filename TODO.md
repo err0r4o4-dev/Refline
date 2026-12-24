@@ -171,6 +171,19 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 - [x] Authorized independent review of deletion and webhook URL handling ([result](docs/PHASE_10_REVIEW.md))
 - [ ] Authorized independent review of permissions and merge before production use
 
+### Merged status and automatic Done
+
+Follow the [design](docs/superpowers/specs/2026-12-24-merged-status-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-merged-status.md). Nothing is committed or released.
+
+- [x] Move a task to Merged after its merge, and to Done when all CI of the merge commit passes (fake GitHub only)
+- [x] Show the CI state on the board, in the details and in the merge dialog, with a confirmed manual move
+- [x] Pass the Go and frontend gates, foundation smoke and domain E2E
+- [x] Independent review: no critical finding. The three important findings and one minor one are fixed with tests
+- [ ] Decide on the deferred review findings: a failed board read can hide a stored CI result for 5 minutes, work in a secondary repository has no CI state, and `changed` can reveal a move in a repository that the member cannot read
+- [ ] Create the App private key and store it in the backend's Vercel project (user only)
+- [ ] Subscribe the GitHub App to `Pull request`, `Check suite` and `Status` events
+- [ ] Verify passing, failing and re-run CI with a real merge in a test repository
+
 ## Cloud migration tracking
 
 - [ ] Cloud account free plans, model availability, data policy and synthetic AI live smoke verified
