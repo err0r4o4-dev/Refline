@@ -1,5 +1,72 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261224-235045
+Timestamp: 2026-12-24T23:50:45+07:00
+Branch/Workspace: `fix/system-fix` at `2440f3e`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this handoff update.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. The independent review of `cad2c7e` and the fixes for its four findings are complete.
+
+Authorized scope now: saving this handoff only. The user authorized one independent review of `cad2c7e`, and then the fixes for its findings. Both are done.
+
+## 2. Completed And Verified Work
+
+Independent review of `cad2c7e` (2026-12-24, reading only): approved with four low follow-ups on tests and documentation. No critical, high or medium finding. Main checked the findings against the code and agreed.
+
+The user committed the follow-ups as `2440f3e`, with no change to runtime code:
+
+- `backend/cmd/api/limits_test.go`: checks the limit value and the shared counter of every route behind the membership check. It fails if `main.go` registers a service that the test does not know.
+- `backend/internal/database/phase03_integration_test.go`: a new subtest uses the real `auth.Require`. A request with an invalid CSRF token does not count, and each request counts once.
+- `backend/internal/database/github_concurrency_integration_test.go`: the number of requests that reach GitHub must match exactly.
+- `docs/SECURITY.md`: the order of the count and its exceptions.
+- `TODO.md`: the review result, and a new open decision on `/me` and sign-out.
+
+Results on these changes (run in this session before the commit, not repeated for this handoff):
+
+- `go test ./...`, `go vet ./...`, also with `-tags=integration`, and the build of `./cmd/api` passed.
+- `TestAuthWorkspaceDisposable` and `TestUnverifiedWorkspaceDoesNotBlockOthersDisposable` passed on a disposable PostgreSQL 18.7 container on port 15435, which was removed.
+- Eight regressions, each put into a temporary copy, made the tests fail as intended.
+- One sentence in `docs/SECURITY.md` was corrected after these runs.
+
+Not run for these changes: the full `tests/foundation-smoke.ps1`, `tests/domain-e2e.ps1` and the frontend checks. Their last results are historical, in the brief below.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is authoritative. Closest to this work:
+
+- Decide on a request limit for `/me` and sign-out. `docs/openapi.yaml` lists a 429 for them, but the server never returns one.
+- Decide on the narrow race between a limited board and a webhook that read the same CI result.
+- The independent review before production use, listed under Phase 10, and the live GitHub, Vercel and Neon checks. The review of `cad2c7e` does not cover them.
+
+## 4. Verified Decisions
+
+- The per-minute request limits stay process-local. On the routes behind the membership check, the PostgreSQL limits and the limit of 10 new invitations a minute count after that check. See [SECURITY.md](docs/SECURITY.md).
+- A route group without `CountUser` has no request limit. Add a new route to `countedRoutes` and a new service to the list in `limits_test.go`. Add the service to the new subtest in `phase03_integration_test.go` by hand, because nothing detects a missing one there.
+
+## 5. Known Failures And Limits
+
+- The follow-up changes were not independently reviewed.
+- The reviewer ran no commands. How the frontend handles the earlier 429 was not reviewed. During a GitHub outage a user can get a 429 instead of a 502 for the rest of the minute.
+- `gofmt` reports one older formatting difference in `github_concurrency_integration_test.go`, in `TestSessionActivityIsThrottledDisposable`. It was left alone.
+- Windows ran out of memory in earlier heavy test runs. Check free memory first, and run heavy suites one at a time.
+- Not tested: real GitHub, Vercel or Neon, and a real screen reader.
+- As checked in the previous session, `main` (`5f98208`) has neither Phase 10 nor migrations 00012 to 00016. None of this work is released.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested: the decision on the limit for `/me` and sign-out.
+
+Required Approval: any reviewer or other subagent, every Git write, live GitHub or provider calls, GitHub App changes, migrations on a persistent database, and deployment. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261224-235045
+
+The following brief describes `cad2c7e` before its independent review. Its pending work and resume boundary are superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261224-232048
 Timestamp: 2026-12-24T23:20:48+07:00
 Branch/Workspace: `fix/system-fix` at `cad2c7e`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this handoff update.

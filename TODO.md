@@ -222,7 +222,7 @@ Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and
   - Both dialog findings of the second review are fixed with tests, but were not reviewed again
 - [x] Count the requests to all other protected endpoints before the membership check too
 - [x] Independent review of that change (`cad2c7e`, 2026-12-24, reading only): approved with four low follow-ups on tests and documentation, all addressed. These later changes were not reviewed again
-- [ ] Decide on a request limit for `/me` and sign-out. The API contract lists a 429 for them, but the server never returns one
+- [x] Limit `/me` to 120 reads and 30 changes a minute per user, and sign-out to 30 with its own counter, as the API contract already allows (independent review of this change still open)
 - [ ] Decide on a narrow race: a limited board can discard a CI result that a webhook reads at the same time. The next board read repairs it
 - [x] Step 3: show feedback on sidebar links and the workspace link (Task 6)
 - [x] Step 3: refresh Board and My Tasks 30 seconds after the last answer (Task 7)

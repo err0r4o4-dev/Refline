@@ -576,6 +576,75 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 	assertStatus(request("POST", "/api/v1/auth/logout", "", second, other.CSRFToken, origin), 204)
 	assertStatus(request("GET", "/api/v1/me", "", second, "", ""), 401)
 
+	t.Run("profile and sign-out requests are limited per user", func(t *testing.T) {
+		router := health.NewRouter(pool, logger)
+		auth.NewHandler(service, false, logger).Register(router)
+		send := func(method, path, session, csrf string) int {
+			r := httptest.NewRequest(method, "/api/v1/"+path, nil)
+			r.AddCookie(&http.Cookie{Name: "refline_session", Value: session})
+			r.Header.Set("X-CSRF-Token", csrf)
+			r.Header.Set("Origin", origin)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			return w.Code
+		}
+		signIn := func(code string) (session, csrf string) {
+			location, browser, err := service.Begin(ctx, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := url.Parse(location)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, session, err = service.Complete(ctx, parsed.Query().Get("state"), browser, code, ""); err != nil {
+				t.Fatal(err)
+			}
+			profile, err := service.Authenticate(ctx, session)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return session, profile.CSRFToken
+		}
+		profileSession, profileCSRF := signIn("second")
+		for _, target := range []struct {
+			method, path string
+			max, status  int
+		}{
+			{"GET", "me", 120, 200},
+			{"PATCH", "me", 30, 400}, // no body, so the profile does not change
+		} {
+			if target.method != "GET" {
+				for range target.max + 5 {
+					if code := send(target.method, target.path, profileSession, "invalid"); code != 403 {
+						t.Fatalf("%s %s with an invalid CSRF token: %d", target.method, target.path, code)
+					}
+				}
+			}
+			statuses := map[int]int{}
+			for range target.max + 5 {
+				statuses[send(target.method, target.path, profileSession, profileCSRF)]++
+			}
+			if statuses[target.status] != target.max || statuses[429] != 5 {
+				t.Errorf("%s %s: statuses %v, want %d requests within the limit", target.method, target.path, statuses, target.max)
+			}
+		}
+		// A user over the profile limits can still sign out. Each sign-out ends its session, so each one needs a new session.
+		for i := range 30 {
+			session, csrf := signIn("second")
+			if code := send("POST", "auth/logout", session, csrf); code != 204 {
+				t.Fatalf("sign-out %d: %d", i+1, code)
+			}
+		}
+		session, csrf := signIn("second")
+		if code := send("POST", "auth/logout", session, csrf); code != 429 {
+			t.Errorf("sign-out over the limit: %d", code)
+		}
+		session, csrf = signIn("first")
+		if me, signOut := send("GET", "me", session, ""), send("POST", "auth/logout", session, csrf); me != 200 || signOut != 204 {
+			t.Errorf("another user was limited too: %d, %d", me, signOut)
+		}
+	})
 	t.Run("hosted login limit isolates signed clients", func(t *testing.T) {
 		key := bytes.Repeat([]byte{1}, 32)
 		frontends := make([]http.Handler, 2)

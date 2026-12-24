@@ -75,12 +75,15 @@ func (h *Handler) WithLoginProxyKey(key []byte) *Handler {
 func (h *Handler) Register(r chi.Router) {
 	r.With(middleware.Timeout(requestTimeout)).Get("/api/v1/auth/github", h.begin)
 	r.With(middleware.Timeout(callbackTimeout)).Get("/api/v1/auth/github/callback", h.callback)
+	reads, writes := &middleware.UserLimit{Max: 120}, &middleware.UserLimit{Max: 30}
 	r.Group(func(protected chi.Router) {
-		protected.Use(middleware.Timeout(requestTimeout), h.Require)
+		protected.Use(middleware.Timeout(requestTimeout), middleware.CountUser(reads, writes), h.Require)
 		protected.Get("/api/v1/me", h.me)
 		protected.Patch("/api/v1/me", h.updateMe)
-		protected.Post("/api/v1/auth/logout", h.logout)
 	})
+	// A separate counter, so that a user over the profile limits can still sign out.
+	signOuts := &middleware.UserLimit{Max: 30}
+	r.With(middleware.Timeout(requestTimeout), middleware.CountUser(signOuts, signOuts), h.Require).Post("/api/v1/auth/logout", h.logout)
 }
 
 func ProfileFromContext(ctx context.Context) Profile { return ctx.Value(profileKey{}).(Profile) }
