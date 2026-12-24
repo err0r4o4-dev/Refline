@@ -40,17 +40,25 @@ func (l *createLimit) allow(user uuid.UUID) bool {
 	return true
 }
 
+type wrapper = func(http.Handler) http.Handler
+
 func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
-	s.register(r, authenticate, true)
+	s.register(r, s.limited(authenticate), true)
 }
 
-func (s *Service) RegisterReadAndUpdate(r chi.Router, authenticate func(http.Handler) http.Handler) {
-	s.register(r, authenticate, false)
+// RegisterReadAndUpdate takes the check that follows the sign-in separately, because the request limit runs between them.
+// The check can call GitHub and fail, and such requests must count too.
+func (s *Service) RegisterReadAndUpdate(r chi.Router, authenticate wrapper, confirm func(wrapper) wrapper) {
+	s.register(r, confirm(s.limited(authenticate)), false)
+}
+
+func (s *Service) limited(authenticate wrapper) wrapper {
+	return func(next http.Handler) http.Handler { return authenticate(s.limitRequests(next)) }
 }
 
 func (s *Service) register(r chi.Router, authenticate func(http.Handler) http.Handler, legacyCreate bool) {
 	r.Group(func(protected chi.Router) {
-		protected.Use(middleware.Timeout(requestTimeout), authenticate, s.limitRequests)
+		protected.Use(middleware.Timeout(requestTimeout), authenticate)
 		protected.Get("/api/v1/workspaces", s.listHTTP)
 		if legacyCreate {
 			protected.Post("/api/v1/workspaces", s.createHTTP)

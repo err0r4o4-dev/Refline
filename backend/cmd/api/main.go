@@ -94,7 +94,7 @@ func run(logger *slog.Logger) error {
 	api := github.NewAPI()
 	repositories := repository.NewService(pool, api, authService, appConfig.Slug, logger)
 	requireMembership := repositories.RequireGitHubMembership(authHandler.Require)
-	workspace.NewService(pool, logger).RegisterReadAndUpdate(router, requireMembership)
+	workspace.NewService(pool, logger).RegisterReadAndUpdate(router, authHandler.Require, repositories.RequireGitHubMembership)
 	repositories.Register(router, requireMembership)
 	repositories.RegisterManagedCreation(router, requireMembership)
 	task.NewService(pool, repositories, logger).Register(router, requireMembership)

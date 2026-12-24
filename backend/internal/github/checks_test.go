@@ -176,3 +176,26 @@ func TestChecksItems(t *testing.T) {
 		t.Errorf("items = %+v", got.Items)
 	}
 }
+
+func TestChecksReportARateLimit(t *testing.T) {
+	const passed = `{"total_count":1,"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}`
+	for name, limited := range map[string]string{"runs": "/check-runs", "statuses": "/status", "suites": "/check-suites", "nothing": "none"} {
+		t.Run(name, func(t *testing.T) {
+			got := apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, limited):
+					w.WriteHeader(http.StatusTooManyRequests)
+				case strings.HasSuffix(r.URL.Path, "/check-runs"):
+					io.WriteString(w, passed)
+				case strings.HasSuffix(r.URL.Path, "/check-suites"):
+					w.WriteHeader(http.StatusInternalServerError)
+				default:
+					io.WriteString(w, `{"total_count":0,"statuses":[]}`)
+				}
+			}).Checks(context.Background(), "token", "acme", "api", headSHA)
+			if got.State != "unavailable" || got.Limited != (limited != "none") {
+				t.Fatalf("checks = %+v", got)
+			}
+		})
+	}
+}

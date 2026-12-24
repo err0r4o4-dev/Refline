@@ -82,7 +82,7 @@ func newObservedFixture(t *testing.T, env string, ttl time.Duration) observedFix
 	router := health.NewRouter(m.f.pool, logger)
 	handler.Register(router)
 	require := service.RequireGitHubMembership(handler.Require)
-	workspace.NewService(m.f.pool, logger).RegisterReadAndUpdate(router, require)
+	workspace.NewService(m.f.pool, logger).RegisterReadAndUpdate(router, handler.Require, service.RequireGitHubMembership)
 	service.Register(router, require)
 	service.RegisterManagedCreation(router, require)
 	task.NewService(m.f.pool, service, logger).Register(router, require)
@@ -359,6 +359,24 @@ func TestUnverifiedWorkspaceDoesNotBlockOthersDisposable(t *testing.T) {
 	// A failure to list installations leaves nothing verified.
 	o.github.set(func() { o.github.listFault = errors.Join(apperr.ProviderUnavailable) })
 	dev.call("GET", "workspaces", "", 502)
+	// Requests that fail the check with GitHub count too, and requests over the limit do not reach GitHub.
+	listed := func() (total int) {
+		o.github.set(func() { total = o.github.listed })
+		return total
+	}
+	before, refused := listed(), 0
+	// More than two full windows, because the minute can change during the loop.
+	for range 250 {
+		if dev.send("GET", "workspaces", "").Code == 429 {
+			refused++
+		}
+	}
+	if sent := listed() - before; refused == 0 || sent > 250-refused {
+		t.Fatalf("%d requests were refused and %d reached GitHub", refused, sent)
+	}
+	if code := owner.send("GET", "workspaces", "").Code; code != 502 {
+		t.Fatalf("another user was limited too: %d", code)
+	}
 }
 
 func TestManagementRejectsInvalidJSONDisposable(t *testing.T) {

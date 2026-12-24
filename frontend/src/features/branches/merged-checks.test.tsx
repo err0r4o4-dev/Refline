@@ -99,6 +99,27 @@ it('waits 5 minutes after a 429 response, then continues',async()=>{
   expect(screen.getByText('CI passed.')).toBeTruthy();
 });
 
+it('does not start the wait again when the user returns during it',async()=>{
+  await show(ci('running'),Response.json({code:'rate_limited',message:'Try again later'},{status:429}),ci('passed'));
+  // The wait began after 10 seconds. The user becomes idle after 5 minutes and returns shortly before it ends.
+  await pass(5*minute);
+  await pass(5_000);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  fireEvent.pointerMove(window);
+  await pass(5_050);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
+it('continues soon when the user returns after the wait',async()=>{
+  await show(ci('running'),Response.json({code:'rate_limited',message:'Try again later'},{status:429}),ci('passed'));
+  await pass(5*minute);
+  await pass(minute);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  fireEvent.pointerMove(window);
+  await pass(10_050);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
 it('stops for an idle user and continues with the next input',async()=>{
   await show(ci('running'));
   await pass(5*minute);

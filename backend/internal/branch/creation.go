@@ -33,6 +33,8 @@ var (
 type RefProvider interface {
 	BranchRef(context.Context, string, string, string, string) (string, error)
 	CreateBranchRef(context.Context, string, string, string, string, string) (string, error)
+	// Limited reports whether requests with this token are paused after a rate limit.
+	Limited(token string) bool
 }
 
 type CreationAccess interface {
@@ -220,6 +222,10 @@ func (s *CreationService) Create(ctx context.Context, actor, taskID, key uuid.UU
 		if proof != primaryProof {
 			return Operation{}, false, repository.ErrStateChanged
 		}
+	}
+	// An attempt keeps its name for good, so do not start one that would be refused.
+	if s.provider.Limited(target.Token) {
+		return Operation{}, false, apperr.ProviderRateLimited
 	}
 	reservation, fresh, err := s.reserve(ctx, actor, row, proofs, key, input, hash, baseSHA)
 	if err != nil {

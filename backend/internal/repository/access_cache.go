@@ -40,9 +40,10 @@ func newAccessCache(ttl time.Duration) *accessCache {
 }
 
 // outlived reports whether a check made at the given time is too old to reuse. It also compares the wall clock, because the
-// monotonic clock can stand still while a server instance is suspended.
+// monotonic clock can stand still while a server instance is suspended. A check from the future has an unknown age.
 func outlived(at, now time.Time, ttl time.Duration) bool {
-	return now.Sub(at) >= ttl || now.Round(0).Sub(at.Round(0)) >= ttl || at.After(now)
+	elapsed, wall := now.Sub(at), now.Round(0).Sub(at.Round(0))
+	return elapsed >= ttl || wall >= ttl || elapsed < 0 || wall < 0
 }
 
 func (c *accessCache) expired(at, now time.Time) bool { return outlived(at, now, c.ttl) }

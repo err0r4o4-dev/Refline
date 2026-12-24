@@ -24,6 +24,7 @@ type fixtureBranchRefs struct {
 	calls        int
 	loseResponse bool
 	reject       bool
+	limited      bool
 	onLookup     func()
 	onCreate     func()
 }
@@ -44,6 +45,12 @@ func (p *fixtureBranchRefs) BranchRef(_ context.Context, _, owner, repo, name st
 		return "", apperr.ProviderNotFound
 	}
 	return sha, nil
+}
+
+func (p *fixtureBranchRefs) Limited(string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.limited
 }
 
 func (p *fixtureBranchRefs) CreateBranchRef(_ context.Context, _, owner, repo, name, sha string) (string, error) {
@@ -182,6 +189,20 @@ func testBranchCreation(f fixture04, service *branch.CreationService, refs *fixt
 	if conflict.Status != "conflict" || conflict.HTMLURL != nil || refs.calls != 3 {
 		f.t.Fatal("pre-existing ref incorrectly created")
 	}
+	// A limit that starts after the last access check must not use up the name.
+	setLimited := func(limited bool) {
+		refs.mu.Lock()
+		defer refs.mu.Unlock()
+		refs.limited = limited
+	}
+	setLimited(true)
+	attempts, calls := f.count("SELECT count(*) FROM branches"), refs.calls
+	limitedBody := makeInput(repo, "fix/001-limited", "main")
+	owner.call("POST", path, limitedBody, 429, "Idempotency-Key", uuid.NewString())
+	if f.count("SELECT count(*) FROM branches") != attempts || refs.calls != calls {
+		f.t.Fatal("a limited request left an attempt")
+	}
+	setLimited(false)
 	refs.reject = true
 	failedKey := uuid.NewString()
 	failedBody := makeInput(repo, "fix/001-rejected", "main")

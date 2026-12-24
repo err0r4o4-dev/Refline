@@ -596,6 +596,58 @@ it('waits again when the retry is limited too',async()=>{
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
 
+it('waits after a 429 response to a change and offers a retry',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  posts=[limited];views=[{body:{...open,checks:running}}];
+  await show({...open,checks:running});
+  await click('Merge into main');
+  expect(screen.getByRole('alert')).toBeTruthy();
+  const count=fetcher.mock.calls.length;
+  await pass(290_000);
+  expect(fetcher).toHaveBeenCalledTimes(count);
+  await click('Retry');
+  expect(fetcher).toHaveBeenCalledTimes(count+1);
+  expect(screen.queryByRole('alert')).toBeNull();
+  await pass(10_000);
+  expect(fetcher).toHaveBeenCalledTimes(count+2);
+});
+
+it('waits when the reading after a conflicting change is limited',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  posts=[{status:409,body:{code:'state_changed',message:'State changed'}}];views=[limited];
+  await show({...open,checks:running});
+  await click('Merge into main');
+  const count=fetcher.mock.calls.length;
+  await pass(290_000);
+  expect(fetcher).toHaveBeenCalledTimes(count);
+  expect(screen.getByRole('button',{name:'Retry'})).toBeTruthy();
+});
+
+it('removes the message of a limited change when following continues',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  posts=[limited];views=[{body:{...open,checks:running}}];
+  await show({...open,checks:running});
+  await click('Merge into main');
+  await pass(300_000);
+  await pass(10_000);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
+});
+
+it('offers no second retry while the first one runs',async()=>{
+  posts=[{status:409,body:{code:'state_changed',message:'State changed'}}];views=[limited];
+  await show({...open,checks:running});
+  await click('Merge into main');
+  let answer:(response:Response)=>void=()=>{};
+  fetcher.mockImplementationOnce(()=>new Promise(resolve=>{answer=resolve;}));
+  fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+  await act(async()=>{});
+  expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
+  await act(async()=>{answer(Response.json({...limited.body as object},{status:429}));});
+  await until(()=>!!screen.queryByRole('button',{name:'Retry'}));
+  expect(screen.getByRole('button',{name:'Retry'})).toBeTruthy();
+});
+
 it('stops following CI for an idle user and continues with the next input',async()=>{
   vi.useFakeTimers();
   const later=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);});

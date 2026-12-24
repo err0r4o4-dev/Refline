@@ -56,7 +56,9 @@ type Check struct {
 type Checks struct {
 	State string `json:"state"`
 	// Denied means that GitHub refused a read, so the App may lack a permission.
-	Denied bool    `json:"denied"`
-	Total  int     `json:"total"`
-	Items  []Check `json:"items"`
+	Denied bool `json:"denied"`
+	// Limited means that a rate limit of the reading user prevented a read, so the result says nothing about the commit.
+	Limited bool    `json:"-"`
+	Total   int     `json:"total"`
+	Items   []Check `json:"items"`
 }

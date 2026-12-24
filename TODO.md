@@ -209,9 +209,19 @@ Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and
 - [x] Pass the Go gates, foundation smoke and domain E2E for steps 1 and 2
 - [x] Authorized independent review of step 2: approved, no critical or important finding
 - [x] Compare the wall clock in the membership check cache (`backend/internal/repository/reconcile_cache.go`), so a suspended server instance cannot reuse a check for longer than 60 seconds
-- [ ] Independent review of that change, because it affects authorization
+- [x] Independent review of that change (2026-12-24, reading only): approved with one low follow-up
 - [x] Rate limit follow-up (`a9907aa`): stop GitHub requests of a limited token until the announced time, limit workspace requests to 120 a minute per user, and pause polling after a 429
-- [ ] Independent review of the rate limit follow-up. None is recorded
+- [x] Independent review of the rate limit follow-up (2026-12-24, reading only): approved with follow-ups, no critical or high finding
+- [x] Fix the findings of both reviews. A second independent review (2026-12-24, reading only) approved the fixes with low follow-ups:
+  - The workspace limit also counts requests that fail the GitHub membership check
+  - A secondary GitHub limit sent as 403 without `Retry-After` starts the pause, and a pause ends on time after a suspension
+  - A limited user no longer replaces a stored CI result
+  - A branch creation checks the pause before it reserves the name. A name stays reserved after GitHub refuses the creation itself
+  - The access caches expire when the wall clock moves backwards
+  - A 429 from a merge dialog action pauses polling and offers a retry, and a pause counts from the failure
+  - Both dialog findings of the second review are fixed with tests, but were not reviewed again
+- [ ] Count the requests to the other endpoints (tasks, repositories, workspace creation) before the membership check too, or limit the statement in [SECURITY.md](docs/SECURITY.md)
+- [ ] Decide on a narrow race: a limited board can discard a CI result that a webhook reads at the same time. The next board read repairs it
 - [x] Step 3: show feedback on sidebar links and the workspace link (Task 6)
 - [x] Step 3: refresh Board and My Tasks 30 seconds after the last answer (Task 7)
 - [x] Step 3: check the 11 browser items on the local fixture with a fake GitHub, all passed (Task 8). The two last code changes, for a 404 and for errors in the full task view, came after this check and have component tests only

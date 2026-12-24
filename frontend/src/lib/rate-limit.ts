@@ -5,6 +5,11 @@ import { APIError } from '@/features/auth/api';
 export const limitedPause=300_000;
 export const limited=(error:unknown)=>error instanceof APIError&&error.status===429;
 export const paused=(error:unknown,failedAt:number)=>limited(error)&&Date.now()-failedAt<limitedPause;
+// The time until the next automatic request. The pause counts from the failure, also when a timer starts later.
+export function pauseLeft(error:unknown,failedAt:number,otherwise:number) {
+  const left=failedAt+limitedPause-Date.now();
+  return limited(error)&&left>0?left:otherwise;
+}
 
 type Failure={state:{error:unknown;errorUpdatedAt:number}};
 const allowed=({state}:Failure)=>!paused(state.error,state.errorUpdatedAt);

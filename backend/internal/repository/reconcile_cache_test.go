@@ -41,10 +41,10 @@ func TestFreshnessSkipsRecentReconciliationOnly(t *testing.T) {
 
 // afterSuspension moves only the wall clock of a time, as a suspended server instance does. The time package offers no way
 // to build such a value, so this edits its wall seconds, which start at bit 30 when a monotonic reading is present.
-func afterSuspension(t *testing.T, at time.Time, seconds uint64) time.Time {
+func afterSuspension(t *testing.T, at time.Time, seconds int64) time.Time {
 	t.Helper()
 	later := at
-	*(*uint64)(unsafe.Pointer(&later)) += seconds << 30
+	*(*uint64)(unsafe.Pointer(&later)) += uint64(seconds) << 30
 	if later.Sub(at) != 0 || later.Round(0).Sub(at.Round(0)) != time.Duration(seconds)*time.Second {
 		t.Fatal("the layout of time.Time changed, so this helper must change too")
 	}
@@ -64,6 +64,35 @@ func TestFreshnessExpiresWhileTheInstanceIsSuspended(t *testing.T) {
 	clock = afterSuspension(t, clock, 1)
 	if got := f.due(actor, epochs(0, ws)); len(got) != 1 {
 		t.Fatal("a reconciliation older than the TTL on the wall clock must be due")
+	}
+}
+
+func TestCachesExpireWhenTheWallClockMovesBack(t *testing.T) {
+	clock := time.Now()
+	actor, ws, ref := uuid.New(), uuid.New(), accessRef{11, 101}
+	f, c := newFreshness(time.Minute), newAccessCache(time.Minute)
+	f.now = func() time.Time { return clock }
+	c.now = f.now
+	f.mark(actor, ws, f.generation(ws), 0, clock)
+	c.put(actor, ws, 0, 0, clock, remotesOf(ref), nil)
+	clock = afterSuspension(t, clock, -1)
+	if got := f.due(actor, epochs(0, ws)); len(got) != 1 {
+		t.Error("the age of the reconciliation is unknown, so it must be due")
+	}
+	if _, ok := c.get(actor, ws, 0, []accessRef{ref}); ok {
+		t.Error("the age of the access is unknown, so it must not be reused")
+	}
+}
+
+func TestAccessCacheExpiresWhileTheInstanceIsSuspended(t *testing.T) {
+	clock := time.Now()
+	actor, ws, ref := uuid.New(), uuid.New(), accessRef{11, 101}
+	c := newAccessCache(time.Minute)
+	c.now = func() time.Time { return clock }
+	c.put(actor, ws, 0, 0, clock, remotesOf(ref), nil)
+	clock = afterSuspension(t, clock, 60)
+	if _, ok := c.get(actor, ws, 0, []accessRef{ref}); ok {
+		t.Fatal("access older than the TTL on the wall clock was reused")
 	}
 }
 

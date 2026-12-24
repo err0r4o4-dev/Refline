@@ -5,7 +5,7 @@ import { LoadingState } from '@/components/loading-state';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
 import { useT } from '@/lib/i18n/provider';
-import { limited,limitedPause } from '@/lib/rate-limit';
+import { pauseLeft } from '@/lib/rate-limit';
 import { useActive } from '@/lib/use-active';
 import { api } from '../auth/api';
 import { AppApproval,explain,mayNeedApproval } from './app-approval';
@@ -29,7 +29,7 @@ export function MergedChecks({branch,userId}:{branch:BranchOperation;userId:stri
     },
     retry:false,
     // The interval pauses in a hidden tab and for an idle user, and continues after a failure.
-    refetchInterval:({state})=>!present?false:limited(state.error)?limitedPause:state.status==='error'||state.data?.following?interval:false,
+    refetchInterval:({state})=>present&&(state.status==='error'||!!state.data?.following)&&pauseLeft(state.error,state.errorUpdatedAt,interval),
   });
   const {data,error}=query;
   if(data&&!data.checks&&!error)return null;
