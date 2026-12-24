@@ -146,6 +146,20 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 - [x] Delete a merged branch after explicit confirmation, only if Refline created it, it is not a base branch and it has no commits added after the merge ([evidence](docs/PHASE_10_REVIEW.md), fake providers only)
 - [ ] Delete one merged branch live
 
+### Step 4b — Deletion of unmerged branches
+
+Planned on 2026-12-25, not implemented. Follow the [design](docs/superpowers/specs/2026-12-25-unmerged-branch-deletion-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-25-unmerged-branch-deletion.md).
+
+- [ ] Approve the design, including its proposed items: who may discard commits, no automatic task move, and reuse of a deleted branch's name
+- [ ] Task 1: migration 00017 allows a deletion without a pull request
+- [ ] Task 2: delete an unmerged branch in the service, and require the typed branch name when commits would be lost
+- [ ] Task 3: update the OpenAPI contract, PRD R16, security, architecture and database documents
+- [ ] Task 4: show the commits that would be lost in the dialog, and offer deletion on the branch card
+- [ ] Task 5: pass the quality gates and the browser check
+- [ ] Task 6, only if approved: migration 00018 lets a deleted branch's name be used again
+- [ ] Authorized independent review before production use
+- [ ] Delete one empty and one unmerged branch live
+
 ### Step 5 — Discord and Slack notifications
 
 Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step-5-notifications.md).
