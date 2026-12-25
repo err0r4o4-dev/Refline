@@ -1,5 +1,71 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261226-053808
+Timestamp: 2026-12-26T05:38:08+07:00
+Branch/Workspace: `fix/system-fix` at `b9dbe39`, `D:\!Project\Refline(Web_Application)`. The branch is 13 commits ahead of `origin/fix/system-fix`. The working tree was clean before this handoff update.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. Two items under "Next features" in [TODO.md](TODO.md) are implemented: board search and filters in the URL, and restoring an archived task. Neither is released.
+
+Authorized scope now: saving this handoff only. The user approved both designs and native implementation. The independent review of each feature is done.
+
+## 2. Completed And Verified Work
+
+Changed Files: all committed by the user.
+
+- `4c9b7dd`: board search and filters in the URL, and return to the requested page after sign-in. Includes migration `00019_sign_in_destination.sql`.
+- `c27e882` and `b9dbe39`: the restore design, then the Archived view next to Board and List, read-only details, `archived=true` on the task list and `POST /api/v1/tasks/{task_id}/restore`. No migration.
+
+Test Results (2026-12-26, on the working tree before the user committed it as `b9dbe39`, not repeated for this handoff):
+
+- Frontend: 566 Vitest tests, ESLint, type check and production build passed.
+- Backend: `go test ./...`, `go vet ./...` (also with `-tags=integration`), build and `sqlc diff` passed.
+- `tests/foundation-smoke.ps1 -FrontendPort 13200 -ApiPort 18200 -DatabasePort 15533` exited 0.
+- `tests/domain-e2e.ps1` exited 0: 53 of 53 OpenAPI operations, Chrome at 1280, 390 and 360 pixels.
+- OpenAPI validation, generated types, 10 Node tests and `docker compose config` passed.
+
+Both reviews were reading only and found nothing critical. The important findings are fixed with tests, but the fixes were not reviewed again.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is authoritative. Closest to this work:
+
+- Decide on the two open low findings of the board filters.
+- Release both features. See section 4 for the order.
+- Not started: Markdown and checklists in task descriptions, and the one-way import of GitHub Issues.
+
+Not in TODO.md: the six findings of the second review of Step 4b (branch deletion), one of them important. They are listed in section 3 of the historical brief HND-20261225-014730 below. The branch and GitHub code has not changed since `e381f7e`, so they are still open. The user has not answered whether to fix them.
+
+## 4. Verified Decisions
+
+- Restore follows the same access rule as archive. GitHub push access is required only in workspaces whose members GitHub manages. Other workspaces use the role and read access to the repository.
+- A restored task returns to the end of its previous column and keeps its number, assignee, due date and branches.
+- Release order for both features: migration 00019, API, frontend. Undo in reverse. The branch also holds unreleased Phase 10 work, so read [PLANS.md](docs/PLANS.md) and the open Phase 10 checks before a merge to `main`.
+- A new API route also needs an entry in `frontend/src/lib/auth-proxy.ts` and in `backend/cmd/api/limits_test.go`. Without the first, the browser gets a 404.
+- New integration suites use their own router and request counters, because a shared one reaches the limit of 120 requests a minute.
+- `pnpm` is not on PATH. Run frontend tools through `node node_modules/...`. sqlc is `C:\Users\title\go\bin\sqlc.exe`. Port 3100 belongs to the user's development stack.
+
+## 5. Known Failures And Limits
+
+- No known failing check. The findings in section 3 are open.
+- Not tested: real GitHub, production, a real screen reader, Safari, Firefox, and the speed of the archived list with much data.
+- In these two features, migration 00019 ran only on disposable databases.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested: decide on the six Step 4b findings before a release, because the important one is in the code that would be released.
+
+Required Approval: any reviewer or other subagent, every Git write, live GitHub calls, GitHub App changes, migrations on a persistent database, and deployment. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261226-053808
+
+The following brief describes Step 4b, deletion of unmerged branches. Its status and resume boundary are superseded. The six findings in its section 3 are still open.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261225-014730
 Timestamp: 2026-12-25T01:47:30+07:00
 Branch/Workspace: `fix/system-fix` at `e381f7e`, `D:\!Project\Refline(Web_Application)`. The branch is 9 commits ahead of `origin/fix/system-fix`. The working tree was clean before this handoff update.
