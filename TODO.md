@@ -266,7 +266,7 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
 
 ### Planned
 
-- [ ] Restore an archived task: list archived tasks and return one to the board, with permission checks and an Activity record (extends R05)
+- [ ] Restore an archived task: list archived tasks and return one to the board, with permission checks and an Activity record (extends R05). See the [design](docs/superpowers/specs/2026-12-26-restore-archived-tasks-design.md)
 - [ ] Keep the board search and filters in the URL, so that a filtered view can be shared and survives a reload (extends R06). See the [design](docs/superpowers/specs/2026-12-25-board-filters-in-url-design.md) and the [plan](docs/superpowers/plans/2026-12-25-board-filters-in-url.md)
   - [x] The API, the database and the frontend accept a board or My Tasks page as the sign-in destination
   - [x] The URL holds the search and filters
