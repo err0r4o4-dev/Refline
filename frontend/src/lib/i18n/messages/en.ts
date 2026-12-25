@@ -672,6 +672,7 @@ export const en={
   'tasks.allStatuses':'All statuses',
   'tasks.allPriorities':'All priorities',
   'tasks.allAssignees':'All assignees',
+  'tasks.unknownMember':'Unknown member',
   'tasks.clearFilters':'Clear filters',
   'tasks.loadMoreRepositories':'Load more repositories',
   'tasks.loadMoreMembers':'Load more members',

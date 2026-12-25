@@ -1,9 +1,10 @@
 import { createHmac } from 'node:crypto';
 import { isIP } from 'node:net';
+import { returnPath } from './return-path';
+import { uuidV7 } from './uuid';
 
 const cookieNames = new Set(['refline_session','refline_oauth','__Host-refline_session','__Host-refline_oauth']);
 const responseHeaders = {'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
-const uuidV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function error(status: number, code: string, message: string): Response {
   return Response.json({code,message,request_id:crypto.randomUUID()},{status,headers:responseHeaders});
@@ -67,14 +68,15 @@ function methods(path: string): string[] | undefined {
 
 function cookieName(value: string): string { return value.split('=',1)[0].trim(); }
 
-function approvedRedirect(path:string,location:string): boolean {
-  if (!isNavigation(path)) return false;
-  if (loginErrors.has(location)) return true;
-  if (path === callbackPath) return location === '/workspaces';
+// Returns the location to send, or null when the API must not redirect there.
+function approvedRedirect(path:string,location:string): string | null {
+  if (!isNavigation(path)) return null;
+  if (loginErrors.has(location)) return location;
+  if (path === callbackPath) return returnPath(location);
   try {
     const url = new URL(location);
-    return url.origin === 'https://github.com' && url.pathname === '/login/oauth/authorize' && !url.username && !url.password && !url.hash;
-  } catch { return false; }
+    return url.origin === 'https://github.com' && url.pathname === '/login/oauth/authorize' && !url.username && !url.password && !url.hash ? location : null;
+  } catch { return null; }
 }
 
 async function boundedBody(request: Request,limit:number): Promise<Uint8Array<ArrayBuffer> | undefined> {
@@ -132,8 +134,9 @@ export async function forwardBrowserAPI(request: Request,segments:string[],apiOr
     if (requestId) outgoing.set('x-request-id',requestId);
     if (upstream.status===302) {
       const location=upstream.headers.get('location');
-      if (!location || !approvedRedirect(path,location)) return failure(path,503,'service_unavailable','Unexpected authentication response');
-      outgoing.set('location',location);
+      const approved=location&&approvedRedirect(path,location);
+      if (!approved) return failure(path,503,'service_unavailable','Unexpected authentication response');
+      outgoing.set('location',approved);
       return new Response(null,{status:302,headers:outgoing});
     }
     if (isNavigation(path)) return failure(path,503,'service_unavailable','Unexpected authentication response');

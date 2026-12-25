@@ -68,7 +68,7 @@
 | `W/board?status=todo&repository=R&q=login+page&priority=high&assignee=R` | `W/board?assignee=R&priority=high&q=login+page&repository=R&status=todo` |
 | `W/my-tasks?q=%E0%B8%87%E0%B8%B2%E0%B8%99` | same |
 
-Invalid: `//attacker.invalid`, `https://attacker.invalid`, `/\attacker.invalid`, `/%2f%2fattacker.invalid`, `/api/v1/auth/logout`, `/workspaces?next=https://attacker.invalid`, `/workspaces/`, `W/settings`, `W/board/`, `W/board/../settings`, `W/%62oard`, `W/board#x`, `W/board?q=a#x`, `W/board?next=x`, `W/board?status=todo&status=done`, `W/board?status=closed`, `W/board?priority=`, `W/board?q=+`, `W/board?q=%00`, `W/board?q=a%0`, `W/board?q=a\b`, `W/board?q=ง` (not encoded), `W/board?repository=1`, `W/my-tasks?assignee=R`, the workspace ID in uppercase, the workspace ID with version 4, `W/board` followed by a line feed, `W/board?q=` with 161 times `a`, and `W/board?q=` with 160 times `%F0%9F%98%80`.
+Invalid: `//attacker.invalid`, `https://attacker.invalid`, `/\attacker.invalid`, `/%2f%2fattacker.invalid`, `/api/v1/auth/logout`, `/workspaces?next=https://attacker.invalid`, `/workspaces/`, `W/settings`, `W/board/`, `W/board/../settings`, `W/%62oard`, `W/board#x`, `W/board?q=a#x`, `W/board?next=x`, `W/board?status=todo&status=done`, `W/board?status=closed`, `W/board?priority=`, `W/board?q=+`, `W/board?q=%00`, `W/board?q=a%0`, `W/board?q=a\b`, `W/board?q=ง` (not encoded), `W/board?repository=1`, `W/my-tasks?assignee=R`, the workspace ID in uppercase, the workspace ID with version 4, `W/board` followed by a line feed, `W/board?q=` with 161 times `a`, and `W/board?q=` with 160 times `%F0%9F%98%80` and all other parameters, which exceeds the limit.
 
 - [ ] **Step 2: Write the failing Go tests** in `return_path_test.go`:
 

@@ -5,6 +5,7 @@ import type { MessageKey } from '@/lib/i18n/messages/en';
 import { getT } from '@/lib/i18n/server';
 import { hasSession } from '@/lib/load-profile';
 import { redirect } from 'next/navigation';
+import { returnPath } from '@/lib/return-path';
 import { readServerConfig } from '@/lib/server-config';
 
 const errorKeys=new Map<string,MessageKey>([
@@ -13,11 +14,12 @@ const errorKeys=new Map<string,MessageKey>([
   ['oauth_failed','login.error.oauth_failed'],
 ]);
 
-export default async function Login({searchParams}:{searchParams:Promise<{error?:string|string[];reauthorize?:string|string[]}>}) {
-  const {error,reauthorize}=await searchParams;
+export default async function Login({searchParams}:{searchParams:Promise<{error?:string|string[];reauthorize?:string|string[];return_to?:string|string[]}>}) {
+  const {error,reauthorize,return_to}=await searchParams;
+  const destination=returnPath(return_to)??'/workspaces';
   const errorKey=typeof error==='string'?errorKeys.get(error):undefined;
   // The session can outlive the GitHub authorization, so someone who comes to renew it must reach the button.
-  if (!errorKey && !reauthorize && await hasSession()) redirect('/workspaces');
+  if (!errorKey && !reauthorize && await hasSession()) redirect(destination);
   const {t}=await getT();
   const message=errorKey&&t(errorKey);
   // The OAuth cookie must be set on the host that GitHub redirects back to.
@@ -34,7 +36,7 @@ export default async function Login({searchParams}:{searchParams:Promise<{error?
         <p className="foundation-description">{t('login.description')}</p>
         {message && <p className="form-error" role="alert">{message}</p>}
         <form action={`${appOrigin}/api/v1/auth/github`} method="get">
-          <input type="hidden" name="return_to" value="/workspaces"/>
+          <input type="hidden" name="return_to" value={destination}/>
           <button className="primary-button" type="submit"><Icon name="github"/>{t('login.continue')}</button>
         </form>
         <p className="item-meta">{t('login.newUser')}</p>

@@ -6,6 +6,7 @@ import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { queryDefaults } from '@/lib/rate-limit';
 import type { Profile } from '../auth/api';
 import { TasksPanel } from './tasks-panel';
+import { noFilters } from './task-filters';
 import type { Task } from './task-model';
 
 const task={id:'task',display_id:'REF-001',title:'Test-1',description:'',status:'todo',priority:'medium',task_type:'test',repository_id:'repo',repository_state:'active',assignee_ids:[],due_date:null,position:'1',version:1} as unknown as Task;
@@ -18,7 +19,7 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();vi.useRealTi
 
 async function open(mine:boolean){
   const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
-  render(<QueryClientProvider client={client}><TasksPanel workspaceId="workspace" role="owner" profile={{user:{id:'user'},csrf_token:'csrf'} as Profile} onProfile={vi.fn()} mine={mine} search="" onSearch={vi.fn()} repository="" onRepositoryChange={vi.fn()}/></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><TasksPanel workspaceId="workspace" role="owner" profile={{user:{id:'user'},csrf_token:'csrf'} as Profile} onProfile={vi.fn()} mine={mine} filters={noFilters} onFilter={vi.fn()} repository="" onRepositoryChange={vi.fn()}/></QueryClientProvider>);
   return (await screen.findByRole('button',{name:'Open REF-001 Test-1'})).closest<HTMLElement>('.task-card')!;
 }
 it('asks for a branch name again with the new token after the session rotated',async()=>{
@@ -120,7 +121,7 @@ describe('refresh',()=>{
     select=id=>act(()=>setRepository(id));
     // The hub reads the linked task in the same way.
     const link=useQuery({queryKey:['tasks','user','workspace','linked',linked?.id],queryFn:()=>linked,enabled:!!linked});
-    return <TasksPanel workspaceId="workspace" role="owner" profile={{user:{id:'user'},csrf_token:'csrf'} as Profile} onProfile={vi.fn()} mine={mine} search="" onSearch={vi.fn()} repository={repository} onRepositoryChange={setRepository} initialTask={linked?.id} linkedTask={link.data}/>;
+    return <TasksPanel workspaceId="workspace" role="owner" profile={{user:{id:'user'},csrf_token:'csrf'} as Profile} onProfile={vi.fn()} mine={mine} filters={noFilters} onFilter={vi.fn()} repository={repository} onRepositoryChange={setRepository} initialTask={linked?.id} linkedTask={link.data}/>;
   }
   async function start(mine=false,client=newClient(),linked?:Task){
     const before=requests();

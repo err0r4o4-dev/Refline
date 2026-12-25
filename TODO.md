@@ -262,12 +262,18 @@ Follow-ups, checked in Chrome on 2026-12-24 with a fake API at 1280, 390 and 360
 
 ## Next features
 
-Selected by the user on 2026-12-24. No design is written and nothing is implemented yet. Add each feature to the [PRD](docs/PRD.md) when its design is approved.
+Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) when its design is approved.
 
 ### Planned
 
 - [ ] Restore an archived task: list archived tasks and return one to the board, with permission checks and an Activity record (extends R05)
-- [ ] Keep the board search and filters in the URL, so that a filtered view can be shared and survives a reload (extends R06)
+- [ ] Keep the board search and filters in the URL, so that a filtered view can be shared and survives a reload (extends R06). See the [design](docs/superpowers/specs/2026-12-25-board-filters-in-url-design.md) and the [plan](docs/superpowers/plans/2026-12-25-board-filters-in-url.md)
+  - [x] The API, the database and the frontend accept a board or My Tasks page as the sign-in destination
+  - [x] The URL holds the search and filters
+  - [x] Pass the Go and frontend gates, foundation smoke and domain E2E, which now checks the filters and sign-in in Chrome at 1280, 390 and 360 pixels
+  - [x] Independent review (2026-12-25, reading only): approved with follow-ups, no critical finding. The two important findings and the differences between the Go and TypeScript destination rules are fixed with tests. The fixes were not reviewed again
+  - [ ] Decide on the open low findings: a task saved into another repository can add `repository` to the URL of the page opened meanwhile (legacy workspaces), and the browser scenario does not cover Back between two repositories
+  - [ ] Release in the order migration 00019, API, frontend
 - [ ] Support Markdown and checklists in the task description, with sanitized output to prevent XSS (extends R05)
 - [ ] Import GitHub Issues as tasks, limited to a one-way, one-time import of the issues a member selects. Link each task to its issue and prevent duplicates. Two-way sync is out of scope. Needs the GitHub App permission Issues read, approved by every installation owner
 

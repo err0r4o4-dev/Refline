@@ -1,0 +1,70 @@
+{
+  "valid": [
+    {
+      "input": "/workspaces",
+      "output": "/workspaces"
+    },
+    {
+      "input": "/workspaces/019abc00-0000-7000-8000-000000000002/board",
+      "output": "/workspaces/019abc00-0000-7000-8000-000000000002/board"
+    },
+    {
+      "input": "/workspaces/019abc00-0000-7000-8000-000000000002/my-tasks",
+      "output": "/workspaces/019abc00-0000-7000-8000-000000000002/my-tasks"
+    },
+    {
+      "input": "/workspaces/019abc00-0000-7000-8000-000000000002/board?task=019abc00-0000-7000-8000-000000000003",
+      "output": "/workspaces/019abc00-0000-7000-8000-000000000002/board?task=019abc00-0000-7000-8000-000000000003"
+    },
+    {
+      "input": "/workspaces/019abc00-0000-7000-8000-000000000002/my-tasks?q=%E0%B8%87%E0%B8%B2%E0%B8%99",
+      "output": "/workspaces/019abc00-0000-7000-8000-000000000002/my-tasks?q=%E0%B8%87%E0%B8%B2%E0%B8%99"
+    },
+    {
+      "input": "/workspaces/019abc00-0000-7000-8000-000000000002/board?",
+      "output": "/workspaces/019abc00-0000-7000-8000-000000000002/board"
+    },
+    {
+      "input": "/workspaces/019abc00-0000-7000-8000-000000000002/board?status=todo&repository=019abc00-0000-7000-8000-000000000003&q=login+page&priority=high&assignee=019abc00-0000-7000-8000-000000000003",
+      "output": "/workspaces/019abc00-0000-7000-8000-000000000002/board?assignee=019abc00-0000-7000-8000-000000000003&priority=high&q=login+page&repository=019abc00-0000-7000-8000-000000000003&status=todo"
+    },
+    {
+      "input": "/workspaces/019abc00-0000-7000-8000-000000000002/board?q=%C2%85",
+      "output": "/workspaces/019abc00-0000-7000-8000-000000000002/board?q=%C2%85"
+    }
+  ],
+  "invalid": [
+    "//attacker.invalid",
+    "https://attacker.invalid",
+    "/\\attacker.invalid",
+    "/%2f%2fattacker.invalid",
+    "/api/v1/auth/logout",
+    "/workspaces?next=https://attacker.invalid",
+    "/workspaces/",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/settings",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board/",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board/../settings",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/%62oard",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board#x",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?q=a#x",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?next=x",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?status=todo&status=done",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?status=closed",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?priority=",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?q=+",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?q=%00",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?q=a%0",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?q=a\\b",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?q=ง",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?repository=1",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/my-tasks?assignee=019abc00-0000-7000-8000-000000000003",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board\n",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?q=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?q=%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80&assignee=019abc00-0000-7000-8000-000000000003&priority=medium&repository=019abc00-0000-7000-8000-000000000003&status=todo&task=019abc00-0000-7000-8000-000000000003",
+    "/workspaces/019ABC00-0000-7000-8000-000000000002/board",
+    "/workspaces/019abc00-0000-4000-8000-000000000002/board",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?q=%EF%BB%BF",
+    "/workspaces/019abc00-0000-7000-8000-000000000002/board?repository=019abc00-0000-7000-c000-000000000003",
+    "/workspaces/019abc00-0000-7000-c000-000000000002/board"
+  ]
+}

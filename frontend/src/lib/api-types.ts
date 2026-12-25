@@ -1447,7 +1447,7 @@ export interface operations {
     beginGitHubLogin: {
         parameters: {
             query?: {
-                /** @description Allowed relative return path. */
+                /** @description Page to open after sign-in: /workspaces, or /workspaces/{workspace_id}/board or /workspaces/{workspace_id}/my-tasks with the optional parameters repository, task, q, status, priority and, on the board, assignee. Any other value ends at /login with oauth_expired. */
                 return_to?: string;
             };
             header?: never;
@@ -1479,7 +1479,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Redirect browser to /workspaces on success, or to /login with a fixed error code of oauth_denied, oauth_expired or oauth_failed. Failures never return provider or internal details. */
+            /** @description Redirect browser to the return_to page of the sign-in, or /workspaces by default, on success, or to /login with a fixed error code of oauth_denied, oauth_expired or oauth_failed. Failures never return provider or internal details. */
             302: {
                 headers: {
                     Location: string;

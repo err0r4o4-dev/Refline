@@ -17,7 +17,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
   const socket=new WebSocket(tabs.find(tab=>tab.type==='page').webSocketDebuggerUrl);
   await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject;});
   let id=0,loginName='',interceptError;
-  const requests=new Map(),branchPosts=[],pullPosts=[],deletePosts=[];
+  const requests=new Map(),branchPosts=[],pullPosts=[],deletePosts=[],pageReads=[];
   const send=(method,params={})=>new Promise((resolve,reject)=>{
     const requestId=++id;
     const timer=setTimeout(()=>{requests.delete(requestId);reject(Error(`Browser command timed out: ${method}`));},10000);
@@ -43,7 +43,8 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
       if(!/Invalid InterceptionId/.test(error.message))interceptError=error;
     });
     if(message.method==='Network.requestWillBeSent') {
-      const {request}=message.params;
+      const {request,type}=message.params;
+      if(type==='Document'||request.url===`${origin}/api/v1/me`||'RSC' in request.headers||new URL(request.url).searchParams.has('_rsc'))pageReads.push(request.url);
       if(request.method==='POST'&&request.url.startsWith(`${origin}/api/v1/tasks/`)&&new URL(request.url).pathname.endsWith('/branches'))branchPosts.push(request.url);
       if(request.method==='POST'&&/\/api\/v1\/branches\/[^/]+\/(pull-request|merge)$/.test(new URL(request.url).pathname))pullPosts.push(request.url);
       if(request.method==='POST'&&/\/api\/v1\/branches\/[^/]+\/delete$/.test(new URL(request.url).pathname))deletePosts.push(request.url);
@@ -471,6 +472,140 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     }
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
   }
+  // The URL holds the search and filters: reload, links, Back, the sidebar, the language and sign-in all keep to it.
+  // Another user opens these pages, because they use up the merge check limit that later steps of browserdev need.
+  async function filtersInURL(title) {
+    const board=`${workspace}/board`;
+    const field=index=>`document.querySelector('#task-filters label:nth-of-type(${index}) select')`;
+    const search="document.querySelector('.search-box input')";
+    const query=()=>evaluate('Object.fromEntries(new URLSearchParams(location.search))');
+    const listed=`!!(${titleButton(title)})`;
+    const open=async path=>{
+      await evaluate('window.previousPage=true');
+      await send('Page.navigate',{url:`${origin}${path}`});
+      await waitFor("!window.previousPage&&document.readyState==='complete'");
+    };
+    // Selects a value and reports every value that the control shows while Next.js applies the new URL.
+    const choose=(index,value)=>evaluate(`(async()=>{const field=${field(index)};const set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set;set.call(field,${JSON.stringify(value)});field.dispatchEvent(new Event('change',{bubbles:true}));const seen=new Set();const end=performance.now()+600;while(performance.now()<end){seen.add(field.value);await new Promise(requestAnimationFrame);}return [...seen]})()`);
+    const shows=async(q,status,priority)=>waitFor(`${search}?.value===${JSON.stringify(q)}&&${field(1)}?.value===${JSON.stringify(status)}&&${field(2)}?.value===${JSON.stringify(priority)}`);
+
+    await login('owner');
+    await open(`${workspace}/overview`);
+    const section=name=>`document.querySelector('.sidebar-nav a[href*="/${name}"]')`;
+    await waitFor(`!!${section('board')}`);
+    await evaluate(`${section('board')}.click();true`);
+    await waitFor(`location.pathname===${JSON.stringify(board)}&&${listed}`);
+    await delay(1000);
+    pageReads.length=0;
+    const entries=await evaluate('history.length');
+    assert.deepEqual(await choose(1,'todo'),['todo'],'the status must not flash its old value');
+    assert.deepEqual(await choose(2,'medium'),['medium'],'the priority must not flash its old value');
+    const assignee=await evaluate(`[...${field(3)}.options].find(option=>option.text==='browserdev').value`);
+    assert.deepEqual(await choose(3,assignee),[assignee],'the assignee must not flash its old value');
+    await fill('.search-box input','updated');
+    await waitFor("new URLSearchParams(location.search).get('q')==='updated'");
+    await delay(1000);
+    assert.deepEqual(pageReads,[],'a filter must not load the page or the profile again');
+    assert.equal(await evaluate('history.length'),entries,'a filter must not add a history entry');
+    const filtered={repository:repositoryId,q:'updated',status:'todo',priority:'medium',assignee};
+    assert.deepEqual(await query(),filtered);
+    await waitFor(listed);
+    await shot('filters-board');
+
+    await evaluate('history.back();true');
+    await waitFor(`location.pathname==='${workspace}/overview'`);
+    await evaluate('history.forward();true');
+    await shows('updated','todo','medium');await waitFor(listed);
+    const link=await evaluate('location.pathname+location.search');
+    await open(link);
+    await shows('updated','todo','medium');await waitFor(listed);
+    await waitFor(`${field(3)}?.value===${JSON.stringify(assignee)}`);
+
+    // The server renders the page again after a language change.
+    await openTask(title);
+    await waitFor(`${detailStatus}==='todo'`);
+    pageReads.length=0;
+    await evaluate("document.querySelector('.locale-toggle').click();true");
+    await waitFor("document.querySelector('#tasks-title')?.textContent!=='Project board'");
+    for(let i=0;i<50&&!pageReads.length;i++)await delay(100);
+    assert.ok(pageReads.length,'a language change renders the page on the server');
+    await delay(1000);
+    assert.ok(await evaluate("!!document.querySelector('.task-detail')"),'the open task must stay open');
+    assert.deepEqual(await query(),filtered);
+    await evaluate("document.querySelector('.locale-toggle').click();true");
+    await waitFor("document.querySelector('#tasks-title')?.textContent==='Project board'");
+
+    // A click elsewhere while the search is still being typed.
+    await fill('.search-box input','late');
+    await evaluate(`${section('board')}.focus();${section('board')}.click();true`);
+    await shows('','','');
+    await delay(1000);
+    await shows('','','');
+    assert.deepEqual(await query(),{repository:repositoryId},'a sidebar click must clear the filters');
+    // The same link again, before Next.js has shown the new filter. The URL ends where it began.
+    await evaluate(`(()=>{const field=${field(2)};field.value='low';field.dispatchEvent(new Event('change',{bubbles:true}));${section('board')}.click();return true})()`);
+    await delay(1000);
+    await shows('','','');
+    assert.deepEqual(await query(),{repository:repositoryId});
+
+    // Thai text on My Tasks, which ignores the assignee.
+    const thai=`${workspace}/my-tasks?${new URLSearchParams({q:'งาน ทดสอบ',priority:'high',assignee:repositoryId,utm_source:'x'})}`;
+    await open(thai);
+    await shows('งาน ทดสอบ','','high');
+    assert.ok(await evaluate(`!(${listed})`));
+
+    // Sign-in returns to the link.
+    const signIn=async(name,path)=>{
+      loginName=name;
+      await send('Network.clearBrowserCookies');
+      await open(path);
+      assert.equal(await evaluate('location.pathname'),'/login');
+      await click('Continue with GitHub');
+      await waitFor(`location.pathname===${JSON.stringify(path.split('?')[0])}&&document.readyState==='complete'`);
+      loginName='';
+    };
+    await signIn('owner',thai);
+    await shows('งาน ทดสอบ','','high');
+    assert.deepEqual(await query(),{q:'งาน ทดสอบ',priority:'high'});
+    await signIn('owner',link);
+    await shows('updated','todo','medium');await waitFor(listed);
+    assert.deepEqual(await query(),filtered);
+    const taskId=await evaluate(`(${titleButton(title)}).id.replace('task-','')`);
+    await signIn('owner',`${board}?task=${taskId}`);
+    await waitFor(`!!document.querySelector('.task-detail')&&${detailStatus}==='todo'`);
+    // An expired session on the page offers a sign-in that comes back.
+    await open(link);await waitFor(listed);
+    await send('Network.clearBrowserCookies');
+    await choose(2,'low');
+    await waitFor("!!document.querySelector('.request-error a')");
+    const again=await evaluate("new URL(document.querySelector('.request-error a').href).searchParams.get('return_to')");
+    assert.equal(new URL(again,origin).searchParams.get('priority'),'low');
+    await open('/login?return_to=https%3A%2F%2Fattacker.invalid');
+    assert.equal(await evaluate("document.querySelector('input[name=return_to]').value"),'/workspaces');
+    await signIn('outsider',link);
+    await waitFor("!!document.querySelector('.request-error')");
+    assert.ok(await evaluate(`!document.body.innerText.includes(${JSON.stringify(title)})&&!document.querySelector('.task-card')`),'a person without access must not see workspace data');
+
+    await login('owner');
+    for(const [name,width,height,mobile] of layouts) {
+      await size(width,height,mobile);
+      await open(board);
+      await waitFor("!!document.querySelector('.filter-toggle')");
+      await evaluate("document.querySelector('.filter-toggle').focus();true");
+      await press('Enter',13,'\r');
+      await waitFor("!document.querySelector('#task-filters').hidden");
+      for(let i=0;i<10&&!await evaluate(`document.activeElement===${field(2)}`);i++)await press('Tab',9);
+      await press('ArrowDown',40);
+      await waitFor("new URLSearchParams(location.search).get('priority')==='urgent'");
+      await delay(500);
+      assert.ok(await evaluate(`document.activeElement===${field(2)}&&${field(2)}.value==='urgent'`),`${name}: focus must stay on the filter`);
+      assert.ok(await evaluate(fits),`${name}: filters overflow`);
+      await shot(`filters-${name}`);
+    }
+    await size(1280,800,false);
+    await login('browserdev');
+    await navigate(board);await openTask(title);
+  }
   try {
     await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
     await send('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'}]});
@@ -493,6 +628,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await fill('#task-title','Browser domain updated');
     await click('Save changes');
     await waitFor(`!!(${titleButton('Browser domain updated')})`);
+    await filtersInURL('Browser domain updated');
     await click('Create branch');
     await waitFor('document.querySelector("#branch-base")?.value==="main"');
     assert.equal(await evaluate('document.querySelector("#branch-repository")?.value'),repositoryId,'Task must use its bound repository');

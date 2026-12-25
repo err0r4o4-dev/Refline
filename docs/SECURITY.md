@@ -30,6 +30,8 @@ All repository-scoped operations also require the necessary GitHub access.
 ## Authentication
 
 - Validate OAuth state, exact registered callback and the verified GitHub identity. Use PKCE when supported by the selected flow. Restrict post-login redirect destinations.
+- After sign-in, redirect only to `/workspaces`, or to the board or My Tasks page of a workspace with known, valid parameters. The API and the frontend proxy check the destination and rebuild it from its parts, and the database checks its shape. Both test suites share `backend/internal/auth/testdata/return_paths.json`. Never log a destination.
+- The board search is part of the URL. It can appear in browser history, shared links and hosting request logs.
 - Generate cryptographically random opaque session tokens, persist only token hashes and rotate the session on login. Use Secure, HttpOnly cookies in HTTPS environments and appropriate SameSite settings.
 - Enforce a seven-day absolute session lifetime and a 24-hour idle timeout. Record activity at most once a minute, so an idle session can end up to one minute early but never late. Update activity only for a valid session, without extending the fixed absolute expiry or reviving expired or revoked sessions.
 - Return a fresh CSRF token through the authenticated session API, validate it on browser mutations, and check allowed Origin for unsafe requests.
@@ -106,7 +108,7 @@ Use TLS and suitable cookie configuration. Configure Cloudflare DNS initially an
 
 | Test area | Cases |
 | --- | --- |
-| Login/session | Invalid OAuth state, unauthenticated requests, seven-day absolute and 24-hour idle expiry, expired/revoked session, login rotation |
+| Login/session | Invalid OAuth state, unsafe return destination, unauthenticated requests, seven-day absolute and 24-hour idle expiry, expired/revoked session, login rotation |
 | CSRF/CORS | Missing or incorrect token, disallowed origin, legitimate same-origin mutation |
 | RBAC | Owner/Admin/Member/Viewer positive and negative cases, role escalation and last owner |
 | Tenant isolation | Cross-tenant task, branch, member, repo and activity ID attempts |

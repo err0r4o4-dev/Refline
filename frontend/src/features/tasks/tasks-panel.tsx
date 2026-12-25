@@ -11,7 +11,6 @@ import { RequestError } from '@/components/request-error';
 import { toast } from '@/components/toast';
 import { useLocale,useT } from '@/lib/i18n/provider';
 import { useActive } from '@/lib/use-active';
-import { useDebounced } from '@/lib/use-debounced';
 import { usePages } from '@/lib/use-pages';
 import { api,APIError,withCurrentSession,type Member,type PanelProps,type Repository } from '../auth/api';
 import { BranchNameDialog,type Suggestion,type SuggestionInput } from '../branches/branch-name-dialog';
@@ -23,7 +22,8 @@ import { MergeState } from './merge-state';
 import { MoveTaskDialog } from './move-task-dialog';
 import { PriorityBadge,StatusIcon,TaskTypeBadge } from './task-badges';
 import { TaskDialog } from './task-dialog';
-import { formatCardDate,formatDueDate,groupTasks,inactiveRepositoryKeys,localDay,needsDoneConfirmation,sortKeys,sortTasks,taskChanges,priorities,priorityKeys,statuses,taskStatusKeys,type Sort,type Status,type Task,type TaskFormInput,type TaskGroup,type TaskUpdate } from './task-model';
+import { noFilters,type TaskFilters } from './task-filters';
+import { formatCardDate,formatDueDate,groupTasks,inactiveRepositoryKeys,localDay,needsDoneConfirmation,sortKeys,sortTasks,taskChanges,priorities,priorityKeys,statuses,taskStatusKeys,type Priority,type Sort,type Status,type Task,type TaskFormInput,type TaskGroup,type TaskUpdate } from './task-model';
 import { useMergeChecks } from './use-merge-checks';
 
 type Editor={task?:Task;status?:Status};
@@ -37,8 +37,9 @@ function serverDetail(){return false;}
 
 const groupIcons:Record<TaskGroup['id'],IconName>={overdue:'info',today:'calendar',upcoming:'clock',unscheduled:'circle',completed:'check'};
 
-export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch:(search:string)=>void;repository:string;selectedRepository?:Repository;onRepositoryChange:(id:string)=>void;initialTask?:string;linkedTask?:Task}) {
-  const {workspaceId,profile,onProfile,role,mine,search,onSearch,repository:repo}=props;
+export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;onFilter:(change:Partial<TaskFilters>)=>void;repository:string;selectedRepository?:Repository;onRepositoryChange:(id:string)=>void;initialTask?:string;linkedTask?:Task}) {
+  const {workspaceId,profile,onProfile,role,mine,onFilter,repository:repo}=props;
+  const {q,status,priority,assignee}=props.filters;
   const t=useT();
   const {locale}=useLocale();
   const writable=role!=='viewer';
@@ -48,9 +49,6 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   const [sort,setSort]=useState<Sort>(mine?'due_date':'position');
   const [mobileStatus,setMobileStatus]=useState<Status>('todo');
   const [filtersOpen,setFiltersOpen]=useState(false);
-  const [priority,setPriority]=useState('');
-  const [status,setStatus]=useState<Status|''>('');
-  const [assignee,setAssignee]=useState('');
   const [editor,setEditor]=useState<Editor|null>(null);
   const [selected,setSelected]=useState<string|null>(props.initialTask??null);
   const [expanded,setExpanded]=useState(false);
@@ -63,9 +61,8 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
   const [dragged,setDragged]=useState<string|null>(null);
   const [retrying,setRetrying]=useState('');
   const present=useActive();
-  const term=useDebounced(search.trim());
   const query=new URLSearchParams({limit:'100'});
-  if(term)query.set('q',term);
+  if(q)query.set('q',q);
   if(repo)query.set('repository_id',repo);
   if(priority)query.set('priority',priority);
   if(status)query.set('status',status);
@@ -244,7 +241,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;search:string;onSearch
         <label className="toolbar-button"><Icon name="sort"/><select aria-label={t('tasks.sort')} value={sort} onChange={event=>setSort(event.target.value as Sort)}>{Object.entries(sortKeys).map(([value,key])=><option key={value} value={value}>{t(key)}</option>)}</select></label>
       </div>
     </div>
-    <div id="task-filters" className="task-filters" hidden={!filtersOpen}><label>{t('task.status')}<select value={status} onChange={event=>setStatus(event.target.value as Status|'')}><option value="">{t('tasks.allStatuses')}</option>{statuses.map(value=><option key={value} value={value}>{t(taskStatusKeys[value])}</option>)}</select></label><label>{t('task.priority')}<select value={priority} onChange={event=>setPriority(event.target.value)}><option value="">{t('tasks.allPriorities')}</option>{priorities.map(value=><option key={value} value={value}>{t(priorityKeys[value])}</option>)}</select></label>{!mine&&<label>{t('task.assignee')}<select value={assignee} onChange={event=>setAssignee(event.target.value)}><option value="">{t('tasks.allAssignees')}</option>{members.items.map(item=><option key={item.user.id} value={item.user.id}>{item.user.username}</option>)}</select></label>}<button type="button" className="secondary-button" onClick={()=>{setPriority('');setStatus('');setAssignee('');onSearch('');}}>{t('tasks.clearFilters')}</button></div>
+    <div id="task-filters" className="task-filters" hidden={!filtersOpen}><label>{t('task.status')}<select value={status} onChange={event=>onFilter({status:event.target.value as Status|''})}><option value="">{t('tasks.allStatuses')}</option>{statuses.map(value=><option key={value} value={value}>{t(taskStatusKeys[value])}</option>)}</select></label><label>{t('task.priority')}<select value={priority} onChange={event=>onFilter({priority:event.target.value as Priority|''})}><option value="">{t('tasks.allPriorities')}</option>{priorities.map(value=><option key={value} value={value}>{t(priorityKeys[value])}</option>)}</select></label>{!mine&&<label>{t('task.assignee')}<select value={assignee} onChange={event=>onFilter({assignee:event.target.value})}><option value="">{t('tasks.allAssignees')}</option>{assignee&&!members.items.some(item=>item.user.id===assignee)&&<option value={assignee}>{t('tasks.unknownMember')}</option>}{members.items.map(item=><option key={item.user.id} value={item.user.id}>{item.user.username}</option>)}</select></label>}<button type="button" className="secondary-button" onClick={()=>onFilter(noFilters)}>{t('tasks.clearFilters')}</button></div>
     <RequestError error={repositories.error} onRetry={repositories.refetch}/><RequestError error={members.error} onRetry={members.refetch}/>
     {repositories.hasNextPage&&<button className="secondary-button" onClick={()=>repositories.fetchNextPage()}>{t('tasks.loadMoreRepositories')}</button>}{members.hasNextPage&&<button className="secondary-button" onClick={()=>members.fetchNextPage()}>{t('tasks.loadMoreMembers')}</button>}
     {tasks.isPending?<LoadingState inline label={t('overview.loadingTasks')}/>:<p role="status" className="task-notice">{move.isPending&&t('tasks.moving')}</p>}

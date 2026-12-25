@@ -178,6 +178,12 @@ Open: the comparison with Vercel and Neon usage, production request times before
 
 **Acceptance** — the acceptance list in the design passes.
 
+## Board filters in the URL (2026-12-25)
+
+See the [design](superpowers/specs/2026-12-25-board-filters-in-url-design.md) and the [plan](superpowers/plans/2026-12-25-board-filters-in-url.md).
+
+Release migration 00019 first, then the API, then the frontend. The old API rejects the new sign-in destinations, so a frontend released first breaks sign-in from links. Undo in the reverse order. A sign-in to a board that is in progress during the undo fails, and the person signs in again. This can affect sign-ins started in the last 10 minutes.
+
 ## Review focus
 
 | Risk | Owning phase and test |

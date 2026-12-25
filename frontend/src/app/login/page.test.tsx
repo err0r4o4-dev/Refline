@@ -73,3 +73,28 @@ it('still redirects a signed-in user with an unknown error code',async()=>{
   vi.stubGlobal('fetch',vi.fn(async()=>Response.json({})));
   await expect(Login({searchParams:Promise.resolve({error:'constructor'})})).rejects.toThrow('redirect:/workspaces');
 });
+
+const board='/workspaces/019abc00-0000-7000-8000-000000000002/board?q=login';
+const destination=()=>document.querySelector<HTMLInputElement>('input[name="return_to"]')?.value;
+
+it.each([
+  [board,board],
+  [undefined,'/workspaces'],
+  ['https://attacker.invalid','/workspaces'],
+  ['//attacker.invalid','/workspaces'],
+  [[board,board],'/workspaces'],
+])('returns to a safe page for %j',async(return_to,expected)=>{
+  const {unmount}=render(await Login({searchParams:Promise.resolve({return_to})}));
+  expect(destination()).toBe(expected);
+  unmount();
+  session.value='valid';
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({})));
+  await expect(Login({searchParams:Promise.resolve({return_to})})).rejects.toThrow(`redirect:${expected}`);
+});
+
+it('keeps the destination while the user authorizes GitHub again',async()=>{
+  session.value='valid';
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({})));
+  render(await Login({searchParams:Promise.resolve({reauthorize:'1',return_to:board})}));
+  expect(destination()).toBe(board);
+});

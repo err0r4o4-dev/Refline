@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { forwardBrowserAPI } from './auth-proxy';
+import { pageDestination } from './return-path';
 
 const origin = 'http://api:8080';
 describe('browser API forwarding', () => {
@@ -99,6 +100,29 @@ describe('browser API forwarding', () => {
       expect(response.headers.get('location')).toBe('/login?error=oauth_failed');
       expect(response.headers.get('cache-control')).toContain('no-store');
     }
+  });
+
+  const workspace='/workspaces/019abc00-0000-7000-8000-000000000002';
+  const redirected=async(path:string[],location:string)=>{
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location}}));
+    return (await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/${path.join('/')}`),path,origin,fetcher)).headers.get('location');
+  };
+  it('completes a sign-in on a board',async()=>{
+    expect(await redirected(['auth','github','callback'],`${workspace}/board?q=login`)).toBe(`${workspace}/board?q=login`);
+  });
+  it.each([`${workspace}/settings`,`${workspace}/board?next=x`,'//attacker.invalid'])('refuses the sign-in destination %s',async location=>{
+    expect(await redirected(['auth','github','callback'],location)).toBe('/login?error=oauth_failed');
+  });
+  it('never treats a board as a login start',async()=>{
+    expect(await redirected(['auth','github'],`${workspace}/board`)).toBe('/login?error=oauth_failed');
+  });
+  it('forwards the longest Thai search in a destination',async()=>{
+    const id='019abc00-0000-7000-8000-000000000003';
+    const destination=pageDestination(`${workspace}/my-tasks`,new URLSearchParams({q:'ง'.repeat(160),repository:id,task:id,status:'in_progress',priority:'medium'}))!;
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'https://github.com/login/oauth/authorize?state=x'}}));
+    const response=await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/auth/github?${new URLSearchParams({return_to:destination})}`),['auth','github'],origin,fetcher);
+    expect(response.headers.get('location')).toContain('https://github.com/');
+    expect(new URL(String(fetcher.mock.calls[0][0])).searchParams.get('return_to')).toBe(destination);
   });
 
   it('passes only the prefixed cookies used over HTTPS',async()=>{

@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"errors"
 	"time"
 )
 
@@ -51,13 +50,4 @@ func validCSRF(key []byte, session, token, origin, expectedOrigin string) bool {
 
 func pkceVerifier(key []byte, state string) string {
 	return deriveToken(key, "oauth-pkce", state)
-}
-
-func returnPath(value string) (string, error) {
-	switch value {
-	case "", "/", "/workspaces":
-		return "/workspaces", nil
-	default:
-		return "", errors.New("invalid return path")
-	}
 }

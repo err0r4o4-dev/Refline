@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { Profile } from '@/features/auth/api';
+import { signInPath } from '@/lib/return-path';
 import { readServerConfig } from '@/lib/server-config';
 
 // Returns undefined when the API is unavailable.
@@ -27,11 +28,12 @@ export async function hasSession():Promise<boolean> {
 
 // Redirects to sign-in without a valid session. Returns 'limited' for a user over the request limit, and undefined when the
 // API is unavailable. Neither may redirect to sign-in, because that page sends a signed-in user back.
-export async function loadProfile():Promise<Profile|'limited'|undefined> {
+// Sign-in returns to the destination, which must come from pageDestination.
+export async function loadProfile(destination:string|null=null):Promise<Profile|'limited'|undefined> {
   const session=await sessionCookie();
-  if (!session) redirect('/login');
+  if (!session) redirect(signInPath(destination));
   const response=await requestProfile(session);
-  if (response?.status===401) redirect('/login');
+  if (response?.status===401) redirect(signInPath(destination));
   if (response?.status===429) return 'limited';
   if (!response?.ok) return undefined;
   return await response.json() as Profile;

@@ -672,6 +672,7 @@ export const th:Record<MessageKey,string>={
   'tasks.allStatuses':'ทุกสถานะ',
   'tasks.allPriorities':'ทุกระดับความสำคัญ',
   'tasks.allAssignees':'ทุกคน',
+  'tasks.unknownMember':'ไม่พบชื่อสมาชิก',
   'tasks.clearFilters':'ล้างตัวกรอง',
   'tasks.loadMoreRepositories':'โหลด repository เพิ่ม',
   'tasks.loadMoreMembers':'โหลดสมาชิกเพิ่ม',

@@ -38,15 +38,15 @@ function browser() {
       if (result?.csrf_token) csrf=result.csrf_token;
       return {result,status:response.status,location:response.headers.get('location')};
     },
-    async login(name) {
-      const begin=await this.request('GET','/auth/github',302);
+    async login(name,destination) {
+      const begin=await this.request('GET',`/auth/github${destination?`?${new URLSearchParams({return_to:destination})}`:''}`,302);
       const redirect=new URL(begin.location);
       assert.equal(redirect.origin,'https://github.com');
       assert.equal(redirect.pathname,'/login/oauth/authorize');
       const state=redirect.searchParams.get('state');
       assert.ok(state);
       const callback=await this.request('GET',`/auth/github/callback?code=${encodeURIComponent(name)}&state=${encodeURIComponent(state)}`,302);
-      assert.equal(callback.location,'/workspaces');
+      assert.equal(callback.location,destination??'/workspaces');
       return (await this.request('GET','/me',200)).result;
     }
   };
@@ -77,6 +77,7 @@ function browser() {
   const space=(await owner.request('POST','/workspaces',201,{body:createBody})).result;
   assert.equal(space.github_managed,true);
   const base=`/workspaces/${space.id}`;
+  await browser().login('owner',`${base}/board?q=%E0%B8%87%E0%B8%B2%E0%B8%99&status=todo`);
   await owner.request('GET','/workspaces',200);
   const devSpaces=(await dev.request('GET','/workspaces',200)).result;
   assert.equal(devSpaces.items.find(item=>item.id===space.id).role,'member');

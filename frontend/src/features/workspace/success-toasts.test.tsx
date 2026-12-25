@@ -12,6 +12,7 @@ import { WorkspaceInvitations } from '../members/workspace-invitations';
 import { RepositoriesPanel } from '../repository/repositories-panel';
 import { NewTaskButton } from '../tasks/new-task-button';
 import { TasksPanel } from '../tasks/tasks-panel';
+import { noFilters } from '../tasks/task-filters';
 import { WorkspaceDetails } from './workspace-details';
 
 const user={id:'user',github_id:'1',username:'owner',avatar_url:null};
@@ -43,7 +44,7 @@ function show(panel:ReactNode){render(<QueryClientProvider client={new QueryClie
 async function press(name:string|RegExp){fireEvent.click(await screen.findByRole('button',{name}));}
 async function confirm(title:string,name:string){fireEvent.click(within(await screen.findByRole('dialog',{name:title})).getByRole('button',{name}));}
 async function toasted(text:string){return (await screen.findByText(text)).closest<HTMLElement>('.toast')!;}
-const board=<TasksPanel {...props} mine={false} search="" onSearch={vi.fn()} repository="repo" onRepositoryChange={vi.fn()}/>;
+const board=<TasksPanel {...props} mine={false} filters={noFilters} onFilter={vi.fn()} repository="repo" onRepositoryChange={vi.fn()}/>;
 
 it('confirms a removed member',async()=>{
   show(<MembersPanel {...props}/>);

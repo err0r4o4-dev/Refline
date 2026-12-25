@@ -1,6 +1,6 @@
 # Board search and filters in the URL
 
-Status: approved by the user on 2026-12-25, including the proposed items. Not implemented yet. See the [plan](../plans/2026-12-25-board-filters-in-url.md).
+Status: approved by the user on 2026-12-25, including the proposed items. Implemented and independently reviewed, not released. See the [plan](../plans/2026-12-25-board-filters-in-url.md).
 
 Items marked **(proposed)** were decided by the author and approved by the user.
 

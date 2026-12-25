@@ -483,6 +483,49 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 		cookie := &http.Cookie{Name: "refline_oauth", Value: browser}
 		assertLoginError(request("GET", "/api/v1/auth/github/callback?"+test.query+"&state="+state, "", cookie, "", ""), test.code)
 	}
+	t.Run("sign-in destination", func(t *testing.T) {
+		board := "/workspaces/019abc00-0000-7000-8000-000000000002/board"
+		destination := board + "?q=%E0%B8%87%E0%B8%B2%E0%B8%99&status=todo"
+		begin := func(path string) (string, string) {
+			t.Helper()
+			location, browser, err := service.Begin(ctx, path)
+			if err != nil {
+				t.Fatalf("destination was not stored: %v", err)
+			}
+			parsed, err := url.Parse(location)
+			if err != nil || strings.Contains(location, "board") {
+				t.Fatal("invalid provider URL, or it reveals the destination")
+			}
+			return parsed.Query().Get("state"), browser
+		}
+		state, browser := begin(destination)
+		done := request("GET", "/api/v1/auth/github/callback?code=first&state="+state, "", &http.Cookie{Name: "refline_oauth", Value: browser}, "", "")
+		if done.Code != 302 || done.Header().Get("Location") != destination {
+			t.Fatalf("callback = %d %q", done.Code, done.Header().Get("Location"))
+		}
+		for _, path := range []string{"https://attacker.invalid", "//attacker.invalid", "/workspaces/019abc00-0000-7000-8000-000000000002/settings", board + "#x", board + "\n", board + "?q=" + strings.Repeat("a", 2048)} {
+			_, err := pool.Exec(ctx, "INSERT INTO oauth_states(state_hash,browser_hash,return_path,expires_at) VALUES(sha256($1::text::bytea),sha256($1::text::bytea),$1,now()+interval '1 minute')", path)
+			if !violates(err, "23514", "oauth_states_return_path_check") {
+				t.Errorf("database accepted %.80q: %v", path, err)
+			}
+		}
+		if _, err := pool.Exec(ctx, "DELETE FROM oauth_states"); err != nil {
+			t.Fatal(err)
+		}
+		begin(destination)
+		begin("/workspaces")
+		if _, err := provider.DownTo(ctx, 18); err != nil {
+			t.Fatalf("migration down failed: %v", err)
+		}
+		var rows int
+		var kept string
+		if err := pool.QueryRow(ctx, "SELECT count(*), min(return_path) FROM oauth_states").Scan(&rows, &kept); err != nil || rows != 1 || kept != "/workspaces" {
+			t.Errorf("after the rollback: %d rows, %q, %v", rows, kept, err)
+		}
+		if _, err := provider.Up(ctx); err != nil {
+			t.Fatalf("migration did not apply again: %v", err)
+		}
+	})
 	if _, err := workspaces.Create(ctx, uuid.Must(uuid.NewV7()), workspace.CreateInput{Name: "rollback", Slug: "rollback"}); !violates(err, "23503", "workspace_members_user_id_fkey") {
 		t.Fatal("nonexistent owner create succeeded")
 	}
