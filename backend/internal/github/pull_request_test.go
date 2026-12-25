@@ -22,7 +22,7 @@ const headSHA = "0123456789abcdef0123456789abcdef01234567"
 
 func pullJSON(change string) string {
 	body := map[string]any{"number": 7, "state": "open", "merged": false, "mergeable": nil, "updated_at": "2026-12-23T00:00:00Z", "merge_commit_sha": strings.Repeat("a", 40),
-		"commits": 2, "changed_files": 3, "head": map[string]any{"ref": "feature/x", "sha": headSHA, "repo": map[string]any{"id": 101}}, "base": map[string]any{"ref": "main"}}
+		"commits": 2, "changed_files": 3, "head": map[string]any{"ref": "feature/x", "sha": headSHA, "repo": map[string]any{"id": 101}}, "base": map[string]any{"ref": "main", "repo": map[string]any{"id": 101}}}
 	if change != "" {
 		if err := json.Unmarshal([]byte(change), &body); err != nil {
 			panic(err)
@@ -257,6 +257,51 @@ func TestMergedPullRequest(t *testing.T) {
 	}
 	if _, err := find(func(string) (string, bool) { return "[" + item(9, day, "null") + "]", true }); !errors.Is(err, apperr.ProviderUnavailable) {
 		t.Fatal("an endless list must not read as not merged", err)
+	}
+}
+
+// The head filter names an owner, not a repository, so a fork in the same organization can match it.
+func TestPullRequestListsSkipForks(t *testing.T) {
+	const at = "2026-12-23T01:00:00Z"
+	fork := func(number int, state, merged string) string {
+		return pullJSON(fmt.Sprintf(`{"number":%d,"state":"%s","created_at":"%s","merged_at":%s,"head":{"ref":"feature/x","sha":"%s","repo":{"id":202}}}`, number, state, at, merged, headSHA))
+	}
+	deleted := pullJSON(fmt.Sprintf(`{"number":10,"state":"closed","created_at":"%s","merged_at":"%s","head":{"ref":"feature/x","sha":"%s","repo":null}}`, at, at, headSHA))
+	own := func(state, merged string) string {
+		return pullJSON(fmt.Sprintf(`{"state":"%s","created_at":"%s","merged_at":%s}`, state, at, merged))
+	}
+	for name, test := range map[string]struct {
+		forks, own string
+		read       func(*API) (int64, error)
+	}{
+		"merged": {fork(9, "closed", `"`+at+`"`) + "," + deleted, own("closed", `"`+at+`"`), func(api *API) (int64, error) {
+			pull, err := api.MergedPullRequest(context.Background(), "token", "acme", "api", "feature/x", "main", time.Time{})
+			return pull.Number, err
+		}},
+		"latest": {fork(9, "open", "null") + "," + deleted, own("closed", "null"), func(api *API) (int64, error) {
+			pull, err := api.LatestPullRequest(context.Background(), "token", "acme", "api", "feature/x", "main")
+			return pull.Number, err
+		}},
+		"open": {fork(9, "open", "null"), own("open", "null"), func(api *API) (int64, error) {
+			pull, err := api.FindOpenPullRequest(context.Background(), "token", "acme", "api", "feature/x", "main")
+			return pull.Number, err
+		}},
+	} {
+		read := func(list string) (int64, error) {
+			return test.read(apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				if number, single := strings.CutPrefix(r.URL.Path, "/repos/acme/api/pulls/"); single {
+					io.WriteString(w, pullJSON(`{"number":`+number+`}`))
+					return
+				}
+				io.WriteString(w, "["+list+"]")
+			}))
+		}
+		if number, err := read(test.forks + "," + test.own); err != nil || number != 7 {
+			t.Errorf("%s behind a fork = %d, %v", name, number, err)
+		}
+		if number, err := read(test.forks); !errors.Is(err, apperr.ProviderNotFound) {
+			t.Errorf("%s only in a fork = %d, %v", name, number, err)
+		}
 	}
 }
 

@@ -159,7 +159,9 @@ Implemented on 2026-12-25 and verified with fake providers only ([evidence](docs
 - [x] Task 6 (approved): migration 00018 lets a deleted branch's name be used again
 - [x] Authorized independent review (2026-12-25, reading only): no critical finding. The important finding and five minor ones are fixed, and the fixes were not reviewed again
 - [x] Show a merge in the dialog and on the card when a later pull request was closed
-- [ ] Decide on the last open minor finding: with more than 100 unmerged commits, the dialog lists the oldest 100
+- [x] Second independent review (2026-12-25, reading only): no critical finding. The important finding and three minor ones are fixed with tests ([result](docs/PHASE_10_REVIEW.md#second-independent-review)). The fixes were not reviewed again
+- [ ] Decide on two open minor findings of the second review: a reopened older pull request that is merged last can cause a wrong refusal, because the merge with the highest number counts, and the dialog does not name the creator while the member list is incomplete
+- [ ] Decide on the last open minor finding of the first review: with more than 100 unmerged commits, the dialog lists the oldest 100
 - [ ] Delete one empty and one unmerged branch live
 
 ### Step 5 — Discord and Slack notifications
@@ -169,7 +171,7 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 - [x] Let Owner/Admin add a Discord or Slack webhook URL in Settings, stored encrypted and masked, with a test button
 - [x] Notify on selected events (merged, conflict, CI failed), off by default, with limited retries that never block a merge
 - [x] Reject webhook destinations other than Discord and Slack
-- [ ] Subscribe the GitHub App to `Check suite` events, apply migrations 00012 to 00016 before deploying, and send a live test to Discord and Slack
+- [ ] Subscribe the GitHub App to `Check suite` events, apply migrations 00012 to 00019 before deploying, and send a live test to Discord and Slack
 
 ### UI and API audit follow-up (2026-12-24)
 

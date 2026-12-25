@@ -364,6 +364,83 @@ func TestBranchDeletionDisposable(t *testing.T) {
 		}
 	})
 
+	// store records a pull request that GitHub added last, as an earlier event reported it.
+	store := func(id uuid.UUID, state string) {
+		f.exec(`INSERT INTO pull_requests(id,workspace_id,branch_id,repository_id,number,state,head_sha,provider_updated_at)
+			SELECT uuidv7(),workspace_id,id,repository_id,$2,$3,$4,now()-interval '1 hour' FROM branches WHERE id=$1`, id, f.pulls.next, state, refSHA)
+	}
+	t.Run("an older merge does not hide a newer open pull request", func(t *testing.T) {
+		// The newer one is unknown, or was moved to another base and back, which sends no event.
+		for _, known := range []bool{false, true} {
+			id := merged(t)
+			github(id, func(pull *repository.PullRequest) { pull.HeadSHA = refSHA })
+			number := f.pulls.next
+			if known {
+				store(id, "closed")
+			}
+			setRef(id, refSHA)
+			if view := f.view(t, id); view.Branch.PullRequest.Number != number || view.Branch.PullRequest.State != "open" || view.Mergeability != "clean" || view.HeadSHA != refSHA || view.Changes == nil {
+				t.Fatalf("view with known=%t = %+v, %+v", known, view, view.Branch.PullRequest)
+			}
+			result, _, err := f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "merge", refSHA)
+			if err != nil || result.Action.Status != "succeeded" || result.Branch.PullRequest.Number != number || f.events(id, "branch.merged") != 2 {
+				t.Fatalf("merge = %+v, %v", result, err)
+			}
+		}
+	})
+
+	t.Run("a deletion notices a newer open pull request behind a merge", func(t *testing.T) {
+		id := merged(t)
+		github(id, func(pull *repository.PullRequest) { pull.HeadSHA = refSHA })
+		setRef(id, refSHA)
+		_, err := remove(id)
+		wantCode(t, err, "branch_in_use")
+		kept(t, id)
+	})
+
+	t.Run("a deletion records a newer merge whose event was lost", func(t *testing.T) {
+		for _, laterClosed := range []bool{false, true} {
+			id := merged(t)
+			github(id, func(pull *repository.PullRequest) {
+				pull.Open, pull.Merged, pull.MergeSHA, pull.MergedAt, pull.HeadSHA = false, true, mergeSHA, time.Now(), refSHA
+			})
+			number := f.pulls.next
+			if laterClosed {
+				github(id, func(pull *repository.PullRequest) { pull.Open, pull.HeadSHA = false, refSHA })
+			}
+			setRef(id, refSHA)
+			// The dialog still shows the first merge, so the user has not seen the commits of the second one.
+			_, err := remove(id)
+			wantCode(t, err, "branch_has_new_commits")
+			kept(t, id)
+			if single, err := f.creation.Get(f.ctx, f.viewer.id, id); err != nil || single.PullRequest.Number != number || single.PullRequest.HeadSHA != refSHA {
+				t.Fatalf("branch = %+v, %v", single.PullRequest, err)
+			}
+			if result, _, err := f.service.Delete(f.ctx, f.member.id, id, uuid.New(), refSHA, ""); err != nil || result.Action.Status != "succeeded" || f.events(id, "branch.merged") != 2 {
+				t.Fatalf("delete = %+v, %v", result, err)
+			}
+		}
+	})
+
+	t.Run("the view follows the merge when a newer pull request is no longer open", func(t *testing.T) {
+		for name, edit := range map[string]func(*repository.PullRequest){
+			"closed":     func(pull *repository.PullRequest) { pull.Open = false },
+			"other base": func(pull *repository.PullRequest) { pull.BaseBranch = "release" },
+		} {
+			for _, changes := range []bool{true, false} {
+				id := merged(t)
+				github(id, func(pull *repository.PullRequest) { pull.HeadSHA = refSHA })
+				store(id, "open")
+				setRef(id, refSHA)
+				f.pulls.change(f.pulls.next, edit)
+				view, err := f.service.View(f.ctx, f.viewer.id, id, changes)
+				if err != nil || view.Branch.PullRequest.State != "merged" || view.HeadSHA != headSHA || view.Mergeability != "none" || view.Changes != nil {
+					t.Fatalf("%s with changes=%t = %+v, %v", name, changes, view, err)
+				}
+			}
+		}
+	})
+
 	t.Run("a pull request that arrives during the request stops the deletion", func(t *testing.T) {
 		store := func(id uuid.UUID, state string) {
 			f.exec(`INSERT INTO pull_requests(id,workspace_id,branch_id,repository_id,number,state,head_sha,merged_at,provider_updated_at)

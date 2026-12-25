@@ -61,7 +61,7 @@ func (s *MergeService) merged(ctx context.Context, q *sqlc.Queries, row sqlc.Bra
 func (s *MergeService) missedMerge(ctx context.Context, b *subject) (*sqlc.PullRequest, error) {
 	found, err := s.provider.MergedPullRequest(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName, b.row.BaseBranch, b.row.CreatedAt.Add(-clockTolerance))
 	if errors.Is(err, apperr.ProviderNotFound) {
-		return nil, nil
+		return s.merged(ctx, s.q, b.row)
 	}
 	if err != nil {
 		return nil, denied(err)
@@ -116,14 +116,8 @@ func (s *MergeService) Delete(ctx context.Context, actor, id, key uuid.UUID, hea
 	}
 	if stored == nil || stored.State == "closed" {
 		// A merge whose event was lost must not be treated as unmerged work.
-		found, err := s.discover(ctx, b, stored)
-		if err != nil {
+		if _, err := s.discover(ctx, b, stored); err != nil {
 			return ActionResult{}, false, err
-		}
-		if found != nil {
-			if _, _, err := s.record(ctx, b, nil, outcome{pull: found}); err != nil {
-				return ActionResult{}, false, err
-			}
 		}
 	}
 	pull, err := s.merged(ctx, s.q, b.row)
@@ -135,16 +129,26 @@ func (s *MergeService) Delete(ctx context.Context, actor, id, key uuid.UUID, hea
 			return ActionResult{}, false, err
 		}
 	}
+	current, err := s.head(ctx, b)
+	if err != nil {
+		return ActionResult{}, false, err
+	}
+	present := current != ""
+	if pull != nil && present && current != pull.HeadSha {
+		// A later pull request can use or have merged the newer commits, and its events can be lost as well.
+		if _, err := s.discover(ctx, b, pull); err != nil {
+			return ActionResult{}, false, err
+		}
+		if pull, err = s.missedMerge(ctx, b); err != nil {
+			return ActionResult{}, false, err
+		}
+	}
 	expected, moved := head, errBranchChanged
 	if pull != nil {
 		moved = errNewCommits
-		if pull.HeadSha != head {
-			return ActionResult{}, false, moved
-		}
 	}
-	present, err := s.remaining(ctx, b, head, moved)
-	if err != nil {
-		return ActionResult{}, false, err
+	if (present && current != head) || (pull != nil && pull.HeadSha != head) {
+		return ActionResult{}, false, moved
 	}
 	if pull == nil && !present {
 		expected = "" // Nothing was compared, so a branch that comes back must stay.

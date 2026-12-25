@@ -18,8 +18,9 @@ type ActionResult=components['schemas']['BranchActionResult'];
 type MergeView=components['schemas']['MergeView'];
 type BranchDelete=components['schemas']['BranchDelete'];
 
-// The commits that the user saw are no longer the ones that a deletion would discard.
-const outdated=(code?:string|null)=>code==='branch_changed'||code==='unmerged_commits';
+// The branch on GitHub is no longer what the user saw.
+const outdatedCodes=['branch_changed','unmerged_commits','branch_has_new_commits','branch_in_use','branch_not_ready'];
+const outdated=(code?:string|null)=>!!code&&outdatedCodes.includes(code);
 
 // creator is set only when another member created the branch.
 export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,onDismiss}:{branch:BranchOperation;creator?:string;profile:Profile;onProfile:(profile:Profile)=>void;onChanged:()=>Promise<void>;onDismiss:()=>void}) {
@@ -28,6 +29,10 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState<Error|null>(null);
   const [name,setName]=useState('');
+  // A merged branch needs no reading until the server refuses its deletion.
+  const [stale,setStale]=useState(false);
+  // The merged head that lacks commits of the branch. Repeating its deletion would be refused again.
+  const [refusedHead,setRefusedHead]=useState<string|null>(null);
   const pending=useRef(false);
   // A request without an answer may have been applied, so repeating it must reuse its key and body.
   const attempt=useRef<{body:BranchDelete;key:string}|null>(null);
@@ -44,12 +49,13 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
   const merged=pull?.state==='merged';
   const inUse=!!view&&(pull?.state==='open'||view.mergeability==='retargeted');
   const gone=!!view&&!merged&&!view.head_sha;
-  const head=merged?pull.head_sha:view&&(view.head_sha||branch.remote_sha);
+  const head=merged?(view||!stale)&&pull.head_sha:view&&(view.head_sha||branch.remote_sha);
   // Commits that cannot be counted are treated as lost.
   const discards=!!view&&!merged&&!inUse&&!gone&&view.changes?.total_commits!==0;
   const total=view?.changes?.total_commits??0;
   const phase=view?.branch.deleted_at?'deleted':state!=='confirm'?state:inUse?'in-use':head?'confirm':'loading';
-  const ready=phase==='confirm'&&(!discards||name===branch.branch_name);
+  const blocked=phase==='confirm'&&merged&&head===refusedHead;
+  const ready=phase==='confirm'&&!blocked&&(!discards||name===branch.branch_name);
 
   // Reading the commits can discover a merge, a pull request or a finished deletion, so the card behind the dialog needs it too.
   useEffect(()=>{
@@ -59,11 +65,13 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
   },[view]);
 
   // Swapping the content can remove the focused control. Keep keyboard users inside, at the new state.
-  useEffect(()=>{if(phase==='unresolved'||phase==='deleted'||(phase!=='loading'&&document.activeElement===document.body))status.current?.focus();},[phase]);
+  useEffect(()=>{if(blocked||phase==='unresolved'||phase==='deleted'||(phase!=='loading'&&document.activeElement===document.body))status.current?.focus();},[phase,blocked]);
 
-  async function reload() {
-    setName('');
-    await query.refetch();
+  async function reload(code?:string|null) {
+    setName('');setStale(true);
+    const {data}=await query.refetch();
+    // Without a merge on screen, the server found one that lacks the commits that the user saw.
+    if(code==='branch_has_new_commits')setRefusedHead(merged?pull.head_sha:data?.branch.pull_request?.head_sha??null);
   }
 
   async function submit() {
@@ -82,22 +90,22 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
       if(action.status==='failed')setError(explain(new APIError(409,'merge.error.github_rejected',action.error_code??'')));
       setState(action.status==='succeeded'?'deleted':action.status==='failed'?'confirm':'unresolved');
       await onChanged();
-      if(action.status==='failed'&&outdated(action.error_code))await reload();
+      if(action.status==='failed'&&outdated(action.error_code))await reload(action.error_code);
     }catch(reason){
       // The API answers 4xx before it starts an attempt, so the next click is a new one.
       if(reason instanceof APIError&&reason.status<500&&state==='confirm'){
         attempt.current=null;
         // The branch may have changed on GitHub, or was deleted already.
         if(reason.status===409)await onChanged();
-        // The server can find a merge that the loaded commits did not show.
-        if(outdated(reason.code)||(!merged&&reason.code==='branch_has_new_commits'))await reload();
+        if(outdated(reason.code))await reload(reason.code);
       }
       setError(explain(reason));
     }finally{pending.current=false;setBusy(false);}
   }
 
   const spinner=<span className="button-spinner" aria-hidden="true"/>;
-  const failure=phase==='loading'?query.isFetching?null:query.error&&explain(query.error):error;
+  // These states already say why the deletion was refused.
+  const failure=phase==='loading'?query.isFetching?null:query.error&&explain(query.error):phase==='in-use'||phase==='deleted'?null:error;
   const message=phase==='unresolved'?t('merge.unconfirmed')
     :phase==='deleted'?t('deleteBranch.deleted')
     :phase==='in-use'?t('merge.error.branch_in_use')

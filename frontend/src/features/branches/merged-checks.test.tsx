@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient,QueryClientProvider,useQuery } from '@tanstack/react-query';
 import { act,cleanup,fireEvent,render,screen } from '@testing-library/react';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import type { components } from '@/lib/api-types';
@@ -12,10 +12,12 @@ const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',re
 const ci=(state:Checks['state'],denied=false):Checks=>({state,denied,total:state==='none'||state==='unavailable'?0:1,items:state==='none'||state==='unavailable'?[]:[{name:'build',state,url:'https://github.com/acme/api/actions/runs/1',provider:'github_actions'}]});
 
 let replies:(Checks|null|Error|Response)[];
+let current:BranchOperation;
+const refreshed=vi.fn(async()=>[]);
 const fetcher=vi.fn<typeof fetch>();
 beforeEach(()=>{
   vi.useFakeTimers();vi.setSystemTime(Date.parse(mergedAt)+minute);
-  fetcher.mockReset();
+  fetcher.mockReset();refreshed.mockClear();current=branch;
   // The last reply repeats, so a test lists only the replies that differ.
   fetcher.mockImplementation(async input=>{
     if(input==='/api/v1/workspaces/github/installation-url')return Response.json({url:'https://github.com/apps/refline-test/installations/new'});
@@ -23,16 +25,17 @@ beforeEach(()=>{
     const reply=replies.length>1?replies.shift():replies[0];
     if(reply instanceof Error)throw reply;
     if(reply instanceof Response)return reply.clone();
-    return Response.json({branch,action:null,head_sha:'sha',mergeability:'none',methods:[],changes:null,checks:reply});
+    return Response.json({branch:current,action:null,head_sha:'sha',mergeability:'none',methods:[],changes:null,checks:reply});
   });
   vi.stubGlobal('fetch',fetcher);
 });
 afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();});
 
+function List() {useQuery({queryKey:['branch-operations','user','space','task'],queryFn:refreshed});return null;}
 const pass=(time:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(time);});
 async function show(...next:typeof replies) {
   replies=next;
-  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><BranchOperationCard branch={branch} userId="user"/></QueryClientProvider>);
+  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><List/><BranchOperationCard branch={branch} userId="user"/></QueryClientProvider>);
   await pass(50);
 }
 
@@ -86,6 +89,23 @@ it('leads to the approval page when the App may not read CI',async()=>{
 it('shows nothing when the merge commit is unknown',async()=>{
   await show(null);
   expect(screen.queryByText('CI on develop after the merge')).toBeNull();
+});
+
+it.each([
+  ['open',{number:8,state:'open' as const}],
+  ['merged',{number:8,state:'merged' as const}],
+])('refreshes the card instead of showing CI of a newer pull request that is %s',async(_,newer)=>{
+  current={...branch,pull_request:{...branch.pull_request!,...newer}};
+  await show(ci('running'));
+  expect(screen.queryByText('Running')).toBeNull();
+  expect(refreshed).toHaveBeenCalledTimes(2);
+  await pass(minute);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('does not refresh the card for its own merge',async()=>{
+  await show(ci('passed'));
+  expect(refreshed).toHaveBeenCalledTimes(1);
 });
 
 it('waits 5 minutes after a 429 response, then continues',async()=>{

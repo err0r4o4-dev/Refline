@@ -123,7 +123,8 @@ func (s *MergeService) reconcile(ctx context.Context, b *subject) error {
 	return err
 }
 
-// discover finds a pull request that was opened on GitHub when its webhook event did not arrive.
+// discover finds and records a pull request that was opened on GitHub when its webhook event did not arrive.
+// A closed one says nothing new about a branch that was merged.
 func (s *MergeService) discover(ctx context.Context, b *subject, stored *sqlc.PullRequest) (*repository.PullRequest, error) {
 	found, err := s.provider.LatestPullRequest(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName, b.row.BaseBranch)
 	if errors.Is(err, apperr.ProviderNotFound) {
@@ -133,8 +134,11 @@ func (s *MergeService) discover(ctx context.Context, b *subject, stored *sqlc.Pu
 		return nil, denied(err)
 	}
 	// An older pull request belongs to an earlier branch with the same name.
-	if !b.matches(found) || found.CreatedAt.Add(clockTolerance).Before(b.row.CreatedAt) || (stored != nil && !found.Open && found.Number <= stored.Number) {
+	if !b.matches(found) || found.CreatedAt.Add(clockTolerance).Before(b.row.CreatedAt) || (stored != nil && !found.Open && (found.Number <= stored.Number || stored.State == "merged" && !found.Merged)) {
 		return nil, nil
+	}
+	if _, _, err := s.record(ctx, b, nil, outcome{pull: &found}); err != nil {
+		return nil, err
 	}
 	return &found, nil
 }
@@ -160,17 +164,18 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 	if err != nil {
 		return MergeView{}, err
 	}
-	if changes && b.row.Status == "created" && !b.row.DeletedAt.Valid && (stored == nil || stored.State == "closed") {
+	// A merge does not end the search, because the branch can have a newer pull request.
+	if changes && b.row.Status == "created" && !b.row.DeletedAt.Valid && (stored == nil || stored.State != "open") {
 		found, err := s.discover(ctx, b, stored)
 		// Changes stay visible without the pull request permission.
 		if err != nil && !errors.Is(err, errPermission) {
 			return MergeView{}, err
 		}
 		if found != nil {
-			if _, stored, err = s.record(ctx, b, nil, outcome{pull: found}); err != nil {
+			if stored, err = s.current(ctx, s.q, b.row); err != nil {
 				return MergeView{}, err
 			}
-			if stored != nil {
+			if stored != nil && stored.Number == found.Number {
 				pull = found
 			}
 		}

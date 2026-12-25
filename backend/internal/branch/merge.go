@@ -226,6 +226,7 @@ func (s *MergeService) current(ctx context.Context, q *sqlc.Queries, row sqlc.Br
 // A closed one is read too, because GitHub can reopen it or move it back to the recorded base.
 // A deleted branch keeps what was recorded, because its name can belong to a new branch by now.
 // The remote result can be closed or belong to another base; only state says whether it can be merged here.
+// Both results always describe the pull request that is current after the change.
 func (s *MergeService) refresh(ctx context.Context, b *subject) (*repository.PullRequest, *sqlc.PullRequest, error) {
 	stored, err := s.current(ctx, s.q, b.row)
 	if err != nil || stored == nil || stored.State == "merged" || b.row.DeletedAt.Valid {
@@ -236,8 +237,14 @@ func (s *MergeService) refresh(ctx context.Context, b *subject) (*repository.Pul
 		return nil, nil, denied(err)
 	}
 	if state := b.state(remote); state != stored.State || remote.HeadSHA != stored.HeadSha {
-		if _, stored, err = s.record(ctx, b, nil, outcome{pull: &remote}); err != nil {
+		if _, _, err := s.record(ctx, b, nil, outcome{pull: &remote}); err != nil {
 			return nil, nil, err
+		}
+		if stored, err = s.current(ctx, s.q, b.row); err != nil {
+			return nil, nil, err
+		}
+		if stored != nil && stored.Number != remote.Number {
+			return s.refresh(ctx, b)
 		}
 	}
 	return &remote, stored, nil

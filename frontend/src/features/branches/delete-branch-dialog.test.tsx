@@ -78,14 +78,10 @@ it('keeps the key of an unconfirmed deletion after a refused status check',async
   expect(keyOf(2)).toBe(keyOf(0));
 });
 
-it.each([
-  ['branch_has_new_commits','commits that were not merged'],
-  ['branch_in_use','An open pull request'],
-  ['default_branch','default branch'],
-])('explains the refusal %s and uses a new key next time',async(code,text)=>{
-  posts=[{status:409,body:{code,message:'refused'}},result('succeeded')];
+it('explains a refusal and uses a new key next time',async()=>{
+  posts=[{status:409,body:{code:'default_branch',message:'refused'}},result('succeeded')];
   await click('Delete branch');
-  expect(screen.getByRole('alert').textContent).toContain(text);
+  expect(screen.getByRole('alert').textContent).toContain('default branch');
   expect(callbacks.onChanged).toHaveBeenCalledOnce();
   await click('Delete branch');
   expect(keyOf(1)).not.toBe(keyOf(0));
@@ -239,6 +235,66 @@ it('shows the merge when the server finds one during the deletion',async()=>{
   expect(await screen.findByText(/already merged into main/)).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.getByRole('alert').textContent).toContain('commits that were not merged');
+  expect(button()?.disabled).toBe(true);
+});
+
+const refused=(code:string):Reply=>({status:409,body:{code,message:'refused'}});
+const pull=(edit:Partial<NonNullable<BranchOperation['pull_request']>>):BranchOperation=>({...branch,pull_request:{...branch.pull_request!,...edit}});
+
+it('deletes the head of a newer merge that the server found',async()=>{
+  posts=[refused('branch_has_new_commits'),result('succeeded')];
+  views=[view({branch:pull({number:8,head_sha:moved}),head_sha:moved,changes:null})];
+  await click('Delete branch');
+  expect(screen.getByRole('alert').textContent).toContain('commits that were not merged');
+  await click('Delete branch');
+  expect(bodyOf(1)).toEqual({head_sha:moved});
+  expect(keyOf(1)).not.toBe(keyOf(0));
+});
+
+it.each([
+  ['before the attempt',refused('branch_has_new_commits')],
+  ['during the attempt',result('failed','branch_has_new_commits')],
+])('offers no repeat of a deletion that new commits refused %s',async(_,refusal)=>{
+  posts=[refusal];views=[view({branch,changes:null})];
+  await click('Delete branch');
+  expect(screen.getByRole('alert').textContent).toContain('commits that were not merged');
+  expect(button()?.disabled).toBe(true);
+  expect(document.activeElement?.textContent).toContain('already merged into main');
+});
+
+it.each(['merged','unmerged'])('shows the open pull request that refused the deletion of a branch shown as %s',async shown=>{
+  const open=view({branch:pull({number:8,state:'open'}),mergeability:'clean'});
+  if(shown==='unmerged'){await unmerged([view(),open]);type('fix/024-login');}
+  else views=[open];
+  posts=[refused('branch_in_use')];
+  await click('Delete branch');
+  expect(screen.getByRole('status').textContent).toContain('An open pull request uses this branch');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(button()).toBeNull();
+});
+
+it('can repeat a deletion that a pull request into the branch refused',async()=>{
+  posts=[refused('branch_in_use'),result('succeeded')];views=[view({branch,changes:null})];
+  await click('Delete branch');
+  expect(screen.getByRole('alert').textContent).toContain('An open pull request');
+  await click('Delete branch');
+  expect(keyOf(1)).not.toBe(keyOf(0));
+  expect(screen.getByRole('status').textContent).toBe('The branch was deleted on GitHub.');
+});
+
+it('shows a deletion that someone else finished first',async()=>{
+  posts=[refused('branch_not_ready')];views=[view({branch:{...branch,deleted_at:'2026-12-25T00:00:00Z'},changes:null})];
+  await click('Delete branch');
+  expect(screen.getByRole('status').textContent).toBe('The branch was deleted on GitHub.');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(button()).toBeNull();
+});
+
+it('offers no deletion of a merged branch that cannot be read again',async()=>{
+  posts=[refused('branch_has_new_commits')];views=[{status:502,body:{code:'provider_failure',message:'GitHub is unavailable. Try again later'}}];
+  await click('Delete branch');
+  expect(await screen.findByRole('button',{name:'Retry'})).toBeTruthy();
+  expect(button()).toBeNull();
 });
 
 it.each([

@@ -1,6 +1,7 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery,useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { LoadingState } from '@/components/loading-state';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
@@ -18,11 +19,14 @@ const interval=10_000,startLimit=2*60_000,unreadableLimit=30*60_000;
 export function MergedChecks({branch,userId}:{branch:BranchOperation;userId:string}) {
   const t=useT();
   const present=useActive();
-  const mergedAt=branch.pull_request?.merged_at;
+  const client=useQueryClient();
+  const mergedAt=branch.pull_request?.merged_at,number=branch.pull_request?.number;
   const query=useQuery({
-    queryKey:['merged-checks',userId,branch.id],
+    queryKey:['merged-checks',userId,branch.id,number],
     queryFn:async()=>{
-      const {checks}=await api<components['schemas']['MergeView']>(`branches/${branch.id}/merge`);
+      const {branch:{pull_request:pull},checks}=await api<components['schemas']['MergeView']>(`branches/${branch.id}/merge`);
+      // Reading can discover a newer pull request, and then the result belongs to that one.
+      if(pull?.state!=='merged'||pull.number!==number)return {checks:null,waiting:false,following:false,replaced:true};
       const age=mergedAt?Date.now()-Date.parse(mergedAt):Infinity;
       const waiting=checks?.state==='none'&&age<startLimit;
       return {checks,waiting,following:waiting||checks?.state==='running'||(checks?.state==='unavailable'&&!checks.denied&&age<unreadableLimit)};
@@ -32,6 +36,8 @@ export function MergedChecks({branch,userId}:{branch:BranchOperation;userId:stri
     refetchInterval:({state})=>present&&(state.status==='error'||!!state.data?.following)&&pauseLeft(state.error,state.errorUpdatedAt,interval),
   });
   const {data,error}=query;
+  const replaced=data&&'replaced' in data;
+  useEffect(()=>{if(replaced)void client.invalidateQueries({queryKey:['branch-operations',userId]});},[replaced,client,userId]);
   if(data&&!data.checks&&!error)return null;
   const checks=data?.checks;
   return <div className="merged-checks">

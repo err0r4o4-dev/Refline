@@ -184,6 +184,32 @@ A separate reviewer read the code on 2026-12-25 and ran nothing. It found no cri
 - Minor, fixed later on 2026-12-25 and not reviewed again: if a merge was followed by a closed pull request, the dialog showed the branch as unmerged and could offer a deletion that was always refused. The card, both dialogs and the server now all prefer an open pull request, then a merged one, then the newest.
 - Minor, open: with more than 100 unmerged commits, the dialog lists the oldest 100 and says that the list is cut. The count is correct.
 
+### Second independent review
+
+A separate reviewer read the later fixes on 2026-12-25 and ran nothing. It found nothing critical, and no path that deletes commits without confirmation. Four of its six findings were fixed on 2026-12-26. The tests for each fix failed first. These fixes have not been reviewed independently.
+
+- Important, fixed: an older merged pull request could hide a newer open one, for example after the newer one was moved to another base and back. The merge view now also looks for a newer pull request after a merge. The card then updates and does not show CI of the newer pull request as CI of the merge.
+- Important, fixed with it: if the newer pull request was merged and its event was lost, every deletion was refused. The server now compares the branch on GitHub with the recorded merge and records the newer merge. That request is still refused, because the user has not seen those commits. The dialog then loads the newer merge and can delete it.
+- Minor, fixed: after a newer pull request was closed or moved, the merge view could name the merge but list unmerged commits.
+- Minor, fixed: a pull request from a fork in the same organization with the same branch name could block a deletion permanently. Lists now accept only a head in the same repository. That GitHub's filter returns such forks is inferred, not tested on GitHub.
+- Minor, fixed: the deletion dialog did not load the branch again after `branch_not_ready`, `branch_in_use`, or `branch_has_new_commits` on a merged branch. It no longer offers to repeat a deletion that new commits refused.
+- Minor, open: the current merge is the one with the highest number, not the latest. An older pull request that is reopened and merged later can cause a wrong refusal.
+- Minor, open: the dialog does not say that another member created the branch while the member list is incomplete.
+
+Loading the merge view of a merged branch now needs up to two more GitHub requests, unless Refline has recorded its deletion. This includes the card, which reads it every 10 seconds while CI runs.
+
+Checks on 2026-12-26, with a fake GitHub and disposable databases:
+
+| Check | Result |
+| --- | --- |
+| Frontend tests, lint, type check, build | Passed, 575 tests |
+| Go tests, vet (also with the `integration` tag), build, `sqlc diff` | Passed |
+| OpenAPI `validate`, `check-types` and contract tests | Passed. The contract did not change |
+| `tests/foundation-smoke.ps1` | Passed on ports 13200, 18200 and 15533 |
+| `tests/domain-e2e.ps1` | Passed, 137 exchanges, 53 of 53 operations |
+
+The browser scenario covers deletion, but not the new refusals in the dialog. Those have component tests only.
+
 ### Open before production
 
 - Apply migrations 00017 and 00018 before deploying the backend. Without 00017, the deletion of an unmerged branch fails.

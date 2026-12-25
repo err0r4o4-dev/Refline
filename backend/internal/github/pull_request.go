@@ -62,6 +62,13 @@ func (a *API) PullRequest(ctx context.Context, token, owner, repo string, number
 	return pullRequest(item)
 }
 
+// merges reports whether a listed pull request is for exactly this head and base. The head filter of a list names an owner,
+// not a repository, so it can also match a fork in the same organization.
+func merges(item *gh.PullRequest, head, base string) bool {
+	source := item.GetHead().GetRepo().GetID()
+	return source != 0 && source == item.GetBase().GetRepo().GetID() && item.GetHead().GetRef() == head && item.GetBase().GetRef() == base
+}
+
 // FindOpenPullRequest returns the open pull request for exactly this head and base. GitHub allows at most one.
 func (a *API) FindOpenPullRequest(ctx context.Context, token, owner, repo, head, base string) (repository.PullRequest, error) {
 	client, err := a.as(token)
@@ -73,7 +80,7 @@ func (a *API) FindOpenPullRequest(ctx context.Context, token, owner, repo, head,
 		return repository.PullRequest{}, failure(err)
 	}
 	for _, item := range items {
-		if item.GetHead().GetRef() == head && item.GetBase().GetRef() == base && item.GetState() == "open" {
+		if merges(item, head, base) && item.GetState() == "open" {
 			return pullRequest(item)
 		}
 	}
@@ -92,7 +99,7 @@ func (a *API) LatestPullRequest(ctx context.Context, token, owner, repo, head, b
 	}
 	number := 0
 	for _, item := range items {
-		if item.GetHead().GetRef() != head || item.GetBase().GetRef() != base {
+		if !merges(item, head, base) {
 			continue
 		}
 		if open := item.GetState() == "open"; open || number == 0 {
@@ -128,7 +135,7 @@ func (a *API) MergedPullRequest(ctx context.Context, token, owner, repo, head, b
 			if item.GetCreatedAt().Before(since) {
 				return repository.PullRequest{}, apperr.ProviderNotFound
 			}
-			if item.GetHead().GetRef() == head && item.GetBase().GetRef() == base && item.MergedAt != nil {
+			if merges(item, head, base) && item.MergedAt != nil {
 				// A list does not say by whom a pull request was merged.
 				return a.PullRequest(ctx, token, owner, repo, int64(item.GetNumber()))
 			}

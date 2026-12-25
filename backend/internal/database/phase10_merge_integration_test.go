@@ -127,12 +127,16 @@ func (p *fixturePullRequests) MergedPullRequest(_ context.Context, _, _, _, head
 	if p.denied != nil {
 		return repository.PullRequest{}, p.denied
 	}
+	var newest *repository.PullRequest
 	for _, pull := range p.pulls {
-		if pull.Merged && pull.HeadBranch == head && pull.BaseBranch == base && !pull.CreatedAt.Before(since) {
-			return *pull, nil
+		if pull.Merged && pull.HeadBranch == head && pull.BaseBranch == base && !pull.CreatedAt.Before(since) && (newest == nil || pull.Number > newest.Number) {
+			newest = pull
 		}
 	}
-	return repository.PullRequest{}, apperr.ProviderNotFound
+	if newest == nil {
+		return repository.PullRequest{}, apperr.ProviderNotFound
+	}
+	return *newest, nil
 }
 
 func (p *fixturePullRequests) CreatePullRequest(_ context.Context, _, _, _, head, base, _ string) (repository.PullRequest, error) {
