@@ -382,7 +382,7 @@ export interface paths {
         };
         /**
          * List accessible tasks with filters
-         * @description Tasks are listed newest first.
+         * @description Tasks are listed newest first. With archived=true, only archived tasks are listed, the last archived first.
          */
         get: operations["listTasks"];
         put?: never;
@@ -420,6 +420,26 @@ export interface paths {
          * @description Version must match current task version. Repository changes are available only in legacy multi-repository workspaces and require an active existing destination repository and the actor's necessary access to both repositories. While the current repository is not active, only a valid move in a legacy workspace is accepted; other requests return 409 repository_unavailable. Existing task-linked branches retain their own repositories and access checks. A before_task_id must belong to the resulting repository/status column; null indicates its end. If that task is no longer in the column, the request returns 409 board_changed. A repository change without before_task_id appends the task to the destination column.
          */
         patch: operations["updateTask"];
+        trace?: never;
+    };
+    "/tasks/{task_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return an archived task to the board
+         * @description The task returns to the end of the column it had. It needs the same access as archiving. Returns 409 version_conflict if the task changed or is not archived, and 409 repository_unavailable while its repository is not active.
+         */
+        post: operations["restoreTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/tasks/{task_id}/branch-suggestions": {
@@ -1000,6 +1020,10 @@ export interface components {
             assignee_ids: string[];
             /** @default null */
             due_date: string | null;
+        };
+        TaskRestore: {
+            /** @description Current task version. */
+            version: number;
         };
         TaskUpdate: {
             /**
@@ -2291,6 +2315,8 @@ export interface operations {
                 assignee_id?: string;
                 q?: string;
                 assigned_to_me?: boolean;
+                /** @description Lists archived tasks instead of active ones. */
+                archived?: boolean;
             };
             header?: never;
             path: {
@@ -2435,6 +2461,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskUpdate"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    restoreTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRestore"];
             };
         };
         responses: {

@@ -83,6 +83,7 @@ func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Ha
 		p.Get("/api/v1/tasks/{task_id}", s.handle("task_id", s.getHTTP))
 		p.Patch("/api/v1/tasks/{task_id}", s.handle("task_id", s.updateHTTP))
 		p.Delete("/api/v1/tasks/{task_id}", s.handle("task_id", s.archiveHTTP))
+		p.Post("/api/v1/tasks/{task_id}/restore", s.handle("task_id", s.restoreHTTP))
 	})
 }
 
@@ -135,13 +136,21 @@ func (s *Service) archiveHTTP(_ http.ResponseWriter, r *http.Request, actor, id 
 	}
 	return 204, nil, s.Archive(r.Context(), actor, id, version)
 }
+func (s *Service) restoreHTTP(w http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
+	var input RestoreInput
+	if decodeMutation(w, r, &input, 1024) != nil || input.Version < 1 {
+		return 0, nil, apperr.ErrInvalid
+	}
+	item, err := s.Restore(r.Context(), actor, id, input.Version)
+	return 200, item, err
+}
 
-func parseFilter(r *http.Request, actor, workspace uuid.UUID) (sqlc.ListTasksParams, string, error) {
+func parseFilter(r *http.Request, actor, workspace uuid.UUID) (ListFilter, string, error) {
 	limit, err := middleware.PageLimit(r)
 	if err != nil {
-		return sqlc.ListTasksParams{}, "", apperr.ErrInvalid
+		return ListFilter{}, "", apperr.ErrInvalid
 	}
-	filter := sqlc.ListTasksParams{WorkspaceID: workspace, PageLimit: int32(limit)}
+	filter := ListFilter{ListTasksParams: sqlc.ListTasksParams{WorkspaceID: workspace, PageLimit: int32(limit)}}
 	query := r.URL.Query()
 	for key, target := range map[string]*pgtype.UUID{"repository_id": &filter.RepositoryID, "assignee_id": &filter.AssigneeID} {
 		if query.Has(key) {
@@ -159,6 +168,15 @@ func parseFilter(r *http.Request, actor, workspace uuid.UUID) (sqlc.ListTasksPar
 				return filter, "", apperr.ErrInvalid
 			}
 			filter.AssigneeID = pgtype.UUID{Bytes: actor, Valid: true}
+		case "false":
+		default:
+			return filter, "", apperr.ErrInvalid
+		}
+	}
+	if query.Has("archived") {
+		switch query.Get("archived") {
+		case "true":
+			filter.Archived = true
 		case "false":
 		default:
 			return filter, "", apperr.ErrInvalid
@@ -194,6 +212,15 @@ func parseFilter(r *http.Request, actor, workspace uuid.UUID) (sqlc.ListTasksPar
 		prefix, id, ok := strings.Cut(cursor, ".")
 		if !ok || prefix != scope {
 			return filter, "", apperr.ErrInvalid
+		}
+		if filter.Archived {
+			var micros string
+			micros, id, _ = strings.Cut(id, "_")
+			at, err := strconv.ParseInt(micros, 10, 64)
+			if err != nil || at < 0 {
+				return filter, "", apperr.ErrInvalid
+			}
+			filter.AfterArchived = pgtype.Timestamptz{Time: time.UnixMicro(at), Valid: true}
 		}
 		parsed, err := middleware.ParseID(id)
 		if err != nil {

@@ -40,6 +40,7 @@ const resourceMethods=new Map([
   ['workspaces/:id/tasks',['GET','POST']],
   ['workspaces/:id/merge-checks',['POST']],
   ['tasks/:id',['GET','PATCH','DELETE']],
+  ['tasks/:id/restore',['POST']],
   ['tasks/:id/branch-suggestions',['POST']],
   ['tasks/:id/branches',['GET','POST']],
   ['branches/:id',['GET']],

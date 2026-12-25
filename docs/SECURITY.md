@@ -13,7 +13,7 @@ All repository-scoped operations also require the necessary GitHub access.
 | Action | Owner | Admin | Member | Viewer |
 | --- | --- | --- | --- | --- |
 | View authorized tasks and branches | Yes | Yes | Yes | Yes |
-| Create/edit/archive tasks | Yes | Yes | Yes | No |
+| Create/edit/archive/restore tasks | Yes | Yes | Yes | No |
 | Generate/manual-edit branch names | Yes | Yes | Yes | No |
 | Create branch | Yes | Yes | Yes | No |
 | Open a pull request, merge | Yes | Yes | Yes | No |

@@ -231,6 +231,15 @@ function browser() {
   assert.ok(optInPreview.removed.some(item=>item.username==='outsider'),'Preview must name the member GitHub does not know');
   await runDomainBrowser({origin,profile,workspaceId:space.id,repositoryId:repo.id,optInWorkspaceId:optIn.id,fixtureOrigin:legacyOrigin,screenshotDir:process.env.REFLINE_E2E_SCREENSHOTS});
   await dev.request('DELETE',`${taskPath}?version=${settled.version}`,204);
+  const archivedList=(await dev.request('GET',`${base}/tasks?archived=true`,200)).result;
+  const archivedTask=archivedList.items.find(item=>taskPath.endsWith(item.id));
+  assert.ok(archivedTask?.archived_at,'An archived task must be listed as archived');
+  assert.ok(!(await dev.request('GET',`${base}/tasks`,200)).result.items.some(item=>item.id===archivedTask.id));
+  await viewer.request('POST',`${taskPath}/restore`,403,{body:{version:archivedTask.version}});
+  const restoredTask=(await dev.request('POST',`${taskPath}/restore`,200,{body:{version:archivedTask.version}})).result;
+  assert.equal(restoredTask.archived_at,null);assert.equal(restoredTask.status,archivedTask.status);
+  assert.equal((await dev.request('POST',`${taskPath}/restore`,409,{body:{version:archivedTask.version}})).result.code,'version_conflict');
+  await dev.request('DELETE',`${taskPath}?version=${restoredTask.version}`,204);
   await owner.request('DELETE',`${base}/members/${viewerProfile.user.id}`,403);
   await dev.request('DELETE',base,403);
   await owner.request('DELETE',repoPath,409);

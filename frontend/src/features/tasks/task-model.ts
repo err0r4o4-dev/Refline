@@ -61,6 +61,8 @@ export function sortTasks(tasks:Task[],sort:Sort):Task[] {
 
 const dateLocale=(locale:Locale)=>locale==='th'?intlLocale.th:'en-US';
 export function formatDueDate(date:string,locale:Locale='en') { return new Intl.DateTimeFormat(dateLocale(locale),{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(`${date}T00:00:00Z`)); }
+// A moment, shown as the day in the time zone of the user. Due dates are calendar days and use UTC above.
+export function formatTimestamp(value:string,locale:Locale='en') { return new Intl.DateTimeFormat(dateLocale(locale),{month:'short',day:'numeric',year:'numeric'}).format(new Date(value)); }
 // Cards have little room, so they show the year only when it is not the current one.
 export function formatCardDate(date:string,now=new Date(),locale:Locale='en') { return date.startsWith(`${now.getFullYear()}-`)?new Intl.DateTimeFormat(dateLocale(locale),{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(`${date}T00:00:00Z`)):formatDueDate(date,locale); }
 

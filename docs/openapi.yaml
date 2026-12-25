@@ -1518,7 +1518,7 @@
         ],
         "operationId": "listTasks",
         "summary": "List accessible tasks with filters",
-        "description": "Tasks are listed newest first.",
+        "description": "Tasks are listed newest first. With archived=true, only archived tasks are listed, the last archived first.",
         "parameters": [
           {
             "$ref": "#/components/parameters/WorkspaceId"
@@ -1595,6 +1595,16 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Lists archived tasks instead of active ones."
           }
         ],
         "responses": {
@@ -1836,6 +1846,70 @@
         "responses": {
           "204": {
             "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/tasks/{task_id}/restore": {
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "operationId": "restoreTask",
+        "summary": "Return an archived task to the board",
+        "description": "The task returns to the end of the column it had. It needs the same access as archiving. Returns 409 version_conflict if the task changed or is not archived, and 409 repository_unavailable while its repository is not active.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskRestore"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/InvalidInput"
@@ -4133,6 +4207,20 @@
           "repository_id",
           "task_type",
           "title"
+        ]
+      },
+      "TaskRestore": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Current task version."
+          }
+        },
+        "required": [
+          "version"
         ]
       },
       "TaskUpdate": {

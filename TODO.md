@@ -266,7 +266,12 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
 
 ### Planned
 
-- [ ] Restore an archived task: list archived tasks and return one to the board, with permission checks and an Activity record (extends R05). See the [design](docs/superpowers/specs/2026-12-26-restore-archived-tasks-design.md)
+- [ ] Restore an archived task: list archived tasks and return one to the board, with permission checks and an Activity record (extends R05). See the [design](docs/superpowers/specs/2026-12-26-restore-archived-tasks-design.md) and the [plan](docs/superpowers/plans/2026-12-26-restore-archived-tasks.md)
+  - [x] The API lists archived tasks and restores one, with the same access as archiving
+  - [x] The board has an Archived view with read-only details and Restore, in English and Thai
+  - [x] Pass the Go and frontend gates, foundation smoke and domain E2E in Chrome at 1280, 390 and 360 pixels
+  - [x] Independent review (2026-12-26, reading only): no critical finding. The important finding, a failed restore without a message in the full view, and the minor ones are fixed with tests. The fixes were not reviewed again
+  - [ ] Release the API before the frontend
 - [ ] Keep the board search and filters in the URL, so that a filtered view can be shared and survives a reload (extends R06). See the [design](docs/superpowers/specs/2026-12-25-board-filters-in-url-design.md) and the [plan](docs/superpowers/plans/2026-12-25-board-filters-in-url.md)
   - [x] The API, the database and the frontend accept a board or My Tasks page as the sign-in destination
   - [x] The URL holds the search and filters

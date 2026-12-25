@@ -1,8 +1,8 @@
 # Restore an archived task
 
-Status: waiting for approval. The user chose approach A and accepted the proposed rules on 2026-12-26.
+Status: approved by the user on 2026-12-26. Implemented and independently reviewed, not released. See the [plan](../plans/2026-12-26-restore-archived-tasks.md).
 
-Items marked **(new)** were added while writing this document and were not in that proposal.
+Items marked **(new)** were added by the author after the first proposal and approved with this design.
 
 ## Intent
 
@@ -51,8 +51,8 @@ REF-007  Add dark mode      To do   Archived Dec 20   [Restore]
 
 | Case | Result |
 | --- | --- |
-| Owner, Admin or Member with write access to the repository | Can restore |
-| Viewer, or no write access on GitHub | Can read the list. The API refuses a restore with 403 |
+| Owner, Admin or Member. If GitHub manages the workspace membership, also with push access to the repository | Can restore, as for archiving |
+| Viewer, or no push access in a workspace managed by GitHub | Can read the list. The API refuses a restore with 403 |
 | No read access to the repository | The task is not listed. The API answers 404 |
 | The repository is disconnected or unavailable | Listed without Restore, with the reason. The API answers 409 `repository_unavailable` |
 | Restored, archived again or changed by someone else first | 409 `version_conflict`. The screen shows a message and the current list |

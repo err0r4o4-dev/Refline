@@ -9,6 +9,7 @@ import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { toast } from '@/components/toast';
+import { msg } from '@/lib/i18n/locale';
 import { useLocale,useT } from '@/lib/i18n/provider';
 import { useActive } from '@/lib/use-active';
 import { usePages } from '@/lib/use-pages';
@@ -18,6 +19,7 @@ import { BranchOperations,type BranchCreate,type BranchOperation } from '../bran
 import { DeleteBranchDialog } from '../branches/delete-branch-dialog';
 import { MergeDialog } from '../branches/merge-dialog';
 import { WorkspaceMembers } from '../workspace/workspace-members';
+import { ArchivedTasks,RestoreButton } from './archived-tasks';
 import { MergeState } from './merge-state';
 import { MoveTaskDialog } from './move-task-dialog';
 import { PriorityBadge,StatusIcon,TaskTypeBadge } from './task-badges';
@@ -26,6 +28,7 @@ import { noFilters,type TaskFilters } from './task-filters';
 import { formatCardDate,formatDueDate,groupTasks,inactiveRepositoryKeys,localDay,needsDoneConfirmation,sortKeys,sortTasks,taskChanges,priorities,priorityKeys,statuses,taskStatusKeys,type Priority,type Sort,type Status,type Task,type TaskFormInput,type TaskGroup,type TaskUpdate } from './task-model';
 import { useMergeChecks } from './use-merge-checks';
 
+type View='board'|'list'|'archived';
 type Editor={task?:Task;status?:Status};
 const versionConflict=(error:Error|null)=>error instanceof APIError&&error.code==='version_conflict';
 type Confirming={task:Task;run:()=>void};
@@ -45,7 +48,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   const writable=role!=='viewer';
   const overlay=useSyncExternalStore(subscribeDetail,mobileDetail,serverDetail);
   const client=useQueryClient();
-  const [view,setView]=useState<'board'|'list'>(mine?'list':'board');
+  const [view,setView]=useState<View>(mine?'list':'board');
   const [sort,setSort]=useState<Sort>(mine?'due_date':'position');
   const [mobileStatus,setMobileStatus]=useState<Status>('todo');
   const [filtersOpen,setFiltersOpen]=useState(false);
@@ -53,6 +56,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   const [selected,setSelected]=useState<string|null>(props.initialTask??null);
   const [expanded,setExpanded]=useState(false);
   const [archiving,setArchiving]=useState<Task|null>(null);
+  const [restoring,setRestoring]=useState<string|null>(null);
   const [confirming,setConfirming]=useState<Confirming|null>(null);
   const [relocating,setRelocating]=useState<Task|null>(null);
   const [naming,setNaming]=useState<Task|null>(null);
@@ -61,7 +65,9 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   const [dragged,setDragged]=useState<string|null>(null);
   const [retrying,setRetrying]=useState('');
   const present=useActive();
+  const inArchive=view==='archived';
   const query=new URLSearchParams({limit:'100'});
+  if(inArchive)query.set('archived','true');
   if(q)query.set('q',q);
   if(repo)query.set('repository_id',repo);
   if(priority)query.set('priority',priority);
@@ -101,11 +107,29 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   // On narrow screens the details are a dialog too. A selected task that is not listed shows none.
   const covered=overlay&&!!(linked??client.getQueryData<{pages:{items:Task[]}[]}>(listKey)?.pages.some(page=>page.items.some(task=>task.id===selected)));
   // Other people's changes wait until the user has finished.
-  const working=!!dragged||dialogOpen||save.isPending||move.isPending||archive.isPending;
+  const working=!!dragged||dialogOpen||save.isPending||move.isPending||archive.isPending||!!restoring;
   const tasks=usePages<Task>(listKey,path,true,present&&!working&&!covered&&30_000);
-  useMergeChecks({workspaceId,profile,onProfile,tasks:tasks.items,enabled:writable&&present&&!working&&!covered&&tasks.isSuccess&&!tasks.error,onChanged:()=>void client.invalidateQueries({queryKey:key,refetchType:working?'none':'active'})});
+  useMergeChecks({workspaceId,profile,onProfile,tasks:tasks.items,enabled:writable&&!inArchive&&present&&!working&&!covered&&tasks.isSuccess&&!tasks.error,onChanged:()=>void client.invalidateQueries({queryKey:key,refetchType:working?'none':'active'})});
   // A link can name a task that is not in the loaded pages.
   const active=tasks.items.find(task=>task.id===selected)??linked;
+  const restore=useMutation({mutationFn:(task:Task)=>withCurrentSession(profile,onProfile,csrf=>api<Task>(`tasks/${task.id}/restore`,{method:'POST',body:{version:task.version},csrf})),
+    onSuccess:async (result,task)=>{
+      const others=neighbours(task.id);
+      if(selected===task.id)closeDetails();
+      toast.success(t('tasks.restored',{id:result.display_id,status:t(taskStatusKeys[result.status])}),'task');
+      await refresh();
+      focusAfterRestore(task.id,others);
+    },
+    onError:async (error,task)=>{
+      const others=neighbours(task.id);
+      if(versionConflict(error)){if(selected===task.id)closeDetails();restore.reset();toast.error(t('tasks.changedRestore'),'task');}
+      // The message beside the list is not visible from another view.
+      else if(!inArchive)toast.error(msg(t,error.message),'task');
+      if(!(error instanceof APIError)||error.status!==409)return;
+      await refresh();
+      focusAfterRestore(task.id,[task.id,...others]);
+    },
+    onSettled:()=>setRestoring(null)});
   // A refresh that is already running could remove the card or the dialog in use.
   // The request can also carry the user's own change, so the list is marked as old and requested again afterwards.
   const stopRefresh=useEffectEvent(()=>{
@@ -136,7 +160,26 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
     return ()=>{window.removeEventListener('pointermove',end,true);window.removeEventListener('pointerdown',end,true);};
   },[dragged]);
   // The API rejects every change to a task in an inactive repository except a move to an active one.
-  function editable(task:Task){return writable&&task.repository_state==='active';}
+  function editable(task:Task){return !task.archived_at&&canRestore(task);}
+  function canRestore(task:Task){return writable&&task.repository_state==='active';}
+  function restoreTask(task:Task){if(restoring)return;setRestoring(task.id);restore.mutate(task);}
+  function closeDetails(){setSelected(null);setExpanded(false);}
+  function changeView(next:View){if(next===view)return;setView(next);closeDetails();if(!restoring)restore.reset();}
+  // The following rows, then the earlier ones, the closest first.
+  function neighbours(id:string){
+    const ids=tasks.items.map(item=>item.id),index=Math.max(ids.indexOf(id),0);
+    return [...ids.slice(index+1),...ids.slice(0,index).reverse()];
+  }
+  // Continues at the closest row when the task has left the list with its button. A user who already moved on keeps the focus there.
+  function focusAfterRestore(id:string,candidates:string[]){
+    if(!inArchive)return;
+    const focused=document.activeElement;
+    if(focused&&focused!==document.body&&focused.id!==`task-${id}`&&focused.getAttribute('data-restore')!==id)return;
+    const listed=new Set(client.getQueryData<{pages:{items:Task[]}[]}>(listKey)?.pages.flatMap(page=>page.items.map(item=>item.id)));
+    const next=candidates.find(item=>listed.has(item));
+    if(next===id&&focused!==document.body)return;
+    document.getElementById(next?`task-${next}`:'tasks-title')?.focus();
+  }
   function repositoryNotice(task:Task){return task.repository_state==='active'?null:t(inactiveRepositoryKeys[task.repository_state]);}
   function startEdit(task?:Task,status?:Status){if(!task&&!canCreate)return;save.reset();setEditor({task,status});}
   function moveTask(task:Task,next:Status,before?:Task){
@@ -159,7 +202,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   }
   function taskRepo(task:Task){const found=repositories.items.find(item=>item.id===task.repository_id);return found?`${found.owner_name}/${found.repo_name}`:t('branchDlg.repository');}
   function people(task:Task){return task.assignee_ids.map(id=>{const user=members.items.find(item=>item.user.id===id)?.user;return {id,name:user?.username??t('task.assignee'),imageUrl:user?.avatar_url};});}
-  function closeDetail(id:string){setSelected(null);setExpanded(false);document.getElementById(`task-${id}`)?.focus();}
+  function closeDetail(id:string){closeDetails();document.getElementById(`task-${id}`)?.focus();}
   // The title button stays the keyboard and screen reader target; this only widens the pointer area.
   function openFromCard(event:MouseEvent<HTMLElement>,id:string){
     if((event.target as Element).closest('button,select')||window.getSelection()?.isCollapsed===false)return;
@@ -203,11 +246,12 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
       <div><dt><Icon name="calendar"/>{t('task.dueDate')}</dt><dd>{active.due_date?<time dateTime={active.due_date}>{formatDueDate(active.due_date,locale)}</time>:t('tasks.noDueDate')}</dd></div>
       <div><dt><Icon name="database"/>{t('branchDlg.repository')}</dt><dd><span>{repositoryNotice(active)??taskRepo(active)}</span></dd></div>
     </dl>;
-  const readOnlyNote=active&&active.repository_state!=='active'&&<p role="note" className="detail-note">{t('tasks.readOnly')}{writable?` ${t('tasks.readOnlyMove')}`:''}</p>;
+  const readOnlyNote=active?.archived_at?<p role="note" className="detail-note">{t('tasks.archivedNote')}{writable&&active.repository_state!=='active'?` ${t('tasks.archivedInactive')}`:''}</p>:active&&active.repository_state!=='active'&&<p role="note" className="detail-note">{t('tasks.readOnly')}{writable?` ${t('tasks.readOnlyMove')}`:''}</p>;
   const branch=active&&<><BranchOperations path={`tasks/${active.id}/branches`} queryKey={['branch-operations',profile.user.id,workspaceId,active.id]} workspaceId={workspaceId} userId={profile.user.id} repositories={repositories.items} canWrite={editable(active)} onMerge={(branch,remaining)=>setMerging({branch,remaining})} onDelete={(branch,creator)=>setDeleting({branch,creator})}/>
         {editable(active)&&<button type="button" className="primary-button" onClick={()=>{suggestion.reset();setNaming(active);}}><Icon name="branch"/>{t('branchDlg.create')}</button>}</>;
   const actions=active&&<>
-    {writable&&!editable(active)&&<div className="item-actions"><button type="button" className="primary-button" onClick={()=>{move.reset();setRelocating(active);}}>{t('tasks.moveAnother')}</button></div>}
+    {active.archived_at&&canRestore(active)&&<div className="item-actions"><RestoreButton task={active} restoring={restoring} onRestore={restoreTask}/></div>}
+    {writable&&!active.archived_at&&!editable(active)&&<div className="item-actions"><button type="button" className="primary-button" onClick={()=>{move.reset();setRelocating(active);}}>{t('tasks.moveAnother')}</button></div>}
     {editable(active)&&<div className="item-actions"><button type="button" className="secondary-button" onClick={()=>{archive.reset();setArchiving(active);}}>{t('tasks.archive')}</button></div>}
   </>;
   const editButton=active&&editable(active)&&<button type="button" className="icon-button" title={t('tasks.edit')} onClick={()=>startEdit(active)}><Icon name="edit"/><span className="sr-only">{t('tasks.edit')}</span></button>;
@@ -222,7 +266,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   const fullPage=full&&<div className="task-page">
     <button type="button" className="back-link" onClick={()=>setExpanded(false)}><Icon name="arrowLeft"/>{mine?t('tasks.backMine'):t('tasks.backBoard')}</button>
     <div className="task-page-heading"><span className="chip">{active.display_id}</span><h1 id="tasks-title">{active.title}</h1>{editButton}</div>
-    <p role="status" className="task-notice">{move.isPending&&t('tasks.moving')}</p><RequestError error={tasks.error} onRetry={tasks.refetch}/>{!relocating&&<RequestError error={move.error}/>}
+    <p role="status" className="task-notice">{move.isPending&&t('tasks.moving')}</p><RequestError error={tasks.error} onRetry={tasks.refetch}/>{!relocating&&<RequestError error={move.error}/>}{inArchive&&<RequestError error={restore.error}/>}
     {readOnlyNote}
     <div className="task-page-grid">
       <section className="panel-card" aria-label={t('task.description')}><header className="card-header"><h2><Icon name="text"/>{t('task.description')}</h2></header><p className="task-description">{active.description||t('tasks.noDescription')}</p></section>
@@ -232,13 +276,13 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   </div>;
   return <section className={`tasks-panel${active&&!overlay&&!full?' has-detail':''}`} aria-labelledby="tasks-title">
     {full?fullPage:<div className="tasks-main">
-    <div className="workspace-heading"><h1 id="tasks-title">{mine?t('nav.myTasks'):t('nav.board')}</h1><div className="heading-actions"><WorkspaceMembers workspaceId={workspaceId} profile={profile}/>{writable&&<button type="button" className="primary-button" disabled={!canCreate} onClick={()=>startEdit()}><Icon name="plus"/>{t('task.new')}</button>}</div></div>
+    <div className="workspace-heading"><h1 id="tasks-title" tabIndex={-1}>{mine?t('nav.myTasks'):t('nav.board')}</h1><div className="heading-actions"><WorkspaceMembers workspaceId={workspaceId} profile={profile}/>{writable&&<button type="button" className="primary-button" disabled={!canCreate} onClick={()=>startEdit()}><Icon name="plus"/>{t('task.new')}</button>}</div></div>
     {writable&&!canCreate&&<p className="item-meta" role="status">{t('tasks.selectRepoHint')}</p>}
     <div className="task-toolbar">
-      {!mine&&<div className="task-view-toggle" role="group" aria-label={t('tasks.view')}><button type="button" aria-pressed={view==='board'} onClick={()=>setView('board')}><Icon name="board"/>{t('tasks.view.board')}</button><button type="button" aria-pressed={view==='list'} onClick={()=>setView('list')}><Icon name="list"/>{t('tasks.view.list')}</button></div>}
+      {!mine&&<div className="task-view-toggle" role="group" aria-label={t('tasks.view')}><button type="button" aria-pressed={view==='board'} onClick={()=>changeView('board')}><Icon name="board"/>{t('tasks.view.board')}</button><button type="button" aria-pressed={view==='list'} onClick={()=>changeView('list')}><Icon name="list"/>{t('tasks.view.list')}</button><button type="button" aria-pressed={inArchive} onClick={()=>changeView('archived')}><Icon name="box"/>{t('tasks.view.archived')}</button></div>}
       <div className="task-toolbar-actions">
         <button type="button" className="toolbar-button filter-toggle" aria-expanded={filtersOpen} aria-controls="task-filters" onClick={()=>setFiltersOpen(open=>!open)}><Icon name="filter"/>{t('tasks.filter')}{activeFilters>0&&<span className="count">{activeFilters}<span className="sr-only">{t('tasks.filter.active')}</span></span>}<Icon name="chevron"/></button>
-        <label className="toolbar-button"><Icon name="sort"/><select aria-label={t('tasks.sort')} value={sort} onChange={event=>setSort(event.target.value as Sort)}>{Object.entries(sortKeys).map(([value,key])=><option key={value} value={value}>{t(key)}</option>)}</select></label>
+        {!inArchive&&<label className="toolbar-button"><Icon name="sort"/><select aria-label={t('tasks.sort')} value={sort} onChange={event=>setSort(event.target.value as Sort)}>{Object.entries(sortKeys).map(([value,key])=><option key={value} value={value}>{t(key)}</option>)}</select></label>}
       </div>
     </div>
     <div id="task-filters" className="task-filters" hidden={!filtersOpen}><label>{t('task.status')}<select value={status} onChange={event=>onFilter({status:event.target.value as Status|''})}><option value="">{t('tasks.allStatuses')}</option>{statuses.map(value=><option key={value} value={value}>{t(taskStatusKeys[value])}</option>)}</select></label><label>{t('task.priority')}<select value={priority} onChange={event=>onFilter({priority:event.target.value as Priority|''})}><option value="">{t('tasks.allPriorities')}</option>{priorities.map(value=><option key={value} value={value}>{t(priorityKeys[value])}</option>)}</select></label>{!mine&&<label>{t('task.assignee')}<select value={assignee} onChange={event=>onFilter({assignee:event.target.value})}><option value="">{t('tasks.allAssignees')}</option>{assignee&&!members.items.some(item=>item.user.id===assignee)&&<option value={assignee}>{t('tasks.unknownMember')}</option>}{members.items.map(item=><option key={item.user.id} value={item.user.id}>{item.user.username}</option>)}</select></label>}<button type="button" className="secondary-button" onClick={()=>onFilter(noFilters)}>{t('tasks.clearFilters')}</button></div>
@@ -246,18 +290,19 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
     {repositories.hasNextPage&&<button className="secondary-button" onClick={()=>repositories.fetchNextPage()}>{t('tasks.loadMoreRepositories')}</button>}{members.hasNextPage&&<button className="secondary-button" onClick={()=>members.fetchNextPage()}>{t('tasks.loadMoreMembers')}</button>}
     {tasks.isPending?<LoadingState inline label={t('overview.loadingTasks')}/>:<p role="status" className="task-notice">{move.isPending&&t('tasks.moving')}</p>}
     <RequestError error={tasks.error} onRetry={tasks.refetch}/>{!relocating&&<RequestError error={move.error}/>}
+    {inArchive&&<RequestError error={restore.error}/>}
     {tasks.incomplete&&<div role="status" className="task-notice"><p>{t('tasks.incomplete')}</p><button className="secondary-button" disabled={retrying===path} onClick={()=>{setRetrying(path);void tasks.refetch().finally(()=>setRetrying(current=>current===path?'':current));}}>{t('tasks.tryAgain')}</button></div>}
-    {tasks.isSuccess&&!visible.length&&!tasks.hasNextPage&&!tasks.incomplete&&<div className="workspace-state"><h3>{t('tasks.none.title')}</h3><p>{mine?t('tasks.none.mine'):t('tasks.none.board')}</p></div>}
+    {tasks.isSuccess&&!visible.length&&!tasks.hasNextPage&&!tasks.incomplete&&<div className="workspace-state"><h3>{t('tasks.none.title')}</h3><p>{mine?t('tasks.none.mine'):t(inArchive?'tasks.none.archived':'tasks.none.board')}</p></div>}
     {view==='board'&&!status&&<div className="status-tabs" role="group" aria-label={t('tasks.boardStatus')}>{statuses.map(value=><button key={value} type="button" aria-pressed={mobileStatus===value} onClick={()=>setMobileStatus(value)}>{t(taskStatusKeys[value])}<span className="count">{ordered.filter(task=>task.status===value).length}</span></button>)}</div>}
     {view==='board'?<div className="task-board">{statuses.filter(value=>!status||status===value).map(value=>{const items=ordered.filter(task=>task.status===value);return <section key={value} className="task-column" data-mobile-active={value===shownStatus||undefined} aria-label={t(taskStatusKeys[value])} onDragOver={event=>{if(dragged)event.preventDefault();}} onDrop={event=>{event.preventDefault();drop(value);}}>
       <header><StatusIcon status={value}/><h2>{t(taskStatusKeys[value])}</h2><span className="count">{items.length}</span>{writable&&<button type="button" className="icon-button" aria-label={t('tasks.addToColumn',{status:t(taskStatusKeys[value])})} disabled={!canCreate} onClick={()=>startEdit(undefined,value)}><Icon name="plus"/></button>}</header>
       {items.map(card)}{!items.length&&<p className="task-empty">{t('tasks.noTasks')}</p>}
       {writable&&<button type="button" className="task-add" disabled={!canCreate} onClick={()=>startEdit(undefined,value)}><Icon name="plus"/>{t('tasks.add')}<span className="sr-only">{t('tasks.addTo',{status:t(taskStatusKeys[value])})}</span></button>}
-    </section>;})}</div>:ordered.length>0&&<div className="task-list">{mine?groupTasks(ordered,today).map(group=><section key={group.id} className="panel-card" data-group={group.id} aria-label={t(group.labelKey)}><header className="card-header"><h2><Icon name={groupIcons[group.id]}/>{t(group.labelKey)}<span className="item-meta">({group.tasks.length})</span></h2></header>{table(group.tasks)}</section>):<div className="panel-card">{table(ordered)}</div>}</div>}
+    </section>;})}</div>:inArchive?tasks.items.length>0&&<div className="task-list"><div className="panel-card"><ArchivedTasks tasks={tasks.items} selected={selected} restoring={restoring} canRestore={canRestore} repository={task=>repositoryNotice(task)??taskRepo(task)} onOpen={setSelected} onRowClick={openFromCard} onRestore={restoreTask}/></div></div>:ordered.length>0&&<div className="task-list">{mine?groupTasks(ordered,today).map(group=><section key={group.id} className="panel-card" data-group={group.id} aria-label={t(group.labelKey)}><header className="card-header"><h2><Icon name={groupIcons[group.id]}/>{t(group.labelKey)}<span className="item-meta">({group.tasks.length})</span></h2></header>{table(group.tasks)}</section>):<div className="panel-card">{table(ordered)}</div>}</div>}
     <LoadMore query={tasks}/>
     </div>}
     {active&&!overlay&&!full&&<aside className="task-detail" aria-label={t('tasks.detailsOf',{id:active.display_id})}>{detail}</aside>}
-    {active&&overlay&&!dialogOpen&&<Dialog title={t('tasks.details')} className="task-details-dialog" closable={false} onDismiss={()=>setSelected(null)}><RequestError error={move.error}/>{detail}</Dialog>}
+    {active&&overlay&&!dialogOpen&&<Dialog title={t('tasks.details')} className="task-details-dialog" closable={false} onDismiss={()=>setSelected(null)}><RequestError error={move.error}/>{inArchive&&<RequestError error={restore.error}/>}{detail}</Dialog>}
     {editor&&<TaskDialog currentUserId={profile.user.id} task={editor.task} initialStatus={editor.status} initialRepository={repo||undefined} repositories={repositories} members={members} busy={save.isPending} error={editor.task&&versionConflict(save.error)?new APIError(409,'task.conflict'):save.error} onDismiss={()=>setEditor(null)} onSave={input=>saveTask(editor.task,input)}/>}
     {confirming&&<ConfirmDialog title={t('mergeState.confirmTitle')} message={t(confirming.task.merge_checks==='failed'?'mergeState.confirmFailed':'mergeState.confirmWaiting',{id:confirming.task.display_id})} action={t('mergeState.moveDone')} busy={false} onConfirm={()=>{setConfirming(null);confirming.run();}} onDismiss={()=>setConfirming(null)}/>}
     {archiving&&<ConfirmDialog title={t('tasks.archive.title')} message={t('tasks.archive.message',{id:archiving.display_id})} action={t('tasks.archive')} busy={archive.isPending} error={archive.error} onConfirm={()=>archive.mutate(archiving)} onDismiss={()=>setArchiving(null)}/>}

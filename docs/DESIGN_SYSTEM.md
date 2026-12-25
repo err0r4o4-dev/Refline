@@ -64,7 +64,7 @@ Avoid decorative gradients, heavy shadows, excessive badges and redundant text. 
 
 ## App shell and board
 
-Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with search and theme switch, a board/list toolbar, four Kanban columns (To do, In progress, Merged, Done) and an optional right detail panel. The sidebar contains Overview, My tasks, Project board, Branches, Members, Activity and Settings. Keep the project board the primary work surface.
+Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with search and theme switch, a board/list/archived toolbar, four Kanban columns (To do, In progress, Merged, Done) and an optional right detail panel. The sidebar contains Overview, My tasks, Project board, Branches, Members, Activity and Settings. Keep the project board the primary work surface.
 
 - Desktop sidebar approximately 204–224px. Detail panel approximately 300–360px where space permits.
 - Reserve the accent for primary actions, the selected item and link arrows. Active navigation, toggles and filters use neutral surfaces.
@@ -73,7 +73,7 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 - Show the repository select on task pages and Branches only. The topbar button switches between light and dark; Settings offers Light, Dark and System.
 - Group My tasks into Overdue, Today, Upcoming, No due date and Completed. Show counts that cover only loaded pages with a plus sign.
 - Do not show controls or figures that the API cannot back.
-- Keep the topbar above both the board and the detail panel. Place repository context at the left and global task search and theme controls at the right. Put Board/List, Filter and Sort above the four status columns.
+- Keep the topbar above both the board and the detail panel. Place repository context at the left and global task search and theme controls at the right. Put Board/List/Archived, Filter and Sort above the four status columns. The Archived view has no Sort, because the task archived last comes first.
 - A card in Merged shows the CI state of the merge commit as text with an icon. Running CI has a spinner and no button. Every other state has a Move to Done button, and running or failed CI asks for confirmation first.
 - Show the selected task and its detail panel alongside the board when viewport width permits. Put task properties first, followed by a dotted branch diagram, base branch and branch-name previews, and the primary branch creation action.
 - Keep selected task clearly outlined with the brand accent.
@@ -81,7 +81,7 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 - Use compact priority bars, assignee avatars, status counts and a per-column Add task action. Use the validated default branch naming format and show suggested versus confirmed branch state. Comment counts belong to a future comments feature outside MVP scope.
 - Branch suggestions use an explicit pending or suggested label until creation is verified.
 - The Git Branch section presents base selection, proposed name, optional simple branch diagram, regenerate and create actions.
-- Board/List switch, filters and New task remain discoverable.
+- Board/List/Archived switch, filters and New task remain discoverable.
 - Show the workspace repository name in the sidebar and use it to filter task and branch pages. Legacy multi-repository workspaces may select among their existing associations. In Settings > Integrations, display the bound repository and its connection status. Offer reconnection when needed; omit the add-repository action. Show search and repository-state filters only for legacy workspaces with multiple visible repositories.
 
 ## Popup input rules

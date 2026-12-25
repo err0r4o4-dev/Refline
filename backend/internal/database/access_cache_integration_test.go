@@ -758,6 +758,7 @@ func TestRememberedAccessNeverAllowsChangesDisposable(t *testing.T) {
 			return err
 		}},
 		{"task archive", func() error { return tasks.Archive(f.ctx, actor, item, version()) }},
+		{"task restore", func() error { _, err := tasks.Restore(f.ctx, actor, item, version()); return err }},
 	}
 	state := func() string {
 		f.pulls.lock.Lock()

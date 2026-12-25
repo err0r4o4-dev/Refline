@@ -474,6 +474,60 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
   }
   // The URL holds the search and filters: reload, links, Back, the sidebar, the language and sign-in all keep to it.
   // Another user opens these pages, because they use up the merge check limit that later steps of browserdev need.
+  // Finds an archived task, reads it and returns it to the board, then archives it again.
+  async function restoreArchived(title) {
+    const row=`${titleButton(title)}?.closest('.archived-row')`;
+    const restore=scope=>`[...(${scope}?.querySelectorAll('button')??[])].find(button=>button.getAttribute('aria-label')?.startsWith('Restore REF-'))`;
+    const openArchive=async()=>{await click('Archived');await waitFor(`!!${row}`);};
+    await login('viewer');
+    await navigate(`${workspace}/board`);
+    await openArchive();
+    assert.ok(await evaluate(`!${restore(row)}`),'Viewer must not see Restore');
+
+    await login('owner');
+    await navigate(`${workspace}/board`);
+    await openArchive();
+    await fill('.search-box input','no such task');
+    await waitFor("document.body.innerText.includes('No archived tasks match')");
+    await fill('.search-box input','domain updated');
+    await waitFor(`!!${row}`);
+    await openTask(title);
+    await waitFor("document.querySelector('.task-detail')?.innerText.includes('This task is archived and read-only.')");
+    assert.ok(await evaluate("!document.querySelector('.task-detail select')"),'archived details must be read-only');
+    for(const name of ['Edit task','Archive','Create branch','Move to another repository','Delete branch'])assert.ok(await evaluate(`!(${button(name,"document.querySelector('.task-detail')")})`),`${name} must not be offered`);
+    await delay(250);await shot('archived-details');
+    await evaluate("document.querySelector('.task-detail .detail-top button:last-child').click();true");
+
+    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+    for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
+      await size(width,height,mobile);await setLocale(locale);
+      await navigate(`${workspace}/board`);
+      await click(locale==='en'?'Archived':'คลังงาน');
+      await waitFor(`!!${row}`);
+      assert.ok(await evaluate(fits),`archive overflows at ${name} ${locale}`);
+      assert.ok(await evaluate(`[...document.querySelectorAll('.task-view-toggle button'),...${row}.querySelectorAll('.secondary-button')].every(item=>item.scrollWidth<=item.clientWidth&&item.getBoundingClientRect().right<=window.innerWidth)`),`archive controls are cut off at ${name} ${locale}`);
+      if(mobile)assert.ok(await evaluate(`${row}.querySelector('.secondary-button').getBoundingClientRect().height>=40`),`Restore is too small at ${name}`);
+      assert.deepEqual(await evaluate(`document.getAnimations().filter(item=>item.animationName!=='loading-spin'&&item.effect?.getKeyframes().some(frame=>['transform','translate','scale'].some(name=>name in frame))).length`),0,'reduced motion must not move anything');
+      await shot(`archived-${name}-${locale}`);
+    }
+    await size(1280,800,false);await setLocale('en');
+    await send('Emulation.setEmulatedMedia',{features:[]});
+
+    await navigate(`${workspace}/board`);
+    await openArchive();
+    const others=await evaluate("document.querySelectorAll('.archived-row').length")-1;
+    await evaluate(`${restore(row)}.focus();true`);
+    await press('Enter',13,'\r');
+    await waitFor("/REF-\\d+ restored to /.test(document.querySelector('.toast-region')?.innerText??'')");
+    await waitFor(`!(${titleButton(title)})`);
+    await waitFor(others?"document.activeElement?.classList.contains('task-title-button')":"document.activeElement?.id==='tasks-title'");
+    await navigate(`${workspace}/board`);
+    await openTask(title);
+    await click('Archive');
+    await waitFor('document.querySelector(\'dialog[aria-label="Archive task"]\')?.open');
+    await evaluate('document.querySelector(\'dialog[aria-label="Archive task"] .danger-button\').click();true');
+    await waitFor(`!(${titleButton(title)})`);
+  }
   async function filtersInURL(title) {
     const board=`${workspace}/board`;
     const field=index=>`document.querySelector('#task-filters label:nth-of-type(${index}) select')`;
@@ -665,8 +719,9 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor('document.querySelector(\'dialog[aria-label="Archive task"]\')?.open');
     await evaluate('document.querySelector(\'dialog[aria-label="Archive task"] .danger-button\').click();true');
     await waitFor(`!(${titleButton('Browser domain updated')})`);
+    await restoreArchived('Browser domain updated');
     if(optInWorkspaceId) await optInGitHubManagement();
-    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive, AI suggestion, reviewed branch, pull request, conflict, merge, branch deletion with and without unmerged commits, notification settings, duplicate click, uncertain result and viewer denial');
+    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive/restore, AI suggestion, reviewed branch, pull request, conflict, merge, branch deletion with and without unmerged commits, notification settings, duplicate click, uncertain result and viewer denial');
   } finally {
     try {await send('Browser.close');} finally {socket.close();}
   }

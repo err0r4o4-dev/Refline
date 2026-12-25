@@ -184,6 +184,12 @@ See the [design](superpowers/specs/2026-12-25-board-filters-in-url-design.md) an
 
 Release migration 00019 first, then the API, then the frontend. The old API rejects the new sign-in destinations, so a frontend released first breaks sign-in from links. Undo in the reverse order. A sign-in to a board that is in progress during the undo fails, and the person signs in again. This can affect sign-ins started in the last 10 minutes.
 
+## Restore archived tasks (2026-12-26)
+
+See the [design](superpowers/specs/2026-12-26-restore-archived-tasks-design.md) and the [plan](superpowers/plans/2026-12-26-restore-archived-tasks.md).
+
+No migration. Release the API before the frontend. An older API ignores `archived=true` and would show active tasks in the Archived view. Undo in the reverse order.
+
 ## Review focus
 
 | Risk | Owning phase and test |
