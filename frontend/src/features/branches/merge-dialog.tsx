@@ -73,7 +73,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const pull=current.pull_request;
   const base=current.base_branch;
   const unresolved=!!view?.action&&(view.action.status==='unknown'||view.action.status==='pending');
-  const state=!view?'loading':unresolved?'unresolved':pull?.state==='merged'?'merged':pull?.state==='open'?'open':'none';
+  const state=!view?'loading':unresolved?'unresolved':pull?.state==='merged'?(view.changes?.total_commits?'again':'merged'):pull?.state==='open'?'open':'none';
   const checking=state==='open'&&view?.mergeability==='checking';
   const method=chosen&&view?.methods.includes(chosen)?chosen:view?.methods[0];
   const link=githubURL(pull?.html_url);
@@ -188,6 +188,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const spinner=<span className="button-spinner" aria-hidden="true"/>;
   const summary=state==='unresolved'?t('merge.unconfirmed')
     :state==='merged'?t('merge.merged',{base})
+    :state==='again'?t('merge.again',{base})
     :view?.mergeability==='retargeted'?t('merge.retargeted',{base})
     :view?.mergeability==='base_missing'?t('merge.baseMissing',{base})
     :state==='none'&&!view?.head_sha?t('merge.branchGone')
@@ -212,7 +213,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
       {view.changes&&view.changes.total_commits>0&&<Changes changes={view.changes}/>}
       {checks&&<CheckResults checks={checks} canMerge={canWrite&&view.mergeability==='clean'&&!!view.methods.length} waiting={opened&&starting&&checks.state==='none'}/>}
       {checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
-      {canWrite&&state==='none'&&view.mergeability==='none'&&!!view.head_sha&&view.changes?.total_commits!==0&&<form onSubmit={event=>{event.preventDefault();if(title.trim())void submit({path:'pull-request',body:{title:title.trim()}});}}>
+      {canWrite&&(state==='none'||state==='again')&&view.mergeability==='none'&&!!view.head_sha&&view.changes?.total_commits!==0&&<form onSubmit={event=>{event.preventDefault();if(title.trim())void submit({path:'pull-request',body:{title:title.trim()}});}}>
         <label htmlFor="pull-request-title">{t('merge.prTitle')}</label>
         <input id="pull-request-title" value={title} maxLength={256} disabled={!!busy} autoComplete="off" onChange={event=>setTitle(event.target.value)}/>
         <div className="dialog-actions"><button type="submit" className="primary-button" aria-busy={!!busy} disabled={!!busy||!title.trim()}>{busy&&spinner}{t(busy?'merge.opening':'merge.open')}</button></div>

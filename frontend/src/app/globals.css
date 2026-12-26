@@ -704,6 +704,9 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .merge-summary[data-tone='danger'], .diff-removed { color: var(--danger); }
 .diff-added { color: var(--done); }
 .merge-conflict, .merge-approval, .merged-checks { display: grid; gap: 8px; }
+.unmerged-commits { display: grid; justify-items: start; gap: 8px; }
+.unmerged-commits > p { display: flex; align-items: center; gap: 8px; font-weight: 550; }
+.unmerged-commits > button { max-width: 100%; white-space: normal; }
 .merge-checks-summary { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-weight: 550; vertical-align: top; }
 .merge-checks .merge-changes { padding-top: 6px; }
 .merge-checks .merge-changes > p:first-child { margin-bottom: 6px; }
@@ -891,9 +894,9 @@ a.chip:active, .merge-changes summary:active, .sidebar-nav a:active { opacity: .
 .workspace-dialog, .workspace-dialog::backdrop { transition: opacity 200ms var(--ease-out), translate 200ms var(--ease-out), scale 200ms var(--ease-out); }
 /* Clip, unlike hidden, keeps the panel sticky while it slides in from past the page edge. */
 .tasks-panel.has-detail { overflow-x: clip; }
-:is(.task-detail, .member-name-pop, .merge-state, .merge-approval, .merge-checks, .field-error, .discard-guard) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out); }
+:is(.task-detail, .member-name-pop, .merge-state, .merge-approval, .merge-checks, .unmerged-commits, .field-error, .discard-guard) { transition: opacity 160ms var(--ease-out), translate 160ms var(--ease-out); }
 @starting-style {
-  .workspace-dialog[open], .workspace-dialog[open]::backdrop, .task-detail, .member-name-pop, .merge-state, .merge-approval, .merge-checks, .field-error, .discard-guard { opacity: 0; }
+  .workspace-dialog[open], .workspace-dialog[open]::backdrop, .task-detail, .member-name-pop, .merge-state, .merge-approval, .merge-checks, .unmerged-commits, .field-error, .discard-guard { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -902,7 +905,7 @@ a.chip:active, .merge-changes summary:active, .sidebar-nav a:active { opacity: .
   @starting-style {
     :is(.workspace-switcher-panel, .workspace-account-panel):not([hidden]) { translate: 0 -4px; scale: .97; }
     .task-filters:not([hidden]), .member-name-pop, .field-error { translate: 0 -4px; }
-    .merge-state, .merge-approval, .merge-checks, .discard-guard { translate: 0 4px; }
+    .merge-state, .merge-approval, .merge-checks, .unmerged-commits, .discard-guard { translate: 0 4px; }
     .task-detail { translate: 12px 0; }
     .workspace-dialog[open] { translate: 0 8px; scale: .97; }
     .workspace-dialog.nav-drawer[open] { translate: -100% 0; scale: none; }

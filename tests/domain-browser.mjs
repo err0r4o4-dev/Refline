@@ -286,6 +286,48 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.ok(seen.reduce.includes('opacity')&&!seen.reduce.includes('translate')&&!seen.reduce.includes('scale'),`reduced motion animates ${seen.reduce}`);
     assert.ok(seen['no-preference'].includes('opacity')&&seen['no-preference'].includes('translate'),`motion animates ${seen['no-preference']}`);
   }
+  // Commits that were pushed after the merge get their own pull request.
+  async function mergeAgain(title) {
+    const response=await fetch(`${fixtureOrigin}/push?branch=fix/002-browser`,{method:'POST',signal:AbortSignal.timeout(5000)});
+    assert.equal(response.status,204);
+    const notice="document.querySelector('.unmerged-commits')";
+    for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
+      await size(width,height,mobile);await setLocale(locale);
+      await navigate(`${workspace}/board`);
+      if(mobile)await evaluate("[...document.querySelectorAll('.status-tabs button')].at(-1).click();true");
+      await openTask(title);
+      await waitFor(`!!${notice}?.innerText.includes(${JSON.stringify(locale==='en'?'1 new commit is not merged yet.':'มี commit ใหม่ 1 รายการที่ยังไม่ได้ merge')})`);
+      for(const theme of ['light','dark']) {
+        await setTheme(theme);await evaluate(`(${notice}.scrollIntoView({block:'center'}),true)`);await delay(250);
+        assert.ok(await evaluate(`${fits}&&${notice}.scrollWidth<=${notice}.clientWidth`),`${name} ${locale} ${theme}: new commits overflow`);
+        await shot(`merge-again-card-${name}-${locale}-${theme}`);
+      }
+    }
+    await size(1280,800,false);await setLocale('en');
+    await navigate(`${workspace}/board`);await openTask(title);
+    const again=button('Open new pull request');await waitFor(`!!(${again})`);
+    for(const value of ['reduce','no-preference']) {
+      await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value}]});
+      await navigate(`${workspace}/board`);await waitFor(`!!(${titleButton(title)})`);
+      const seen=await animated(`${titleButton(title)}.click()`,'.unmerged-commits');
+      await waitFor(`!!(${again})`);
+      assert.ok(seen.includes('opacity')&&seen.includes('translate')===(value==='no-preference'),`${value}: new commits animate ${seen}`);
+    }
+    await evaluate(`(${again}).focus();true`);
+    await press('Enter',13,'\r');
+    await dialogSays('this branch has new commits');
+    assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must enter the merge dialog');
+    assert.ok(await evaluate(`!(${button('Delete branch')})&&!(${button('Move task to Done')})`),'unfinished work must not look finished');
+    await delay(250);await shot('merge-again-dialog');
+    const posts=pullPosts.length;
+    await click('Open pull request');
+    await dialogSays('No conflicts with main.');
+    await click('Merge into main');
+    await dialogSays('Merged into main.');
+    assert.equal(pullPosts.length,posts+2);
+    await press('Escape',27);
+    await waitFor(`!${openDialog}&&!${notice}`);
+  }
   // The merged branch is deleted from its card, after every refusal to do so by accident.
   async function deleteBranch(title) {
     const card="[...document.querySelectorAll('.branch-operation')].find(item=>item.innerText.includes('fix/002-browser'))";
@@ -792,6 +834,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.equal(branchPosts.length,2);
     await click('Close');
     await mergeBranch('Browser domain updated');
+    await mergeAgain('Browser domain updated');
     await deleteBranch('Browser domain updated');
     await discardBranches('Browser domain updated');
     await branchesPage('Browser domain updated');
@@ -809,7 +852,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor(`!(${titleButton('Browser domain updated')})`);
     await restoreArchived('Browser domain updated');
     if(optInWorkspaceId) await optInGitHubManagement();
-    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive/restore, AI suggestion, reviewed branch, pull request, conflict, merge, branch deletion with and without unmerged commits, deletion from the Branches page, restoring and a protected branch, notification settings, duplicate click, uncertain result and viewer denial');
+    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive/restore, AI suggestion, reviewed branch, pull request, conflict, merge, another merge after new commits, branch deletion with and without unmerged commits, deletion from the Branches page, restoring and a protected branch, notification settings, duplicate click, uncertain result and viewer denial');
   } finally {
     try {await send('Browser.close');} finally {socket.close();}
   }

@@ -538,7 +538,7 @@ export interface paths {
         put?: never;
         /**
          * Open a pull request into the base branch
-         * @description Explicit user action. Adopts a pull request that is already open for the same branch and base.
+         * @description Explicit user action. Adopts a pull request that is already open for the same branch and base. A merged branch with new commits gets another pull request.
          */
         post: operations["openPullRequest"];
         delete?: never;
@@ -1236,6 +1236,7 @@ export interface components {
             mergeability: "none" | "checking" | "clean" | "conflict" | "retargeted" | "base_missing";
             /** @description Methods the repository allows. Empty without an open pull request. */
             methods: ("merge" | "squash" | "rebase")[];
+            /** @description Commits and files to merge. After a merge, only commits pushed since then that the base lacks, with the files a new pull request would change. Null after a merge without such commits or when they cannot be read, when the base branch is missing, and when changes=false. */
             changes: components["schemas"]["MergeChanges"] | null;
             /** @description CI result of head_sha, or of the merge commit on the base branch after a merge. Null without an open or merged pull request, when the merge commit is unknown, and when changes=false. */
             checks: components["schemas"]["MergeChecks"] | null;

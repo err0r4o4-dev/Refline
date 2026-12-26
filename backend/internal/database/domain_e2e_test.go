@@ -190,7 +190,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	defer server.Close()
 	// Loopback-only fixture hook. A workspace can no longer be created without GitHub, so this restores the
 	// pre-opt-in state of a connected workspace: manual membership plus one member GitHub does not know.
-	// The other hooks set what GitHub reports about conflicts, unmerged commits and CI.
+	// The other hooks set what GitHub reports about conflicts, unmerged commits, pushes and CI.
 	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/mergeable" {
 			mergeable := r.URL.Query().Get("value") == "true"
@@ -207,6 +207,13 @@ func TestFullStackDomainDisposable(t *testing.T) {
 				pulls.ahead = 0
 			}
 			pulls.lock.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/push" {
+			refs.mu.Lock()
+			refs.refs["acme/api/"+r.URL.Query().Get("branch")] = mergeSHA
+			refs.mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -256,8 +263,8 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	if refs.calls != 12 {
 		t.Fatalf("provider create calls = %d, want 12", refs.calls)
 	}
-	if pulls.creates != 2 || pulls.merges != 2 || pulls.deletes != 7 {
-		t.Fatalf("provider calls = %d pull requests created, %d merged, %d branches deleted, want 2, 2 and 7", pulls.creates, pulls.merges, pulls.deletes)
+	if pulls.creates != 3 || pulls.merges != 3 || pulls.deletes != 7 {
+		t.Fatalf("provider calls = %d pull requests created, %d merged, %d branches deleted, want 3, 3 and 7", pulls.creates, pulls.merges, pulls.deletes)
 	}
 	// A test and a merge from the HTTP scenario, then a test from the browser.
 	messages := chat.sent()
