@@ -1,5 +1,64 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261227-003813
+Timestamp: 2026-12-27T00:38:13+07:00
+Branch/Workspace: `develop` at `48b3d59`, `D:\!Project\Refline(Web_Application)`. The user committed the feature below as `48b3d59` and merged it into `main` with pull request 22. Only this handoff is uncommitted.
+
+## 1. Objective And Authorization
+
+Active Task ID: "Merge a branch again after new commits" (extends R13) in [TODO.md](TODO.md).
+
+Authorized scope now: saving this handoff only. The implementation is done, and the user made the commit.
+
+## 2. Completed And Verified Work
+
+Changed Files: all in `48b3d59`. The main ones are `backend/internal/branch/merge_read.go`, `merged-checks.tsx`, `merge-dialog.tsx` and `branch-operation.tsx` in `frontend/src/features/branches/`, `docs/openapi.yaml` and `tests/domain-browser.mjs`.
+
+The card of a merged branch shows how many pushed commits are not merged. A member with push access opens and merges another pull request from it. A viewer only sees the commits. No migration, endpoint or field was added.
+
+Test Results (2026-12-26, on the working tree before the user committed it, not repeated for this handoff). Evidence: [PHASE_10_REVIEW](docs/PHASE_10_REVIEW.md#merging-a-branch-again-2026-12-26).
+
+- Frontend: 616 Vitest tests, ESLint, type check and production build passed.
+- Backend: `go test ./...`, `go vet ./...` (also with `-tags=integration`) and `go build ./cmd/api` passed.
+- All 56 integration tests passed on disposable databases, split over several processes. `tests/foundation-smoke.ps1` itself was not run.
+- `tests/domain-e2e.ps1` exited 0: 54 of 54 OpenAPI operations, three widths, both languages and themes, reduced motion.
+- OpenAPI `validate`, `check-types` and contract tests passed.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is authoritative. For this feature:
+
+- Get CI on `main` to pass (section 5), then merge one branch twice on the real GitHub.
+- No independent review was done.
+
+## 4. Verified Decisions
+
+- New commits are those that neither the base nor the merged head has, so an earlier squash or rebase does not count twice. `changes` in the merge view carries them; it was always null after a merge before.
+- Two assertions in `phase10_delete_integration_test.go` changed on purpose, because they expected no commits in that view.
+- "This commit has no CI checks." was correct for `err0r4o4-dev/BreakScamWakeUp`: that repository had no workflow. The user committed the drafted `ci.yml` there, and pull request 24 merged it into `develop`. Its CI passed on the pull request and on `develop`.
+- `pnpm` is not on PATH. Run frontend tools with `npx --no-install` in `frontend/`.
+
+## 5. Known Failures And Limits
+
+- CI on `main` failed for pull request 22 (run 51973573763, first attempt): a `TimeoutError` in "Browser check with a local API fixture". The same content passed on `develop` and on the pull request. The likely cause is the 3-second limit for the first answer of Chrome in `tests/auth-visual.mjs:150`. The later steps did not run on `main`. It was not run again. The Vercel statuses of `main` are successful.
+- The limits of the feature are in the evidence linked above.
+- Not tested: real GitHub and production.
+- `gofmt` reports one older line in `domain_e2e_test.go`. It is not from this work.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested: run the failed CI job on `main` again, then test the feature live.
+
+Required Approval: every Git write, any reviewer or other subagent, live GitHub writes including a CI rerun, migrations on a persistent database, and deployment. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261227-003813
+
+The following brief describes the board filters and restoring archived tasks. Its status and resume boundary are superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261226-053808
 Timestamp: 2026-12-26T05:38:08+07:00
 Branch/Workspace: `fix/system-fix` at `b9dbe39`, `D:\!Project\Refline(Web_Application)`. The branch is 13 commits ahead of `origin/fix/system-fix`. The working tree was clean before this handoff update.
