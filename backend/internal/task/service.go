@@ -28,6 +28,8 @@ var (
 	errBoardChanged = &apperr.Conflict{Code: "board_changed", Message: "Board changed. Refresh and try again"}
 	// Tasks in an inactive repository are read-only, except for a move to an active one.
 	errInactive = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not active. Move the task to an active repository first"}
+	// An archived task cannot move, so only the repository can become active again.
+	errRestoreInactive = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not active. Reconnect it to restore the task"}
 )
 
 type RepositoryAccess interface {
@@ -532,6 +534,56 @@ func (s *Service) Archive(ctx context.Context, actor, id uuid.UUID, version int6
 	return tx.Commit(ctx)
 }
 
+// Restore returns an archived task to the end of the column it had. It needs the same access as Archive.
+func (s *Service) Restore(ctx context.Context, actor, id uuid.UUID, version int64) (Task, error) {
+	current, source, err := s.getWithProof(ctx, actor, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if !source.CanWrite {
+		return Task{}, apperr.ErrForbidden
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Task{}, err
+	}
+	defer tx.Rollback(ctx)
+	q := s.q.WithTx(tx)
+	locked, err := lockWorkspace(ctx, q, actor, current.WorkspaceID)
+	if err != nil {
+		return Task{}, err
+	}
+	if err := lockRepo(ctx, q, current.WorkspaceID, current.RepositoryID, source); err != nil {
+		return Task{}, err
+	}
+	if current.Version != version || current.ArchivedAt == nil {
+		return Task{}, stale
+	}
+	if !source.Active() {
+		return Task{}, errRestoreInactive
+	}
+	// Every change raises the version, so RestoreTask matches only if the column below is still the right one.
+	pos, err := position(ctx, q, current.WorkspaceID, current.RepositoryID, id, current.Status, nil)
+	if err != nil {
+		return Task{}, err
+	}
+	row, err := q.RestoreTask(ctx, sqlc.RestoreTaskParams{Position: pos, WorkspaceID: current.WorkspaceID, ID: id, ExpectedVersion: version})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Task{}, stale
+	}
+	if err != nil {
+		return Task{}, err
+	}
+	if err := record(ctx, q, actor, row, "task.restored"); err != nil {
+		return Task{}, err
+	}
+	result, err := taskView(ctx, q, row, locked.TaskPrefix, source.State)
+	if err != nil {
+		return Task{}, err
+	}
+	return result, tx.Commit(ctx)
+}
+
 // Page is incomplete when some repositories could not be checked on GitHub.
 // Their tasks are left out. Each page checks again, so a list is complete only
 // if none of its pages is incomplete.
@@ -540,10 +592,35 @@ type Page struct {
 	Incomplete bool `json:"incomplete"`
 }
 
+// ListFilter selects active tasks, or archived ones. The page cursor of an archived list also needs the archive time.
+type ListFilter struct {
+	sqlc.ListTasksParams
+	Archived      bool
+	AfterArchived pgtype.Timestamptz
+}
+
+// cursor names the last task of a page. PostgreSQL stores the archive time in microseconds, so nothing is lost.
+func (filter ListFilter) cursor(row sqlc.Task) string {
+	if filter.Archived {
+		return fmt.Sprintf("%d_%s", row.ArchivedAt.Time.UnixMicro(), row.ID)
+	}
+	return row.ID.String()
+}
+
+func (filter ListFilter) rows(ctx context.Context, q *sqlc.Queries) ([]sqlc.Task, error) {
+	if !filter.Archived {
+		return q.ListTasks(ctx, filter.ListTasksParams)
+	}
+	return q.ListArchivedTasks(ctx, sqlc.ListArchivedTasksParams{
+		WorkspaceID: filter.WorkspaceID, ReadableRepositoryIds: filter.ReadableRepositoryIds, AfterID: filter.AfterID, AfterArchived: filter.AfterArchived,
+		RepositoryID: filter.RepositoryID, Status: filter.Status, Priority: filter.Priority, Search: filter.Search, AssigneeID: filter.AssigneeID, PageLimit: filter.PageLimit,
+	})
+}
+
 // listProofTimeout leaves time to return the verified tasks when GitHub is slow.
 const listProofTimeout = 8 * time.Second
 
-func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTasksParams) (Page, error) {
+func (s *Service) List(ctx context.Context, actor uuid.UUID, filter ListFilter) (Page, error) {
 	page := Page{Page: repository.Page[Task]{Items: []Task{}}}
 	if err := s.checkWorkspace(ctx, actor, filter.WorkspaceID, false); err != nil {
 		return page, err
@@ -579,13 +656,13 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTas
 	}
 	limit := filter.PageLimit
 	filter.PageLimit++
-	rows, err := q.ListTasks(ctx, filter)
+	rows, err := filter.rows(ctx, q)
 	if err != nil {
 		return page, err
 	}
 	if len(rows) > int(limit) {
 		rows = rows[:limit]
-		cursor := rows[len(rows)-1].ID.String()
+		cursor := filter.cursor(rows[len(rows)-1])
 		page.NextCursor = &cursor
 	}
 	states := make(map[uuid.UUID]string, len(proofs))

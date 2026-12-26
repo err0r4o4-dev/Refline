@@ -13,6 +13,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -24,12 +25,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pressly/goose/v3"
+	"refline/backend/internal/activity"
 	"refline/backend/internal/auth"
+	"refline/backend/internal/branch"
 	"refline/backend/internal/health"
+	"refline/backend/internal/member"
 	"refline/backend/internal/middleware"
+	"refline/backend/internal/notify"
+	"refline/backend/internal/repository"
+	"refline/backend/internal/settle"
+	"refline/backend/internal/task"
 	"refline/backend/internal/workspace"
 	"refline/backend/migrations"
 )
@@ -314,6 +323,55 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 			t.Fatalf("limited %d requests, or limited another user", limited)
 		}
 	})
+	t.Run("each request counts once and only after the CSRF check", func(t *testing.T) {
+		// The invalid ID or body ends each request in the handler, so a second count there would show too.
+		for _, target := range []struct {
+			method, path string
+			max          int
+		}{
+			{"GET", "workspaces/x", 120}, {"POST", "workspaces", 120}, {"GET", "repositories/x", 120}, {"GET", "tasks/x", 120},
+			{"GET", "workspaces/x/members", 120}, {"GET", "workspaces/x/notifications", 120}, {"GET", "workspaces/x/activity", 120},
+			{"POST", "tasks/x/branch-suggestions", 30}, {"POST", "workspaces/x/merge-checks", 30},
+			{"GET", "branches/x", 120}, {"GET", "branches/x/merge", 120},
+		} {
+			router := health.NewRouter(pool, logger)
+			repositories := repository.NewService(pool, nil, service, "refline-test", logger)
+			workspace.NewService(pool, logger).RegisterReadAndUpdate(router, handler.Require)
+			repositories.Register(router, handler.Require)
+			repositories.RegisterManagedCreation(router, handler.Require)
+			task.NewService(pool, repositories, logger).Register(router, handler.Require)
+			branch.NewService(pool, repositories, nil, "", 0, logger).Register(router, handler.Require)
+			branch.NewCreationService(pool, repositories, nil, logger).Register(router, handler.Require)
+			branch.NewMergeService(pool, repositories, nil, logger).Register(router, handler.Require)
+			notify.NewService(pool, cipher, nil, logger).Register(router, handler.Require)
+			settle.NewService(pool, repositories, nil, logger).Register(router, handler.Require)
+			member.NewService(pool, nil, service, logger).Register(router, handler.Require)
+			activity.NewService(pool, repositories, logger).Register(router, handler.Require)
+			send := func(csrf string) int {
+				r := httptest.NewRequest(target.method, "/api/v1/"+target.path, nil)
+				r.AddCookie(second)
+				r.Header.Set("X-CSRF-Token", csrf)
+				r.Header.Set("Origin", origin)
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, r)
+				return w.Code
+			}
+			if target.method != "GET" {
+				for range target.max + 5 {
+					if code := send("invalid"); code != 403 {
+						t.Fatalf("%s %s with an invalid CSRF token: %d", target.method, target.path, code)
+					}
+				}
+			}
+			statuses := map[int]int{}
+			for range target.max + 5 {
+				statuses[send(other.CSRFToken)]++
+			}
+			if statuses[400] != target.max || statuses[429] != 5 {
+				t.Errorf("%s %s: statuses %v, want %d requests within the limit", target.method, target.path, statuses, target.max)
+			}
+		}
+	})
 	assertStatus(request("POST", "/api/v1/workspaces", `{"name":"duplicate","slug":"one"}`, second, other.CSRFToken, origin), 409)
 	if _, err := pool.Exec(ctx, "INSERT INTO workspace_members(workspace_id,user_id,role) VALUES($1,$2,'owner')", space.ID, other.User.ID); !violates(err, "23505", "workspace_one_active_owner") {
 		t.Fatal("second owner accepted")
@@ -425,6 +483,49 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 		cookie := &http.Cookie{Name: "refline_oauth", Value: browser}
 		assertLoginError(request("GET", "/api/v1/auth/github/callback?"+test.query+"&state="+state, "", cookie, "", ""), test.code)
 	}
+	t.Run("sign-in destination", func(t *testing.T) {
+		board := "/workspaces/019abc00-0000-7000-8000-000000000002/board"
+		destination := board + "?q=%E0%B8%87%E0%B8%B2%E0%B8%99&status=todo"
+		begin := func(path string) (string, string) {
+			t.Helper()
+			location, browser, err := service.Begin(ctx, path)
+			if err != nil {
+				t.Fatalf("destination was not stored: %v", err)
+			}
+			parsed, err := url.Parse(location)
+			if err != nil || strings.Contains(location, "board") {
+				t.Fatal("invalid provider URL, or it reveals the destination")
+			}
+			return parsed.Query().Get("state"), browser
+		}
+		state, browser := begin(destination)
+		done := request("GET", "/api/v1/auth/github/callback?code=first&state="+state, "", &http.Cookie{Name: "refline_oauth", Value: browser}, "", "")
+		if done.Code != 302 || done.Header().Get("Location") != destination {
+			t.Fatalf("callback = %d %q", done.Code, done.Header().Get("Location"))
+		}
+		for _, path := range []string{"https://attacker.invalid", "//attacker.invalid", "/workspaces/019abc00-0000-7000-8000-000000000002/settings", board + "#x", board + "\n", board + "?q=" + strings.Repeat("a", 2048)} {
+			_, err := pool.Exec(ctx, "INSERT INTO oauth_states(state_hash,browser_hash,return_path,expires_at) VALUES(sha256($1::text::bytea),sha256($1::text::bytea),$1,now()+interval '1 minute')", path)
+			if !violates(err, "23514", "oauth_states_return_path_check") {
+				t.Errorf("database accepted %.80q: %v", path, err)
+			}
+		}
+		if _, err := pool.Exec(ctx, "DELETE FROM oauth_states"); err != nil {
+			t.Fatal(err)
+		}
+		begin(destination)
+		begin("/workspaces")
+		if _, err := provider.DownTo(ctx, 18); err != nil {
+			t.Fatalf("migration down failed: %v", err)
+		}
+		var rows int
+		var kept string
+		if err := pool.QueryRow(ctx, "SELECT count(*), min(return_path) FROM oauth_states").Scan(&rows, &kept); err != nil || rows != 1 || kept != "/workspaces" {
+			t.Errorf("after the rollback: %d rows, %q, %v", rows, kept, err)
+		}
+		if _, err := provider.Up(ctx); err != nil {
+			t.Fatalf("migration did not apply again: %v", err)
+		}
+	})
 	if _, err := workspaces.Create(ctx, uuid.Must(uuid.NewV7()), workspace.CreateInput{Name: "rollback", Slug: "rollback"}); !violates(err, "23503", "workspace_members_user_id_fkey") {
 		t.Fatal("nonexistent owner create succeeded")
 	}
@@ -520,6 +621,96 @@ func TestAuthWorkspaceDisposable(t *testing.T) {
 	assertStatus(request("POST", "/api/v1/auth/logout", "", second, other.CSRFToken, origin), 204)
 	assertStatus(request("GET", "/api/v1/me", "", second, "", ""), 401)
 
+	t.Run("profile and sign-out requests are limited per user", func(t *testing.T) {
+		router := health.NewRouter(pool, logger)
+		auth.NewHandler(service, false, logger).Register(router)
+		// This list is written by hand. Give a new route a limit, and add a case for it below.
+		routes, authRouter := map[string]bool{}, chi.NewRouter()
+		auth.NewHandler(service, false, logger).Register(authRouter)
+		if err := chi.Walk(authRouter, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+			routes[method+" "+strings.TrimPrefix(route, "/api/v1/")] = true
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[string]bool{"GET auth/github": true, "GET auth/github/callback": true, "GET me": true, "PATCH me": true, "POST auth/logout": true}; !maps.Equal(routes, want) {
+			t.Fatalf("auth routes %v, want %v", routes, want)
+		}
+		respond := func(method, path, session, csrf string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(method, "/api/v1/"+path, nil)
+			r.AddCookie(&http.Cookie{Name: "refline_session", Value: session})
+			r.Header.Set("X-CSRF-Token", csrf)
+			r.Header.Set("Origin", origin)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			return w
+		}
+		send := func(method, path, session, csrf string) int { return respond(method, path, session, csrf).Code }
+		signIn := func(code string) (session, csrf string) {
+			location, browser, err := service.Begin(ctx, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := url.Parse(location)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, session, err = service.Complete(ctx, parsed.Query().Get("state"), browser, code, ""); err != nil {
+				t.Fatal(err)
+			}
+			profile, err := service.Authenticate(ctx, session)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return session, profile.CSRFToken
+		}
+		profileSession, profileCSRF := signIn("second")
+		for _, target := range []struct {
+			method, path string
+			max, status  int
+		}{
+			{"GET", "me", 120, 200},
+			{"PATCH", "me", 30, 400}, // no body, so the profile does not change
+		} {
+			if target.method != "GET" {
+				for range target.max + 5 {
+					if code := send(target.method, target.path, profileSession, "invalid"); code != 403 {
+						t.Fatalf("%s %s with an invalid CSRF token: %d", target.method, target.path, code)
+					}
+				}
+			}
+			statuses := map[int]int{}
+			for range target.max + 5 {
+				statuses[send(target.method, target.path, profileSession, profileCSRF)]++
+			}
+			if statuses[target.status] != target.max || statuses[429] != 5 {
+				t.Errorf("%s %s: statuses %v, want %d requests within the limit", target.method, target.path, statuses, target.max)
+			}
+		}
+		for range 35 {
+			if code := send("POST", "auth/logout", profileSession, "invalid"); code != 403 {
+				t.Fatalf("sign-out with an invalid CSRF token: %d", code)
+			}
+		}
+		// The profile limits do not refuse a sign-out. Each sign-out ends its session, so each one needs a new session.
+		for i := range 30 {
+			session, csrf := signIn("second")
+			if code := send("POST", "auth/logout", session, csrf); code != 204 {
+				t.Fatalf("sign-out %d: %d", i+1, code)
+			}
+		}
+		session, csrf := signIn("second")
+		if w := respond("POST", "auth/logout", session, csrf); w.Code != 429 || len(w.Result().Cookies()) != 0 {
+			t.Errorf("sign-out over the limit: %d, %d changed cookies", w.Code, len(w.Result().Cookies()))
+		}
+		if _, err := service.Authenticate(ctx, session); err != nil {
+			t.Errorf("a refused sign-out ended the session: %v", err)
+		}
+		session, csrf = signIn("first")
+		if me, signOut := send("GET", "me", session, ""), send("POST", "auth/logout", session, csrf); me != 200 || signOut != 204 {
+			t.Errorf("another user was limited too: %d, %d", me, signOut)
+		}
+	})
 	t.Run("hosted login limit isolates signed clients", func(t *testing.T) {
 		key := bytes.Repeat([]byte{1}, 32)
 		frontends := make([]http.Handler, 2)

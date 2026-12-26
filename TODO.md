@@ -17,7 +17,7 @@ Phase 01 planning evidence is recorded in [PHASE_01_REVIEW.md](docs/PHASE_01_REV
 - [x] Configure Docker Compose on 3100, 8100 and 5433
 - [x] Add baseline lint, tests, builds, migrations and CI
 
-Phase 02 local verification and independent review are recorded in [PHASE_02_REVIEW.md](docs/PHASE_02_REVIEW.md). CI is defined and its local checks passed. Hosted CI execution remains pending authorized Git operations.
+Phase 02 local verification and independent review are recorded in [PHASE_02_REVIEW.md](docs/PHASE_02_REVIEW.md). Hosted CI runs on pull requests and on `develop`, and last passed on `develop` at `b952d97` (2026-12-24).
 
 ## Phase 03 — Auth and workspace
 
@@ -84,15 +84,15 @@ Phase 08 local verification and independent review are recorded in [PHASE_08_REV
 
 ## Phase 09 — Deployment
 
-- [ ] Limit login starts per client using a trusted client address
-- [ ] Confirm hosting budget, Vercel/Railway/Cloudflare setup
-- [x] Interim hosting target: self-hosting with `docker compose` behind a Cloudflare Tunnel on the free tier, public at `https://refline.thirawat.dev` (CNAME to tunnel `refline`, `cloudflared` runs as the Windows service `Cloudflared`, ingress to `http://localhost:3100`). Tunnel health check returned HTTP 200 on 2026-12-21. Vercel + Railway remains the planned production target
+- [ ] Verify the login limit per client on the hosted site. The code and local tests are complete: Vercel supplies the client address and the frontend signs it for the API
+- [ ] Confirm hosting budget and the Vercel, Neon and Cloudflare setup
+- [x] Interim hosting target: self-hosting with `docker compose` behind a Cloudflare Tunnel on the free tier, public at `https://refline.thirawat.dev` (CNAME to tunnel `refline`, `cloudflared` runs as the Windows service `Cloudflared`, ingress to `http://localhost:3100`). Tunnel health check returned HTTP 200 on 2026-12-21. Vercel and Neon replaced it on the same day
 - [x] Production frontend build for the interim site: `frontend/Dockerfile` has `build` and `production` stages (`next build` and `next start`), started with `docker compose -f compose.yaml -f compose.production.yaml up -d --build frontend`. Plain `docker compose up --build` still uses the `development` stage. Image build, both `docker compose config` checks and local HTTP checks passed on 2026-12-21; no frontend lint, typecheck or tests were run
 - [x] Cloudflare Access (self-hosted application `refline`, policy `Allow me`, One-time PIN) restricts `refline.thirawat.dev`; unauthenticated requests to `/` and the health endpoint return a 302 to the Access login (checked 2026-12-21)
 - [x] Move from the interim self-hosted site to the cloud: Vercel and Neon replaced the planned Vercel + Railway setup on 2026-12-21. The independent security review below is still open
 - [ ] Verify the Windows service starts after a reboot with Docker running (a stopped Docker returns 502). Only needed while the self-hosted site is kept for rollback
 - [x] Interim domain configuration: `APP_ORIGIN` and `GITHUB_CALLBACK_URL` point to `https://refline.thirawat.dev` (values confirmed in the running containers), and GitHub login was tested successfully by the user on 2026-12-21. PostgreSQL stays bound to `127.0.0.1`
-- [ ] Production configuration for the final Vercel/Railway domain: GitHub OAuth callback URL, allowed origins, HTTPS and secure cookies, real secrets from environment variables only, PostgreSQL private
+- [ ] Verify the production configuration on Vercel and Neon: GitHub OAuth callback URL, allowed origins, HTTPS and secure cookies, real secrets from environment variables only, PostgreSQL private
 - [ ] Restore and rollback validation
 - [ ] Authorized live smoke tests and production release
 
@@ -100,7 +100,7 @@ See [PLANS.md](docs/PLANS.md) for the implementation sequence.
 
 ## Phase 10 — Merge through pull requests
 
-Steps 1 to 5 are implemented and verified with fake providers. Steps 3 to 5 are not in production. Only steps 4 and 5 have had an independent review. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
+Steps 1 to 5 are implemented and verified with fake providers. No step is in production, because `main` does not contain Phase 10. All steps have had an independent review. The fixes from the last review on 2026-12-26 were not reviewed again. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
 
 ### Design and prerequisites
 
@@ -146,6 +146,26 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 - [x] Delete a merged branch after explicit confirmation, only if Refline created it, it is not a base branch and it has no commits added after the merge ([evidence](docs/PHASE_10_REVIEW.md), fake providers only)
 - [ ] Delete one merged branch live
 
+### Step 4b — Deletion of unmerged branches
+
+Implemented on 2026-12-25 and verified with fake providers only ([evidence](docs/PHASE_10_REVIEW.md)). Not released. Follow the [design](docs/superpowers/specs/2026-12-25-unmerged-branch-deletion-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-25-unmerged-branch-deletion.md).
+
+- [x] Approve the design (approved by the user on 2026-12-25), including its proposed items: who may discard commits, no automatic task move, and reuse of a deleted branch's name
+- [x] Task 1: migration 00017 allows a deletion without a pull request
+- [x] Task 2: delete an unmerged branch in the service, and require the typed branch name when commits would be lost
+- [x] Task 3: update the OpenAPI contract, PRD R16, security, architecture and database documents
+- [x] Task 4: show the commits that would be lost in the dialog, and offer deletion on the branch card
+- [x] Task 5: pass the quality gates and the browser check
+- [x] Task 6 (approved): migration 00018 lets a deleted branch's name be used again
+- [x] Authorized independent review (2026-12-25, reading only): no critical finding. The important finding and five minor ones are fixed, and the fixes were not reviewed again
+- [x] Show a merge in the dialog and on the card when a later pull request was closed
+- [x] Second independent review (2026-12-25, reading only): no critical finding. The important finding and three minor ones are fixed with tests ([result](docs/PHASE_10_REVIEW.md#second-independent-review)). The fixes were not reviewed again
+- [x] Third independent review (2026-12-26, reading only), of those fixes, steps 2 and 3 and the merge code: approved with follow-ups, no critical or high finding. All six findings are fixed with tests ([result](docs/PHASE_10_REVIEW.md#third-independent-review))
+- [x] Fourth independent review (2026-12-26, commit `27f527e`, reading only), of the fixes from the third review: approved with follow-ups, no finding above low. All three findings are fixed with tests ([result](docs/PHASE_10_REVIEW.md#fourth-independent-review)). The fixes were not reviewed again
+- [ ] Decide on two open minor findings of the second review: a reopened older pull request that is merged last can cause a wrong refusal, because the merge with the highest number counts, and the dialog does not name the creator while the member list is incomplete
+- [ ] Decide on the last open minor finding of the first review: with more than 100 unmerged commits, the dialog lists the oldest 100
+- [ ] Delete one empty and one unmerged branch live
+
 ### Step 5 — Discord and Slack notifications
 
 Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step-5-notifications.md).
@@ -153,7 +173,7 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 - [x] Let Owner/Admin add a Discord or Slack webhook URL in Settings, stored encrypted and masked, with a test button
 - [x] Notify on selected events (merged, conflict, CI failed), off by default, with limited retries that never block a merge
 - [x] Reject webhook destinations other than Discord and Slack
-- [ ] Subscribe the GitHub App to `Check suite` events, apply migration 00015 before deploying, and send a live test to Discord and Slack
+- [ ] Subscribe the GitHub App to `Check suite` events, apply migrations 00012 to 00020 before deploying, and send a live test to Discord and Slack
 
 ### UI and API audit follow-up (2026-12-24)
 
@@ -169,17 +189,18 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 
 - [x] Unit, integration, contract and browser tests with fake providers for each step
 - [x] Authorized independent review of deletion and webhook URL handling ([result](docs/PHASE_10_REVIEW.md))
-- [ ] Authorized independent review of permissions and merge before production use
+- [x] Authorized independent review before production use: steps 2 and 3, the fixes from the step 1 review, and the merge code and permissions (2026-12-26, commit `974d97e`, reading only, [result](docs/PHASE_10_REVIEW.md#third-independent-review))
 
 ### Merged status and automatic Done
 
-Follow the [design](docs/superpowers/specs/2026-12-24-merged-status-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-merged-status.md). Nothing is committed or released.
+Follow the [design](docs/superpowers/specs/2026-12-24-merged-status-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-merged-status.md). Merged into `develop` by PR #19 on 2026-12-24, with hosted CI passed. Not released: `main` does not contain it.
 
 - [x] Move a task to Merged after its merge, and to Done when all CI of the merge commit passes (fake GitHub only)
 - [x] Show the CI state on the board, in the details and in the merge dialog, with a confirmed manual move
 - [x] Pass the Go and frontend gates, foundation smoke and domain E2E
 - [x] Independent review: no critical finding. The three important findings and one minor one are fixed with tests
 - [ ] Decide on the deferred review findings: a failed board read can hide a stored CI result for 5 minutes, work in a secondary repository has no CI state, and `changed` can reveal a move in a repository that the member cannot read
+- [ ] Decide on a possible early move to Done: a check suite that starts after another one has passed is not awaited, so the task can move before all CI of the merge commit has finished
 - [ ] Create the App private key and store it in the backend's Vercel project (user only)
 - [ ] Subscribe the GitHub App to `Pull request`, `Check suite` and `Status` events
 - [ ] Verify passing, failing and re-run CI with a real merge in a test repository
@@ -202,13 +223,34 @@ The 2026-12-23 findings and their open work are recorded in [AUDIT_2026-12-23.md
 
 ## API latency
 
-Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-api-latency.md). All three steps are implemented. Nothing is committed or released.
+Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-api-latency.md). All three steps are implemented. Merged into `develop` by PR #19 on 2026-12-24, with hosted CI passed. Not released: `main` does not contain it.
 
 - [x] Step 1: check repository access for workspace lists with fewer GitHub rounds
 - [x] Step 2: let lists reuse confirmed read access for up to 60 seconds ([measurement](docs/AUDIT_2026-12-23.md#overview-after-remembering-list-access), fake GitHub only)
 - [x] Pass the Go gates, foundation smoke and domain E2E for steps 1 and 2
 - [x] Authorized independent review of step 2: approved, no critical or important finding
-- [ ] Compare the wall clock in the membership check cache (`backend/internal/repository/reconcile_cache.go`). It compares only the monotonic clock, so a suspended server instance could reuse a check for longer than 60 seconds (older code)
+- [x] Compare the wall clock in the membership check cache (`backend/internal/repository/reconcile_cache.go`), so a suspended server instance cannot reuse a check for longer than 60 seconds
+- [x] Independent review of that change (2026-12-24, reading only): approved with one low follow-up
+- [x] Rate limit follow-up (`a9907aa`): stop GitHub requests of a limited token until the announced time, limit workspace requests to 120 a minute per user, and pause polling after a 429
+- [x] Independent review of the rate limit follow-up (2026-12-24, reading only): approved with follow-ups, no critical or high finding
+- [x] Fix the findings of both reviews. A second independent review (2026-12-24, reading only) approved the fixes with low follow-ups:
+  - The workspace limit also counts requests that fail the GitHub membership check
+  - A secondary GitHub limit sent as 403 without `Retry-After` starts the pause, and a pause ends on time after a suspension
+  - A limited user no longer replaces a stored CI result
+  - A branch creation checks the pause before it reserves the name. A name stays reserved after GitHub refuses the creation itself
+  - The access caches expire when the wall clock moves backwards
+  - A 429 from a merge dialog action pauses polling and offers a retry, and a pause counts from the failure
+  - Both dialog findings of the second review are fixed with tests, but were not reviewed again
+- [x] Count the requests to all other protected endpoints before the membership check too
+- [x] Independent review of that change (`cad2c7e`, 2026-12-24, reading only): approved with four low follow-ups on tests and documentation, all addressed. These later changes were not reviewed again
+- [x] Limit `/me` to 120 reads and 30 changes a minute per user, and sign-out to 30 with its own counter, as the API contract already allows
+- [x] Independent review of that change (`26157d4`, 2026-12-25, reading only): approved with five low follow-ups. These later changes were not reviewed again:
+  - A user over the limit sees a message to wait a minute, and the sign-in page no longer shows its form to that user. Both have tests
+  - The limit tests also cover an invalid CSRF token at sign-out, the session after a refused sign-out, and a new auth route
+  - [SECURITY.md](docs/SECURITY.md) states when a sign-out still needs a profile read, and that all sessions of a user share the limits
+- [x] Check whether links that Next.js prefetches use up the `/me` limit. They do not: in Chrome on a production build with a fake API, each page load or section change read the profile once, and prefetching never did
+- [ ] Decide on "sign out everywhere". A user cannot end the other sessions, so one stolen session can keep using the shared limits
+- [ ] Decide on a narrow race: a limited board can discard a CI result that a webhook reads at the same time. The next board read repairs it
 - [x] Step 3: show feedback on sidebar links and the workspace link (Task 6)
 - [x] Step 3: refresh Board and My Tasks 30 seconds after the last answer (Task 7)
 - [x] Step 3: check the 11 browser items on the local fixture with a fake GitHub, all passed (Task 8). The two last code changes, for a 404 and for errors in the full task view, came after this check and have component tests only
@@ -217,20 +259,45 @@ Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and
 - [ ] Check with the real GitHub, and confirm that `member` webhooks reach production
 - [ ] Decide on the release. See the [release and undo order](docs/PLANS.md#release-and-undo-order)
 
-Follow-ups, known and accepted for now:
+Follow-ups, checked in Chrome on 2026-12-24 with a fake API at 1280, 390 and 360 pixels. A real screen reader was not used:
 
-- [ ] Keep the keyboard focus after a section change. It goes to the page body (not caused by this work)
-- [ ] Tell screen readers that a page is loading. The spinner in a link is only visual
-- [ ] Show feedback in the workspace switcher and on the workspace cards while a page loads
+- [x] Keep the keyboard focus after a section or workspace change: on the section link, or on the page content if that link is not visible
+- [x] Tell screen readers that a page is loading, if it takes longer than half a second
+- [x] Show feedback in the workspace switcher and on the workspace cards while a page loads
 
 ## Next features
 
-Selected by the user on 2026-12-24. No design is written and nothing is implemented yet. Add each feature to the [PRD](docs/PRD.md) when its design is approved.
+Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) when its design is approved.
 
 ### Planned
 
-- [ ] Restore an archived task: list archived tasks and return one to the board, with permission checks and an Activity record (extends R05)
-- [ ] Keep the board search and filters in the URL, so that a filtered view can be shared and survives a reload (extends R06)
+- [ ] Restore an archived task: list archived tasks and return one to the board, with permission checks and an Activity record (extends R05). See the [design](docs/superpowers/specs/2026-12-26-restore-archived-tasks-design.md) and the [plan](docs/superpowers/plans/2026-12-26-restore-archived-tasks.md)
+  - [x] The API lists archived tasks and restores one, with the same access as archiving
+  - [x] The board has an Archived view with read-only details and Restore, in English and Thai
+  - [x] Pass the Go and frontend gates, foundation smoke and domain E2E in Chrome at 1280, 390 and 360 pixels
+  - [x] Independent review (2026-12-26, reading only): no critical finding. The important finding, a failed restore without a message in the full view, and the minor ones are fixed with tests. The fixes were not reviewed again
+  - [ ] Release the API before the frontend
+- [ ] Keep the board search and filters in the URL, so that a filtered view can be shared and survives a reload (extends R06). See the [design](docs/superpowers/specs/2026-12-25-board-filters-in-url-design.md) and the [plan](docs/superpowers/plans/2026-12-25-board-filters-in-url.md)
+  - [x] The API, the database and the frontend accept a board or My Tasks page as the sign-in destination
+  - [x] The URL holds the search and filters
+  - [x] Pass the Go and frontend gates, foundation smoke and domain E2E, which now checks the filters and sign-in in Chrome at 1280, 390 and 360 pixels
+  - [x] Independent review (2026-12-25, reading only): approved with follow-ups, no critical finding. The two important findings and the differences between the Go and TypeScript destination rules are fixed with tests. The fixes were not reviewed again
+  - [ ] Decide on the open low findings: a task saved into another repository can add `repository` to the URL of the page opened meanwhile (legacy workspaces), and the browser scenario does not cover Back between two repositories
+  - [ ] Release in the order migration 00019, API, frontend
+- [ ] Delete a branch from the Branches page and mark protected branches (extends R16). See the [evidence](docs/PHASE_10_REVIEW.md#deletion-from-the-branches-page-2026-12-26)
+  - [x] The tab Created from Refline offers Delete branch to Owners, Admins and Members, but not for a protected branch or an archived task
+  - [x] A deletion that a GitHub rule refuses says so, also in the task
+  - [ ] Check a protected branch and a ruleset on the real GitHub
+  - [ ] Release the API before the frontend
+- [ ] Restore a deleted branch (extends R16). See the [design](docs/superpowers/specs/2026-12-26-restore-deleted-branch-design.md), the [plan](docs/superpowers/plans/2026-12-26-restore-deleted-branch.md) and the [evidence](docs/PHASE_10_REVIEW.md#restoring-a-deleted-branch-2026-12-26)
+  - [x] Approve the design, including its proposed items (approved by the user on 2026-12-26)
+  - [x] Migration 00020 stores the commit of a deletion and lets a restore hold the name
+  - [x] The API restores a branch once, at the commit it had, and never overwrites a branch on GitHub
+  - [x] The task and the Branches page offer Restore branch, in English and Thai
+  - [x] Independent review (2026-12-26, reading only): no critical finding. The four important ones are fixed with tests. The fixes were not reviewed again. See the [evidence](docs/PHASE_10_REVIEW.md#independent-review-of-the-restore-2026-12-26)
+  - [x] After a lost answer, a branch that has the restored commit in its history counts as restored (decided by the user on 2026-12-26)
+  - [ ] Restore one merged and one unmerged branch live
+  - [ ] Release in the order migration 00020, API, frontend
 - [ ] Support Markdown and checklists in the task description, with sanitized output to prevent XSS (extends R05)
 - [ ] Import GitHub Issues as tasks, limited to a one-way, one-time import of the issues a member selects. Link each task to its issue and prevent duplicates. Two-way sync is out of scope. Needs the GitHub App permission Issues read, approved by every installation owner
 

@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { Dialog } from '@/components/dialog';
 import { DiscardGuard,useDiscardGuard } from '@/components/discard-guard';
 import { Icon } from '@/components/icon';
+import { NavigationStatus } from '@/components/link-pending';
 import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
@@ -63,6 +64,7 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
   const guard=useDiscardGuard(form.formState.isDirty,closeDialog);
   if (expired) return <main className="foundation"><section className="foundation-panel"><h1 className="screen-title">{t('workspaces.expired.title')}</h1><p className="foundation-description">{t('workspaces.expired.body')}</p><Link className="primary-button" href={signInAgain}>{t('common.signIn')}</Link></section></main>;
   return <main className="workspace-screen">
+    <NavigationStatus/>
     <AccountHeader profile={profile} onProfile={setProfile}/>
     <section className="workspace-content" aria-labelledby="workspace-title">
       <div className="workspace-heading"><h1 id="workspace-title">{t('workspaces.heading')}</h1><button ref={opener} className="primary-button" onClick={openDialog}><Icon name="plus"/>{t('workspaces.new')}</button></div>

@@ -50,7 +50,7 @@ func (s *Service) RegisterReadAndUpdate(r chi.Router, authenticate func(http.Han
 
 func (s *Service) register(r chi.Router, authenticate func(http.Handler) http.Handler, legacyCreate bool) {
 	r.Group(func(protected chi.Router) {
-		protected.Use(middleware.Timeout(requestTimeout), authenticate, s.limitRequests)
+		protected.Use(middleware.Timeout(requestTimeout), middleware.CountUser(&s.requests, &s.requests), authenticate)
 		protected.Get("/api/v1/workspaces", s.listHTTP)
 		if legacyCreate {
 			protected.Post("/api/v1/workspaces", s.createHTTP)
@@ -58,16 +58,6 @@ func (s *Service) register(r chi.Router, authenticate func(http.Handler) http.Ha
 		protected.Get("/api/v1/workspaces/{workspace_id}", s.getHTTP)
 		protected.Patch("/api/v1/workspaces/{workspace_id}", s.updateHTTP)
 		protected.Delete("/api/v1/workspaces/{workspace_id}", s.archiveHTTP)
-	})
-}
-
-func (s *Service) limitRequests(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.requests.Allow(auth.ProfileFromContext(r.Context()).User.ID) {
-			middleware.Error(w, 429, "rate_limited", "Try again later")
-			return
-		}
-		next.ServeHTTP(w, r)
 	})
 }
 

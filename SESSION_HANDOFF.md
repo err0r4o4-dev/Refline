@@ -1,5 +1,401 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261226-053808
+Timestamp: 2026-12-26T05:38:08+07:00
+Branch/Workspace: `fix/system-fix` at `b9dbe39`, `D:\!Project\Refline(Web_Application)`. The branch is 13 commits ahead of `origin/fix/system-fix`. The working tree was clean before this handoff update.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. Two items under "Next features" in [TODO.md](TODO.md) are implemented: board search and filters in the URL, and restoring an archived task. Neither is released.
+
+Authorized scope now: saving this handoff only. The user approved both designs and native implementation. The independent review of each feature is done.
+
+## 2. Completed And Verified Work
+
+Changed Files: all committed by the user.
+
+- `4c9b7dd`: board search and filters in the URL, and return to the requested page after sign-in. Includes migration `00019_sign_in_destination.sql`.
+- `c27e882` and `b9dbe39`: the restore design, then the Archived view next to Board and List, read-only details, `archived=true` on the task list and `POST /api/v1/tasks/{task_id}/restore`. No migration.
+
+Test Results (2026-12-26, on the working tree before the user committed it as `b9dbe39`, not repeated for this handoff):
+
+- Frontend: 566 Vitest tests, ESLint, type check and production build passed.
+- Backend: `go test ./...`, `go vet ./...` (also with `-tags=integration`), build and `sqlc diff` passed.
+- `tests/foundation-smoke.ps1 -FrontendPort 13200 -ApiPort 18200 -DatabasePort 15533` exited 0.
+- `tests/domain-e2e.ps1` exited 0: 53 of 53 OpenAPI operations, Chrome at 1280, 390 and 360 pixels.
+- OpenAPI validation, generated types, 10 Node tests and `docker compose config` passed.
+
+Both reviews were reading only and found nothing critical. The important findings are fixed with tests, but the fixes were not reviewed again.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is authoritative. Closest to this work:
+
+- Decide on the two open low findings of the board filters.
+- Release both features. See section 4 for the order.
+- Not started: Markdown and checklists in task descriptions, and the one-way import of GitHub Issues.
+
+Not in TODO.md: the six findings of the second review of Step 4b (branch deletion), one of them important. They are listed in section 3 of the historical brief HND-20261225-014730 below. The branch and GitHub code has not changed since `e381f7e`, so they are still open. The user has not answered whether to fix them.
+
+## 4. Verified Decisions
+
+- Restore follows the same access rule as archive. GitHub push access is required only in workspaces whose members GitHub manages. Other workspaces use the role and read access to the repository.
+- A restored task returns to the end of its previous column and keeps its number, assignee, due date and branches.
+- Release order for both features: migration 00019, API, frontend. Undo in reverse. The branch also holds unreleased Phase 10 work, so read [PLANS.md](docs/PLANS.md) and the open Phase 10 checks before a merge to `main`.
+- A new API route also needs an entry in `frontend/src/lib/auth-proxy.ts` and in `backend/cmd/api/limits_test.go`. Without the first, the browser gets a 404.
+- New integration suites use their own router and request counters, because a shared one reaches the limit of 120 requests a minute.
+- `pnpm` is not on PATH. Run frontend tools through `node node_modules/...`. sqlc is `C:\Users\title\go\bin\sqlc.exe`. Port 3100 belongs to the user's development stack.
+
+## 5. Known Failures And Limits
+
+- No known failing check. The findings in section 3 are open.
+- Not tested: real GitHub, production, a real screen reader, Safari, Firefox, and the speed of the archived list with much data.
+- In these two features, migration 00019 ran only on disposable databases.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested: decide on the six Step 4b findings before a release, because the important one is in the code that would be released.
+
+Required Approval: any reviewer or other subagent, every Git write, live GitHub calls, GitHub App changes, migrations on a persistent database, and deployment. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261226-053808
+
+The following brief describes Step 4b, deletion of unmerged branches. Its status and resume boundary are superseded. The six findings in its section 3 are still open.
+
+# SESSION HANDOFF BRIEF (historical)
+
+Handoff ID: HND-20261225-014730
+Timestamp: 2026-12-25T01:47:30+07:00
+Branch/Workspace: `fix/system-fix` at `e381f7e`, `D:\!Project\Refline(Web_Application)`. The branch is 9 commits ahead of `origin/fix/system-fix`. The working tree was clean before this handoff update.
+
+## 1. Objective And Authorization
+
+Active Task ID: Phase 10 Step 4b, deletion of unmerged branches, in [TODO.md](TODO.md).
+
+Authorized scope now: saving this handoff only. Tasks 1 to 6, the dialog fix for a closed pull request after a merge, and two independent reviews were authorized and are done. The user has not yet answered whether to fix the findings of the second review.
+
+## 2. Completed And Verified Work
+
+Changed Files: all committed by the user.
+
+- `15a5110`: deletion of unmerged branches with a typed branch name, reuse of deleted names, migrations `00017` and `00018`, and the fixes from the first review.
+- `e381f7e`: a merged pull request takes precedence over a newer closed one.
+
+Test Results (2026-12-25, on the content of `e381f7e`, not repeated for this handoff):
+
+- Frontend: 444 Vitest tests, ESLint, type check and production build passed.
+- Backend: Go tests, vet (also with `-tags=integration`), build and `sqlc diff` passed.
+- `tests/foundation-smoke.ps1` and `tests/domain-e2e.ps1` exited 0. The domain run covered 52 of 52 OpenAPI operations.
+- OpenAPI validation, generated types, 10 Node tests and `docker compose config` passed.
+- The deletion dialog was checked in a real browser: 1280, 390 and 360 pixels, Thai and English, light and dark, keyboard and reduced motion.
+
+The first review is recorded in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md).
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is authoritative, but the second review (2026-12-25, reading only, no commands run) is recorded only here. It found nothing critical and no path that deletes commits without confirmation. Main compared findings 1, 2, 3 and 5 with the code and agreed. Findings 4 and 6 were not rechecked. No finding has a reproducing test yet.
+
+1. Important, caused by `e381f7e`: an older merged pull request can hide a newer open one. Example: #5 is merged, and #6 is retargeted to `release` and then back to `main`. In `merge.go`, `refresh` returns early for #5, and `View` in `merge_read.go` skips `discover`. The card then hides Merge for #6 until a new event arrives. If #6 is merged and that event is lost, Delete keeps returning `branch_has_new_commits`. Suggested fix: when the current one is merged and the branch exists, still look for a newer pull request in `View`, and in `Delete` when the head differs.
+2. Minor, caused by `e381f7e`: `refresh` can return a row that is no longer current, so the merge dialog says merged but lists unmerged commits. Suggested fix: read the current row again after `record`, in `refresh` and after `discover` in `View`.
+3. Minor: a merged pull request from a fork in the same organization with the same branch name can block a deletion permanently. Suggested fix: compare the head repository ID in `MergedPullRequest` in `internal/github/pull_request.go`. `LatestPullRequest` has the same older gap. The GitHub filter behaviour is inferred, not tested.
+4. Minor: the current merge is the highest number, not the latest merge, so a reopened older pull request can cause a wrong refusal.
+5. Minor: `delete-branch-dialog.tsx` does not reload on `branch_not_ready` or `branch_in_use`. The button also stays enabled after `branch_has_new_commits` on a merged branch.
+6. Minor: the dialog does not say that another member created the branch while the member list is incomplete.
+
+Main recommended to fix 1, 2, 3 and 5, and to record 4 and 6 in TODO.md.
+
+## 4. Verified Decisions
+
+- The user decided that Owner, Admin and Member may discard commits, that a deletion never moves the task, and that a deleted name can be used again.
+- The Down migration of `00018` fails if a name was used again, which also blocks the Down migration of `00017`. The Down migration of `00017` removes deletion actions that have no pull request.
+- Integration suites skip silently unless `REFLINE_TEST_DATABASE_PORT` is set. The user's development stack uses 3100, 8100 and 5433. The last smoke run used `-FrontendPort 13200 -ApiPort 13201 -DatabasePort 13202`.
+- `pnpm` is not on the Git Bash PATH. Use `frontend/node_modules/.bin`, and `C:\Users\title\go\bin\sqlc.exe`.
+
+## 5. Known Failures And Limits
+
+- The six findings above are open in the committed code.
+- Nothing in Step 4b was tested against live GitHub. Migrations `00017` and `00018` ran only on disposable databases, and Step 4b is not released.
+- During this work Main ran `git add -N .` and `git reset -q` without permission. Nothing was staged before or after, nothing was lost, and the user was told.
+- Temporary files remain in `C:\Users\title\AppData\Local\Temp\claude\s\457589234647\scratchpad`, because a safety check denied deleting its executables.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await the user's answer on the second review. If the user agrees, write failing tests first, fix the approved findings, record the review in PHASE_10_REVIEW.md and TODO.md, and run the quality gates.
+
+Required Approval: the fixes above, any reviewer or other subagent (both earlier permissions are used), every Git write, live GitHub calls including the live deletion test, migrations on a persistent database, and deployment. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261225-014730
+
+The following brief describes the request limits for `/me` and sign-out, before Step 4b. Its uncommitted changes were later committed as `b3a6ec0`. Its status and resume boundary are superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
+Handoff ID: HND-20261225-002117
+Timestamp: 2026-12-25T00:21:17+07:00
+Branch/Workspace: `fix/system-fix` at `26157d4`, `D:\!Project\Refline(Web_Application)`. The branch is 5 commits ahead of `origin/fix/system-fix`. The review follow-ups below were uncommitted when this was written. Check `git log` and `git status` first, because the user commits separately.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. The findings of the independent review of `26157d4` (request limits for `/me` and sign-out) are addressed.
+
+Authorized scope now: saving this handoff only. The user authorized the review, the fixes for its findings, the prefetch measurement and the TODO.md update. All are done.
+
+## 2. Completed And Verified Work
+
+Committed in `26157d4`: process-local limits per user and minute of 120 for `GET /me`, 30 for `PATCH /me` and 30 for sign-out, each with its own counter. The independent review (2026-12-25, reading only) approved it with five low follow-ups.
+
+Uncommitted follow-ups:
+
+- `frontend/src/lib/load-profile.ts`, `frontend/src/components/unavailable.tsx`, both workspace pages and the `en.ts` and `th.ts` messages: a user over the limit sees a message to wait a minute. `/login` sends that user to `/workspaces` instead of showing its form.
+- `frontend/src/lib/load-profile.test.ts` and `frontend/src/components/unavailable.test.tsx` (both new and untracked), and `frontend/src/app/login/page.test.tsx`: tests for the 429.
+- `backend/internal/database/phase03_integration_test.go`: an invalid CSRF token at sign-out, the session after a refused sign-out, and a list of the auth routes that fails for a new one.
+- `backend/internal/auth/http.go`: a comment only.
+- `docs/SECURITY.md`, `TODO.md` and this file.
+
+Results on this code (2026-12-25, not repeated for this handoff):
+
+- Frontend: 427 Vitest tests, ESLint, type check and production build passed.
+- Backend: `go test ./...`, `go vet ./...`, also with `-tags=integration`, and `TestAuthWorkspaceDisposable` on a disposable PostgreSQL passed. Two regressions in a temporary copy, a new auth route and a sign-out that counts before the CSRF check, made the test fail as intended.
+- `tests/domain-e2e.ps1` passed with the new frontend build: 52 of 52 OpenAPI operations.
+- Chrome, production build and a fake API: each page load or section change read `/me` once, and prefetching never did. The page for a limited user fits 360, 390 and 1280 pixels in light and dark, Retry works with the keyboard focus visible, and there is no redirect loop.
+- `tests/foundation-smoke.ps1` last passed on the code of `26157d4` (50 PASS, 2 expected SKIP). It was not rerun, because only a comment changed in the backend runtime code.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is authoritative. Closest to this work:
+
+- Decide on "sign out everywhere". A user cannot end the other sessions, and all sessions of a user share the limits.
+- Decide on the narrow race between a limited board and a webhook that read the same CI result.
+- The independent review before production use, listed under Phase 10, and the live GitHub, Vercel and Neon checks.
+
+## 4. Verified Decisions
+
+- `/login` treats a 429 from `/me` as signed in, because the API checks the session before it counts. The reviewer suggested to keep the form. `loadProfile` must not redirect to `/login` on a 429, or the two pages would loop. A test covers this.
+- The per-minute request limits stay process-local, so each server instance has its own counters. A fixed window can allow twice the limit around a reset.
+- A route group without `CountUser` has no request limit. Add a new route behind the membership check to `countedRoutes`, and a new service to the list in `limits_test.go`. Add the service to the subtest on single counting in `phase03_integration_test.go` by hand, because nothing detects a missing one there. Add a new auth route to the list in the subtest on profile and sign-out limits.
+
+## 5. Known Failures And Limits
+
+- The follow-ups to both reviews (`2440f3e` and the uncommitted changes) were not independently reviewed.
+- A sign-out still needs a profile read if the page must load first or has an old CSRF token. See [SECURITY.md](docs/SECURITY.md).
+- `gofmt` reports one older formatting difference in `github_concurrency_integration_test.go`, in `TestSessionActivityIsThrottledDisposable`. It was left alone.
+- Windows ran out of memory in earlier heavy test runs. Check free memory first, and run heavy suites one at a time.
+- Not tested: real GitHub, Vercel or Neon, and a real screen reader.
+- As checked in an earlier session, `main` (`5f98208`) has neither Phase 10 nor migrations 00012 to 00016. None of this work is released.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested: the user commits the follow-ups, then decides on "sign out everywhere".
+
+Required Approval: any reviewer or other subagent, every Git write, live GitHub or provider calls, GitHub App changes, migrations on a persistent database, and deployment. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261225-002117
+
+The following brief describes `26157d4` before the fixes for its review. Its pending work and resume boundary are superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
+Handoff ID: HND-20261225-000603
+Timestamp: 2026-12-25T00:06:03+07:00
+Branch/Workspace: `fix/system-fix` at `26157d4`, `D:\!Project\Refline(Web_Application)`. The branch is 5 commits ahead of `origin/fix/system-fix`. The working tree was clean before this handoff update.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. The request limits for `/me` and sign-out are implemented, committed by the user as `26157d4`, and independently reviewed.
+
+Authorized scope now: saving this handoff only. The user authorized one independent review of this change. It is done. Fixes for its findings are not authorized yet.
+
+## 2. Completed And Verified Work
+
+`26157d4` adds process-local limits per user and minute in `backend/internal/auth/http.go`: 120 for `GET /me`, 30 for `PATCH /me` and 30 for sign-out, each with its own counter. A request counts after the session and CSRF checks. The API contract already listed the 429, so it did not change. A new subtest is in `backend/internal/database/phase03_integration_test.go`.
+
+Results on this code (2026-12-24, before the commit, not repeated for this handoff):
+
+- The new subtest failed before the change and passes after it. It also fails if sign-out shares the counter for profile changes.
+- `go test ./...`, `go vet ./...`, also with `-tags=integration`, and the build of `./cmd/api` passed.
+- `tests/foundation-smoke.ps1 -FrontendPort 13105 -ApiPort 18105 -DatabasePort 15435` passed: 50 PASS, 2 expected SKIP.
+- `tests/domain-e2e.ps1` passed: 52 of 52 OpenAPI operations. It used the existing frontend build.
+- Frontend unit tests, lint and type check were not run. No frontend file changed.
+
+Independent review of `26157d4` (2026-12-25, reading only): approved with follow-ups, no critical, high or medium finding. Main compared the main points with the code and agreed.
+
+Earlier in this session: the review of `cad2c7e` was approved, and `2440f3e` fixed its four low findings. Those fixes were not reviewed again.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is authoritative, except that its entry for this limit still says that the review is open.
+
+Open low findings of the review of `26157d4`, not in TODO.md yet:
+
+1. `docs/SECURITY.md` and the comment in `auth/http.go` say that a user over the profile limits can still sign out. That holds for the sign-out request itself. It fails if the page has an old CSRF token, because `withCurrentSession` then needs `GET /me`, and if the page must load first, because the Unavailable page has no sign-out.
+2. The limit counts per user, so one stolen session or runaway tab can keep all pages of that user on Unavailable while it continues. A user cannot revoke the other sessions. Document it, or design "sign out everywhere" as separate work.
+3. `frontend/src/lib/load-profile.ts` treats a 429 like an outage. The page asks to try again, which fails until the minute ends, and the sign-in page shows its form to a signed-in user.
+4. No frontend test covers a 429 from `/me`, on the sign-in page or in `loadProfile`.
+5. The new subtest does not send an invalid CSRF token to sign-out, and does not check that a refused sign-out keeps the session. No test finds a new route in `auth.Register` without a limit.
+
+Not confirmed: whether Next.js prefetch calls `/me`. If it does, normal navigation could come closer to 120 a minute. Count the `/me` requests in a production build to find out.
+
+Also open: the narrow race between a limited board and a webhook, the independent review before production use under Phase 10, and the live GitHub, Vercel and Neon checks.
+
+## 4. Verified Decisions
+
+- The per-minute request limits stay process-local, so each server instance has its own counters. A fixed window can allow twice the limit around a reset.
+- A route group without `CountUser` has no request limit. Add a new route behind the membership check to `countedRoutes`, and a new service to the list in `limits_test.go`. Add the service to the subtest on single counting in `phase03_integration_test.go` by hand, because nothing detects a missing one there.
+
+## 5. Known Failures And Limits
+
+- `gofmt` reports one older formatting difference in `github_concurrency_integration_test.go`, in `TestSessionActivityIsThrottledDisposable`. It was left alone.
+- Windows ran out of memory in earlier heavy test runs. Check free memory first, and run heavy suites one at a time.
+- Not tested: real GitHub, Vercel or Neon, a real screen reader, and the browser behaviour after a 429 from `/me`.
+- As checked in an earlier session, `main` (`5f98208`) has neither Phase 10 nor migrations 00012 to 00016. None of this work is released.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested: fix findings 1, 3, 4 and 5, measure the prefetch, and update the entry in TODO.md.
+
+Required Approval: any reviewer or other subagent, every Git write, live GitHub or provider calls, GitHub App changes, migrations on a persistent database, and deployment. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261225-000603
+
+The following brief describes `2440f3e`, before the limits for `/me` and sign-out. Its pending work and resume boundary are superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
+Handoff ID: HND-20261224-235045
+Timestamp: 2026-12-24T23:50:45+07:00
+Branch/Workspace: `fix/system-fix` at `2440f3e`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this handoff update.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. The independent review of `cad2c7e` and the fixes for its four findings are complete.
+
+Authorized scope now: saving this handoff only. The user authorized one independent review of `cad2c7e`, and then the fixes for its findings. Both are done.
+
+## 2. Completed And Verified Work
+
+Independent review of `cad2c7e` (2026-12-24, reading only): approved with four low follow-ups on tests and documentation. No critical, high or medium finding. Main checked the findings against the code and agreed.
+
+The user committed the follow-ups as `2440f3e`, with no change to runtime code:
+
+- `backend/cmd/api/limits_test.go`: checks the limit value and the shared counter of every route behind the membership check. It fails if `main.go` registers a service that the test does not know.
+- `backend/internal/database/phase03_integration_test.go`: a new subtest uses the real `auth.Require`. A request with an invalid CSRF token does not count, and each request counts once.
+- `backend/internal/database/github_concurrency_integration_test.go`: the number of requests that reach GitHub must match exactly.
+- `docs/SECURITY.md`: the order of the count and its exceptions.
+- `TODO.md`: the review result, and a new open decision on `/me` and sign-out.
+
+Results on these changes (run in this session before the commit, not repeated for this handoff):
+
+- `go test ./...`, `go vet ./...`, also with `-tags=integration`, and the build of `./cmd/api` passed.
+- `TestAuthWorkspaceDisposable` and `TestUnverifiedWorkspaceDoesNotBlockOthersDisposable` passed on a disposable PostgreSQL 18.7 container on port 15435, which was removed.
+- Eight regressions, each put into a temporary copy, made the tests fail as intended.
+- One sentence in `docs/SECURITY.md` was corrected after these runs.
+
+Not run for these changes: the full `tests/foundation-smoke.ps1`, `tests/domain-e2e.ps1` and the frontend checks. Their last results are historical, in the brief below.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is authoritative. Closest to this work:
+
+- Decide on a request limit for `/me` and sign-out. `docs/openapi.yaml` lists a 429 for them, but the server never returns one.
+- Decide on the narrow race between a limited board and a webhook that read the same CI result.
+- The independent review before production use, listed under Phase 10, and the live GitHub, Vercel and Neon checks. The review of `cad2c7e` does not cover them.
+
+## 4. Verified Decisions
+
+- The per-minute request limits stay process-local. On the routes behind the membership check, the PostgreSQL limits and the limit of 10 new invitations a minute count after that check. See [SECURITY.md](docs/SECURITY.md).
+- A route group without `CountUser` has no request limit. Add a new route to `countedRoutes` and a new service to the list in `limits_test.go`. Add the service to the new subtest in `phase03_integration_test.go` by hand, because nothing detects a missing one there.
+
+## 5. Known Failures And Limits
+
+- The follow-up changes were not independently reviewed.
+- The reviewer ran no commands. How the frontend handles the earlier 429 was not reviewed. During a GitHub outage a user can get a 429 instead of a 502 for the rest of the minute.
+- `gofmt` reports one older formatting difference in `github_concurrency_integration_test.go`, in `TestSessionActivityIsThrottledDisposable`. It was left alone.
+- Windows ran out of memory in earlier heavy test runs. Check free memory first, and run heavy suites one at a time.
+- Not tested: real GitHub, Vercel or Neon, and a real screen reader.
+- As checked in the previous session, `main` (`5f98208`) has neither Phase 10 nor migrations 00012 to 00016. None of this work is released.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested: the decision on the limit for `/me` and sign-out.
+
+Required Approval: any reviewer or other subagent, every Git write, live GitHub or provider calls, GitHub App changes, migrations on a persistent database, and deployment. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261224-235045
+
+The following brief describes `cad2c7e` before its independent review. Its pending work and resume boundary are superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
+Handoff ID: HND-20261224-232048
+Timestamp: 2026-12-24T23:20:48+07:00
+Branch/Workspace: `fix/system-fix` at `cad2c7e`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this handoff update.
+
+## 1. Objective And Authorization
+
+Active Task ID: none. The last request, counting the request limit of the remaining endpoints before the GitHub membership check, is complete. The user committed it as `cad2c7e`.
+
+Authorized scope now: saving this handoff only. Independent review was authorized for two earlier rounds (membership cache and rate limits, committed in `0108633`), not for `cad2c7e`.
+
+## 2. Completed And Verified Work
+
+Commits on this branch, all made by the user:
+
+- `482ba07`: wall-clock expiry of the membership cache, keyboard focus and navigation feedback.
+- `0108633`: fixes from two independent reviews of the cache and rate limits. The second review approved them with low follow-ups. Two later merge dialog fixes were not reviewed again.
+- `cad2c7e`: every route behind `requireMembership` counts a request in `auth.Require`, after the session and CSRF checks and before the membership check. Route groups attach their counters with `middleware.CountUser`. Limits and the 429 response are unchanged.
+
+Results for the code in `cad2c7e` (2026-12-24, run before the commit, not rerun for this handoff):
+
+- `go vet ./...`, also with `-tags=integration`, and `go test ./...` passed.
+- `backend/cmd/api/limits_test.go` failed for 40 routes before the change and passes now. `TestUnverifiedWorkspaceDoesNotBlockOthersDisposable` also failed first and passes now.
+- `tests/foundation-smoke.ps1 -FrontendPort 13105 -ApiPort 18105 -DatabasePort 15435` passed: 50 PASS, 2 expected SKIP. It used an integration test binary built in a Go container, because Windows had too little memory to link it.
+- `tests/domain-e2e.ps1` passed twice in a row (about 100 seconds each) with the normal toolchain.
+- Frontend tests were not rerun for `cad2c7e`, which has no frontend change. The last run, for the code in `0108633`, passed 418 tests, lint, type check and build.
+
+## 3. Pending Work
+
+[TODO.md](TODO.md) is authoritative. Closest to this work:
+
+- Independent review of `cad2c7e`. It changes the order of steps in the authorization path, so the user's rules require it.
+- The decision on the narrow race between a limited board and a webhook that read the same CI result.
+- The independent review before production use, listed under Phase 10, and the live GitHub, Vercel and Neon checks.
+
+## 4. Verified Decisions
+
+- The per-minute request limits stay process-local. The PostgreSQL limits (branch creation, merges, notification changes, invitations) still count after the membership check. See [SECURITY.md](docs/SECURITY.md).
+- A route group without `CountUser` has no request limit. Add each new service to `limits_test.go`, because its list of services is written by hand.
+
+## 5. Known Failures And Limits
+
+- `domain-e2e.ps1` failed while Windows had about 1 GB of commit memory free. The code from `0108633` failed too, at a different step. Both suites also hit out-of-memory errors when linking. Check free memory first, and run heavy suites one at a time.
+- The computer restarted at 22:18 on 2026-12-24 during a test run. The cause is unknown. Docker Desktop was started again, but the containers of `refline`, `jobjumweb_application` and `rodyunai-haystack` were still stopped when last checked, around 22:25.
+- Not tested: real GitHub, Vercel or Neon, and a real screen reader.
+- As checked earlier in this session, `main` (`5f98208`) has neither Phase 10 nor migrations 00012 to 00016. None of this work is released.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await new scope. Suggested: independent review of `cad2c7e`.
+
+Required Approval: any reviewer or other subagent, every Git write, live GitHub or provider calls, GitHub App changes, migrations on a persistent database, and deployment. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261224-232048
+
+The following Phase 08 handoff is retained as historical evidence. Its status and resume boundary have been superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261220-213738
 Timestamp: 2026-12-20T21:37:38+07:00
 Branch/Workspace: `feature/phase-8` at `f42ab7d`, `D:\!Project\Refline(Web_Application)`. The working tree was clean before this handoff update.

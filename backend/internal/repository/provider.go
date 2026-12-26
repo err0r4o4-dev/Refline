@@ -55,7 +55,8 @@ type Provider interface {
 	// InstallationRepositories returns one page and whether another page exists.
 	InstallationRepositories(ctx context.Context, token string, installation int64, page int) ([]Remote, bool, error)
 	Repository(ctx context.Context, token, owner, name string) (Remote, error)
-	Branches(ctx context.Context, token, owner, name string, page int) ([]RemoteBranch, bool, error)
+	// Branches returns one page and whether another page exists. protected leaves out branches that no GitHub rule covers.
+	Branches(ctx context.Context, token, owner, name string, page int, protected bool) ([]RemoteBranch, bool, error)
 }
 
 type TokenSource interface {

@@ -140,12 +140,16 @@ func (a *API) Repository(ctx context.Context, token, owner, name string) (reposi
 	return remote(item), nil
 }
 
-func (a *API) Branches(ctx context.Context, token, owner, name string, page int) ([]repository.RemoteBranch, bool, error) {
+func (a *API) Branches(ctx context.Context, token, owner, name string, page int, protected bool) ([]repository.RemoteBranch, bool, error) {
 	client, err := a.as(token)
 	if err != nil {
 		return nil, false, err
 	}
-	list, response, err := client.Repositories.ListBranches(ctx, owner, name, &gh.BranchListOptions{ListOptions: gh.ListOptions{PerPage: repository.PageSize, Page: page}})
+	options := &gh.BranchListOptions{ListOptions: gh.ListOptions{PerPage: repository.PageSize, Page: page}}
+	if protected {
+		options.Protected = &protected
+	}
+	list, response, err := client.Repositories.ListBranches(ctx, owner, name, options)
 	if err != nil {
 		return nil, false, failure(err)
 	}

@@ -83,6 +83,10 @@ type UpdateInput struct {
 	Version      int64           `json:"version"`
 }
 
+type RestoreInput struct {
+	Version int64 `json:"version"`
+}
+
 func (input UpdateInput) apply(current Task) (CreateInput, *uuid.UUID, error) {
 	result := CreateInput{RepositoryID: current.RepositoryID, Title: current.Title, Description: current.Description, Status: current.Status, Priority: current.Priority, AssigneeIDs: current.AssigneeIDs, DueDate: current.DueDate}
 	if current.TaskType != nil {

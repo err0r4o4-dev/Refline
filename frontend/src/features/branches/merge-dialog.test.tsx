@@ -14,7 +14,7 @@ type Pull=components['schemas']['PullRequest'];
 type Checks=components['schemas']['MergeChecks'];
 
 const head='1'.repeat(40),next='2'.repeat(40);
-const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null};
+const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null,restorable_sha:null,task_archived:false};
 const pull:Pull={number:7,state:'open',head_sha:head,html_url:'https://github.com/acme/api/pull/7',merged_at:null,merged_by:null};
 const merged:Pull={...pull,state:'merged',merged_at:'2026-12-21T00:00:00Z',merged_by:'user'};
 const changes={commits:[{sha:head,title:'<b>Add</b> login',author:'alice'}],files:[{path:'src/login.ts',status:'added',additions:3,deletions:1}],total_commits:1,total_files:1,files_truncated:false};
@@ -530,6 +530,84 @@ it.each<[string,Checks]>([
   expect(screen.getByText('CI passed.')).toBeTruthy();
 });
 
+it('follows CI that had passed before the pull request was opened',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show(none);
+  posts=[{status:201,body:result('open_pr','succeeded',pull)}];
+  views=[{body:open}];
+  await click('Open pull request');
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+  views=[{body:{...open,checks:failedChecks}}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
+  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+});
+
+it('stops following passed CI of a new pull request after two minutes',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show(none);
+  posts=[{status:201,body:result('open_pr','succeeded',pull)}];
+  views=[{body:open}];
+  await click('Open pull request');
+  const started=fetcher.mock.calls.length;
+  await pass(10000);
+  expect(fetcher).toHaveBeenCalledTimes(started+1);
+  for(let i=0;i<12;i++)await pass(10000);
+  const stopped=fetcher.mock.calls.length;
+  await pass(60000);
+  expect(fetcher).toHaveBeenCalledTimes(stopped);
+});
+
+it('follows CI that has passed for a head pushed while the dialog is open',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show({...open,checks:{...noChecks,state:'running'}});
+  views=[{body:{...open,head_sha:next}}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText('CI passed.'));
+  views=[{body:{...open,head_sha:next,checks:failedChecks}}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
+  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+});
+
+it('follows CI that has passed after an unconfirmed opening is confirmed',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show(none);
+  posts=[{status:202,body:result('open_pr','unknown',null,'github_outcome_unknown')}];
+  await click('Open pull request');
+  views=[{body:{...open,action:result('open_pr','succeeded',pull).action}}];
+  await click('Check status');
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+  views=[{body:{...open,checks:failedChecks}}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
+  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+});
+
+it.each<[string,Reply]>([
+  ['Refline refused the old head',{status:409,body:{code:'head_changed',message:'The branch has new commits'}}],
+  ['GitHub refused the old head',{body:result('merge','failed',pull,'head_changed')}],
+  ['another refusal loaded the new head',{status:409,body:{code:'state_changed',message:'State changed'}}],
+])('follows CI that has passed for a new head after %s',async(_,refusal)=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show(open);
+  posts=[refusal];
+  views=[{body:{...open,head_sha:next}}];
+  await click('Merge into main');
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+  views=[{body:{...open,head_sha:next,checks:failedChecks}}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
+  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+});
+
+it('does not follow CI that has passed for a pull request opened earlier',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show(open);
+  await pass(30000);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 it('stops waiting for CI after two minutes, and waits again for a new head',async()=>{
   vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
   await show(none);
@@ -594,6 +672,58 @@ it('waits again when the retry is limited too',async()=>{
   expect(fetcher).toHaveBeenCalledTimes(3);
   await pass(290_000);
   expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
+it('waits after a 429 response to a change and offers a retry',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  posts=[limited];views=[{body:{...open,checks:running}}];
+  await show({...open,checks:running});
+  await click('Merge into main');
+  expect(screen.getByRole('alert')).toBeTruthy();
+  const count=fetcher.mock.calls.length;
+  await pass(290_000);
+  expect(fetcher).toHaveBeenCalledTimes(count);
+  await click('Retry');
+  expect(fetcher).toHaveBeenCalledTimes(count+1);
+  expect(screen.queryByRole('alert')).toBeNull();
+  await pass(10_000);
+  expect(fetcher).toHaveBeenCalledTimes(count+2);
+});
+
+it('waits when the reading after a conflicting change is limited',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  posts=[{status:409,body:{code:'state_changed',message:'State changed'}}];views=[limited];
+  await show({...open,checks:running});
+  await click('Merge into main');
+  const count=fetcher.mock.calls.length;
+  await pass(290_000);
+  expect(fetcher).toHaveBeenCalledTimes(count);
+  expect(screen.getByRole('button',{name:'Retry'})).toBeTruthy();
+});
+
+it('removes the message of a limited change when following continues',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  posts=[limited];views=[{body:{...open,checks:running}}];
+  await show({...open,checks:running});
+  await click('Merge into main');
+  await pass(300_000);
+  await pass(10_000);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
+});
+
+it('offers no second retry while the first one runs',async()=>{
+  posts=[{status:409,body:{code:'state_changed',message:'State changed'}}];views=[limited];
+  await show({...open,checks:running});
+  await click('Merge into main');
+  let answer:(response:Response)=>void=()=>{};
+  fetcher.mockImplementationOnce(()=>new Promise(resolve=>{answer=resolve;}));
+  fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+  await act(async()=>{});
+  expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
+  await act(async()=>{answer(Response.json({...limited.body as object},{status:429}));});
+  await until(()=>!!screen.queryByRole('button',{name:'Retry'}));
+  expect(screen.getByRole('button',{name:'Retry'})).toBeTruthy();
 });
 
 it('stops following CI for an idle user and continues with the next input',async()=>{

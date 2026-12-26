@@ -138,7 +138,7 @@
   text-align: center;
 }
 .primary-button { background: var(--accent); border-color: var(--accent); color: var(--accent-foreground); }
-.primary-button:disabled, .secondary-button:disabled { cursor: not-allowed; opacity: .65; }
+.primary-button:disabled, .secondary-button:is(:disabled, [aria-disabled='true']) { cursor: not-allowed; opacity: .65; }
 .secondary-link { display: inline-block; padding: 12px 0 0; text-decoration: underline; }
 .brand-text { font-size: 1.35rem; font-weight: 700; letter-spacing: -1px; }
 .workspace-screen { min-height: 100dvh; --workspace-content-width: 1080px; }
@@ -283,7 +283,7 @@ body {
 .locale-toggle { font-size: .75rem; font-weight: 700; letter-spacing: .04em; }
 .primary-button, .secondary-button { gap: 6px; }
 .primary-button:hover:not(:disabled) { filter: brightness(1.07); }
-.secondary-button:hover:not(:disabled) { background: var(--surface-muted); }
+.secondary-button:hover:not(:disabled, [aria-disabled='true']) { background: var(--surface-muted); }
 /* Opens a destructive action. The solid danger button is reserved for confirming it. */
 .secondary-button[data-tone='danger'] { border-color: color-mix(in srgb, var(--danger) 55%, var(--surface)); color: var(--danger); }
 .secondary-button[data-tone='danger']:hover:not(:disabled) { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
@@ -672,6 +672,7 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .task-row .row-title { flex: 1 1 100%; min-width: 0; }
 .task-row[data-done] .task-title-button { text-decoration: line-through; color: var(--text-muted); }
 .task-row .chip.task-status-control { padding-left: 0; border-color: transparent; background: none; }
+.archived-row .secondary-button { margin-left: auto; }
 .row-due { display: inline-flex; align-items: center; gap: 6px; }
 .row-due .icon { width: 13px; height: 13px; }
 .row-due[data-due] { color: var(--accent-text); font-weight: 600; }
@@ -772,6 +773,7 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 @container (min-width: 820px) {
   .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .task-row { display: grid; gap: 6px 12px; grid-template-columns: 70px minmax(0, 1fr) 132px 84px 90px 96px; }
+  .task-row.archived-row { grid-template-columns: 70px minmax(0, 1fr) 132px 150px 104px; }
   .task-row-head { padding: var(--row) 0; font-size: .86rem; color: var(--text-muted); }
   .task-row .task-title-button { min-height: 0; }
 }
@@ -869,6 +871,9 @@ a.chip:active, .merge-changes summary:active, .sidebar-nav a:active { opacity: .
 .link-pending[data-pending] { opacity: 1; transition-delay: 100ms; }
 .link-pending:not([data-pending]) { animation-play-state: paused; }
 .sidebar-nav .link-pending { margin-left: auto; }
+.workspace-card .link-pending { margin-left: 8px; vertical-align: -2px; }
+/* Takes the focus only from a script, after a page change. */
+.hub-main:focus { outline: none; }
 /* The arrow and the spinner share one place. */
 .link-arrow { display: inline-grid; place-items: center; }
 .link-arrow > * { grid-area: 1 / 1; }

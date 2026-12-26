@@ -34,11 +34,13 @@ type fixtureCI struct {
 	tokens []string
 	hook   func(sha string)
 	slow   bool
+	// limited answers as GitHub does for a user over the limit.
+	limited bool
 }
 
 func (c *fixtureCI) Checks(ctx context.Context, token, owner, repo, sha string) repository.Checks {
 	c.lock.Lock()
-	state, slow, hook := c.states[sha], c.slow, c.hook
+	state, slow, limited, hook := c.states[sha], c.slow, c.limited, c.hook
 	c.hook = nil
 	c.reads, c.tokens = append(c.reads, sha), append(c.tokens, token)
 	c.lock.Unlock()
@@ -48,6 +50,9 @@ func (c *fixtureCI) Checks(ctx context.Context, token, owner, repo, sha string) 
 	if slow {
 		<-ctx.Done()
 		state = "unavailable"
+	}
+	if limited {
+		return repository.Checks{State: "unavailable", Limited: true, Items: []repository.Check{}}
 	}
 	if state == "" {
 		state = "running"
@@ -300,6 +305,27 @@ func TestMergedStatusDisposable(t *testing.T) {
 		f.status(t, first, "merged")
 		f.report(t, two, "passed")
 		f.status(t, first, "done")
+	})
+
+	t.Run("deleting unmerged work does not move the task", func(t *testing.T) {
+		first := f.branch(t)
+		second := f.sibling(t, first)
+		f.exec("UPDATE tasks SET status='in_progress' WHERE id=$1", f.taskOf(first))
+		f.merged(t, first)
+		f.moves(t)
+		f.status(t, first, "in_progress")
+		var name string
+		if err := f.pool.QueryRow(f.ctx, "SELECT branch_name FROM branches WHERE id=$1", second).Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		f.pulls.mu.Lock()
+		f.pulls.refs["acme/api/"+name] = headSHA
+		f.pulls.mu.Unlock()
+		if result, _, err := f.service.Delete(f.ctx, f.member.id, second, uuid.New(), headSHA, name); err != nil || result.Branch.DeletedAt == nil {
+			t.Fatalf("delete = %+v, %v", result, err)
+		}
+		f.moves(t)
+		f.status(t, first, "in_progress")
 	})
 
 	t.Run("counts new work on a merged branch", func(t *testing.T) {
@@ -646,6 +672,31 @@ func TestMergedStatusDisposable(t *testing.T) {
 			t.Fatalf("CI state = %s", f.checks(id))
 		}
 		f.status(t, id, "merged")
+	})
+
+	t.Run("a limited member does not hide a stored result", func(t *testing.T) {
+		quiet()
+		failed, waiting := f.branch(t), f.branch(t)
+		f.ci.set(f.merged(t, failed), "failed")
+		sha := f.merged(t, waiting)
+		refresh(t, f.member, 200)
+		limit := func(limited bool) {
+			f.ci.lock.Lock()
+			defer f.ci.lock.Unlock()
+			f.ci.limited = limited
+		}
+		limit(true)
+		defer limit(false)
+		due(failed, "301 seconds")
+		due(waiting, "26 seconds")
+		if refresh(t, f.member, 200) || f.checks(failed) != "failed" || f.checks(waiting) != "waiting" {
+			t.Fatalf("CI states = %s, %s", f.checks(failed), f.checks(waiting))
+		}
+		limit(false)
+		f.ci.set(sha, "passed")
+		due(waiting, "26 seconds")
+		refresh(t, f.owner, 200)
+		f.status(t, waiting, "done")
 	})
 
 	t.Run("reads at most five commits per request", func(t *testing.T) {

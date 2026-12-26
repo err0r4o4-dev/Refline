@@ -13,11 +13,12 @@ All repository-scoped operations also require the necessary GitHub access.
 | Action | Owner | Admin | Member | Viewer |
 | --- | --- | --- | --- | --- |
 | View authorized tasks and branches | Yes | Yes | Yes | Yes |
-| Create/edit/archive tasks | Yes | Yes | Yes | No |
+| Create/edit/archive/restore tasks | Yes | Yes | Yes | No |
 | Generate/manual-edit branch names | Yes | Yes | Yes | No |
 | Create branch | Yes | Yes | Yes | No |
 | Open a pull request, merge | Yes | Yes | Yes | No |
-| Delete a merged branch | Yes | Yes | Yes | No |
+| Delete a branch | Yes | Yes | Yes | No |
+| Restore a deleted branch, also one that someone else deleted | Yes | Yes | Yes | No |
 | Manage Discord and Slack notifications | Yes | Yes | No | No |
 | Invite/revoke pending invitations | Yes | Yes | No | No |
 | Manage members | Yes | Yes* | No | No |
@@ -30,6 +31,8 @@ All repository-scoped operations also require the necessary GitHub access.
 ## Authentication
 
 - Validate OAuth state, exact registered callback and the verified GitHub identity. Use PKCE when supported by the selected flow. Restrict post-login redirect destinations.
+- After sign-in, redirect only to `/workspaces`, or to the board or My Tasks page of a workspace with known, valid parameters. The API and the frontend proxy check the destination and rebuild it from its parts, and the database checks its shape. Both test suites share `backend/internal/auth/testdata/return_paths.json`. Never log a destination.
+- The board search is part of the URL. It can appear in browser history, shared links and hosting request logs.
 - Generate cryptographically random opaque session tokens, persist only token hashes and rotate the session on login. Use Secure, HttpOnly cookies in HTTPS environments and appropriate SameSite settings.
 - Enforce a seven-day absolute session lifetime and a 24-hour idle timeout. Record activity at most once a minute, so an idle session can end up to one minute early but never late. Update activity only for a valid session, without extending the fixed absolute expiry or reviving expired or revoked sessions.
 - Return a fresh CSRF token through the authenticated session API, validate it on browser mutations, and check allowed Origin for unsafe requests.
@@ -79,11 +82,12 @@ Require reviewed input and explicit confirmation before remote branch creation. 
 
 Implemented in Phase 10. The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) holds the full rules. Independent review is required before production use.
 
-- Use the acting user's own token and require push access. Recheck membership, repository state and push access immediately before opening, merging or deleting. Never bypass GitHub branch protection.
-- Merge only the head SHA the user confirmed. Delete only a merged branch whose head is still the merged SHA.
+- Use the acting user's own token and require push access. Recheck membership, repository state and push access immediately before opening, merging, deleting or restoring. Never bypass GitHub branch protection.
+- Merge only the head SHA the user confirmed. Delete a branch only while its head is the commit the user saw, and a merged branch only while its head is still the merged SHA. The server compares an unmerged branch with its base on every request and requires the typed branch name when commits would be lost or cannot be counted. It never accepts a count from the browser. Before it treats a branch as unmerged, it looks for a merge that Refline missed.
 - Use an installation token only to read CI of a merge commit that Refline already tracks. Request it for one repository with Checks read and Commit statuses read, keep it in memory only, and never log it. It never answers a user's request, so it cannot give a member access that they lack. Only the server start reads the App private key, and an invalid key stops the start with an error that does not contain it.
 - The browser never sends a CI result. A webhook event is never proof of one either, so the server always reads the commit itself.
-- Never present an unknown result as merged or deleted.
+- Restore a branch only at the commit that the server read during the deletion or that the merge recorded. The browser sends only the commit that the user saw, and a difference is refused. Create the branch with GitHub's create-only call, so an existing branch is never overwritten.
+- Never present an unknown result as merged, deleted or restored.
 - Use a `pull_request` event only after its signature is verified. Ignore forks, and name the person who merged only if they are an active member of that workspace.
 - Send only the title the user reviewed to a pull request. Never send the task description.
 - Accept only exact Discord and Slack webhook URL formats over HTTPS and rebuild the URL from validated parts. Do not follow redirects or return the provider response.
@@ -106,13 +110,14 @@ Use TLS and suitable cookie configuration. Configure Cloudflare DNS initially an
 
 | Test area | Cases |
 | --- | --- |
-| Login/session | Invalid OAuth state, unauthenticated requests, seven-day absolute and 24-hour idle expiry, expired/revoked session, login rotation |
+| Login/session | Invalid OAuth state, unsafe return destination, unauthenticated requests, seven-day absolute and 24-hour idle expiry, expired/revoked session, login rotation |
 | CSRF/CORS | Missing or incorrect token, disallowed origin, legitimate same-origin mutation |
 | RBAC | Owner/Admin/Member/Viewer positive and negative cases, role escalation and last owner |
 | Tenant isolation | Cross-tenant task, branch, member, repo and activity ID attempts |
 | GitHub | Revoked access, invalid webhook signature, repeated delivery, invitation partial success, distinct repository IDs, role escalation, read/write permission mismatch, unsupported provider permission, webhook-driven membership invalidation across instances, a webhook racing a roster import and a failed automatic sync that must not remove members |
 | Branches | Duplicate, simultaneous request, idempotency payload mismatch, timeout reconciliation |
-| Merge and deletion | Moved head, moved base, conflict, blocked merge, lost response, double click, merge against delete, commits added after merge, base or default branch |
+| Merge and deletion | Moved head, moved base, conflict, blocked merge, lost response, double click, merge against delete, commits added after merge, base or default branch, unmerged commits without the typed name, missed merge, branch that disappears or returns, reused name |
+| Restore | Uncertain or different commit, commit gone, branch present at the same or another commit, name used by another branch before or during the restore, lost response, simultaneous restores, revoked push access, pull requests of another branch with the name |
 | CI after a merge | Forged or unrelated event, other installation or workspace, repeated and simultaneous events, incomplete reading, manual move during a check, token scope, no key or token in logs and errors |
 | Notifications | Lookalike hosts, redirects, mention injection, duplicate events, URL absent from responses and logs |
 | AI | Malformed output, invalid branch name, timeout, quota enforcement and manual fallback |
@@ -123,4 +128,4 @@ Use fake providers in routine tests. Real external integration checks need user 
 
 ## Hosted AI and request limits
 
-Cloudflare Workers AI is the proposed hosted naming provider; the existing 9Router remains available locally. The hosted adapter requires an operator confirmation of Workers Free and a bounded database-backed global request budget. The provider account, quota, model license and privacy terms must be verified before enabling hosted inference. Provider cooldown is persisted without logging response content. Multi-instance limits for OAuth starts, branch creation, merges, notification settings and invitations use PostgreSQL counters. Reads, including workspace requests, are limited to 120 a minute per user and server instance. They stay process-local, because a shared counter would add a database write to every read. Hosted OAuth starts use the server-only LOGIN_PROXY_HMAC_KEY and a timestamped signature over a keyed client-IP pseudonym. Direct unsigned login starts are rejected when the Vercel trust boundary is enabled. Actual trusted edge header behavior and hosted security checks remain release requirements.
+Cloudflare Workers AI is the proposed hosted naming provider; the existing 9Router remains available locally. The hosted adapter requires an operator confirmation of Workers Free and a bounded database-backed global request budget. The provider account, quota, model license and privacy terms must be verified before enabling hosted inference. Provider cooldown is persisted without logging response content. Multi-instance limits for OAuth starts, branch creation, merges, notification settings and invitations use PostgreSQL counters. Reads, including workspace requests, are limited to 120 a minute per user and server instance. Each group of routes has its own counter, so this is not a total over all groups. These limits stay process-local, because a shared counter would add a database write to every read. On every route behind the GitHub membership check, a process-local limit counts a request after the session and CSRF checks and before the membership check. Failed membership checks therefore count, and refused requests do not reach GitHub. A request with an invalid CSRF token does not count. The PostgreSQL limits on these routes and the additional process-local limit of 10 new invitations a minute count after the membership check. `/me` and sign-out do not use the membership check. They have process-local limits per user, counted after the session and CSRF checks: 120 profile reads, 30 profile changes and 30 sign-outs a minute. Sign-out has its own counter, so the profile limits do not refuse a sign-out request. A page that has to load the profile first, or to replace an old CSRF token, still needs a profile read. All sessions of a user share the limits, so one stolen session or runaway tab can keep the other pages of that user from loading while it continues. A user cannot end the other sessions yet. Hosted OAuth starts use the server-only LOGIN_PROXY_HMAC_KEY and a timestamped signature over a keyed client-IP pseudonym. Direct unsigned login starts are rejected when the Vercel trust boundary is enabled. Actual trusted edge header behavior and hosted security checks remain release requirements.

@@ -93,7 +93,7 @@ func NewService(pool *pgxpool.Pool, access Access, logger *slog.Logger) *Service
 }
 
 func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
-	r.With(middleware.Timeout(requestTimeout), authenticate).Get("/api/v1/workspaces/{workspace_id}/activity", s.listHTTP)
+	r.With(middleware.Timeout(requestTimeout), middleware.CountUser(&s.limit, &s.limit), authenticate).Get("/api/v1/workspaces/{workspace_id}/activity", s.listHTTP)
 }
 
 func pointer(id pgtype.UUID) *uuid.UUID {
@@ -203,10 +203,6 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 
 func (s *Service) listHTTP(w http.ResponseWriter, r *http.Request) {
 	actor := auth.ProfileFromContext(r.Context()).User.ID
-	if !s.limit.Allow(actor) {
-		middleware.Error(w, 429, "rate_limited", "Try again later")
-		return
-	}
 	workspace, err := middleware.ParseID(chi.URLParam(r, "workspace_id"))
 	limit, before, pageErr := middleware.PageParams(r)
 	resourceType := r.URL.Query().Get("resource_type")

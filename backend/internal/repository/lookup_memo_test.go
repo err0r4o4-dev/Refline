@@ -42,7 +42,7 @@ func (p *countingProvider) Repository(_ context.Context, token, _, _ string) (Re
 	return p.remote(), p.take(token)
 }
 
-func (p *countingProvider) Branches(_ context.Context, token, _, _ string, _ int) ([]RemoteBranch, bool, error) {
+func (p *countingProvider) Branches(_ context.Context, token, _, _ string, _ int, _ bool) ([]RemoteBranch, bool, error) {
 	return nil, false, p.take(token)
 }
 

@@ -151,6 +151,167 @@ Owners, Admins and Members can delete a merged branch from the merge dialog or i
 - Another Refline branch that was started from this branch but has no open pull request does not prevent the deletion.
 - Only pull requests in the connected repository are checked. If it is a fork, an open pull request from the branch to the original repository is not found.
 
+## Step 4b: deletion of unmerged branches (2026-12-25)
+
+The user approved the [design](superpowers/specs/2026-12-25-unmerged-branch-deletion-design.md) on 2026-12-25, including its proposed items: Owners, Admins and Members may discard commits, a deletion never moves the task, and a deleted branch releases its name. All six tasks of the [plan](superpowers/plans/2026-12-25-unmerged-branch-deletion.md) are implemented. GitHub was a fake in every check.
+
+### Results
+
+| Check | Result |
+| --- | --- |
+| Frontend lint, type check, build | Passed |
+| Frontend tests | 443 passed |
+| Go tests, vet, build, `sqlc diff` | Passed |
+| `tests/foundation-smoke.ps1`, with the new suites `UNMERGED_DELETION` and `BRANCH_NAME_REUSE` | Passed |
+| `tests/domain-e2e.ps1` | Passed, 128 exchanges, 52 of 52 operations |
+| Dialog in the browser | 1280, 390 and 360 pixels, English and Thai, both themes, keyboard, reduced motion |
+
+Nine safeguards were removed one at a time in a temporary copy. A test failed for each.
+
+### Differences from the plan
+
+- A merged branch with a later closed pull request still counts as merged. The plan looked only at the newest pull request.
+- A branch that was absent when it was checked and returns before the deletion is kept.
+- Unreadable pull requests stop a deletion, because a missed merge could not be ruled out.
+- A deleted branch no longer reads pull requests from GitHub, because its name can belong to a new branch.
+
+### Independent review
+
+A separate reviewer read the code on 2026-12-25 and ran nothing. It found no critical issue. The code fixes below have tests that failed first, except the one for the creator, which has no test, and the search for a merge on GitHub, whose own test was written together with it. The fixes were not reviewed again.
+
+- Important, fixed: a missed merge stayed hidden when a later pull request was closed. A deletion now searches the closed pull requests of the branch, and stops if there are more than it can read.
+- Minor, fixed: a comparison without a total counted as "no commits"; a recorded deletion was offered again; opening a reopened pull request of an earlier branch was reported as a success; the dialog could call a creator a former member before the members were loaded; the rollback notes were incomplete.
+- Minor, fixed later on 2026-12-25 and not reviewed again: if a merge was followed by a closed pull request, the dialog showed the branch as unmerged and could offer a deletion that was always refused. The card, both dialogs and the server now all prefer an open pull request, then a merged one, then the newest.
+- Minor, open: with more than 100 unmerged commits, the dialog lists the oldest 100 and says that the list is cut. The count is correct.
+
+### Second independent review
+
+A separate reviewer read the later fixes on 2026-12-25 and ran nothing. It found nothing critical, and no path that deletes commits without confirmation. Four of its six findings were fixed on 2026-12-26. The tests for each fix failed first. A third review then examined these fixes, see below.
+
+- Important, fixed: an older merged pull request could hide a newer open one, for example after the newer one was moved to another base and back. The merge view now also looks for a newer pull request after a merge. The card then updates and does not show CI of the newer pull request as CI of the merge.
+- Important, fixed with it: if the newer pull request was merged and its event was lost, every deletion was refused. The server now compares the branch on GitHub with the recorded merge and records the newer merge. That request is still refused, because the user has not seen those commits. The dialog then loads the newer merge and can delete it.
+- Minor, fixed: after a newer pull request was closed or moved, the merge view could name the merge but list unmerged commits.
+- Minor, fixed: a pull request from a fork in the same organization with the same branch name could block a deletion permanently. The searches for a pull request now accept only a head in the same repository. The check for open pull requests before a deletion still counted such a fork, until the third review. That GitHub's filter returns such forks is inferred, not tested on GitHub.
+- Minor, fixed: the deletion dialog did not load the branch again after `branch_not_ready`, `branch_in_use`, or `branch_has_new_commits` on a merged branch. It no longer offers to repeat a deletion that new commits refused.
+- Minor, open: the current merge is the one with the highest number, not the latest. An older pull request that is reopened and merged later can cause a wrong refusal.
+- Minor, open: the dialog does not say that another member created the branch while the member list is incomplete.
+
+Loading the merge view of a merged branch now needs up to two more GitHub requests, unless Refline has recorded its deletion. This includes the card, which reads it every 10 seconds while CI runs.
+
+Checks of these fixes on 2026-12-26, with a fake GitHub and disposable databases:
+
+| Check | Result |
+| --- | --- |
+| Frontend tests, lint, type check, build | Passed, 575 tests |
+| Go tests, vet (also with the `integration` tag), build, `sqlc diff` | Passed |
+| OpenAPI `validate`, `check-types` and contract tests | Passed. The contract did not change |
+| `tests/foundation-smoke.ps1` | Passed on ports 13200, 18200 and 15533 |
+| `tests/domain-e2e.ps1` | Passed, 137 exchanges, 53 of 53 operations |
+
+The browser scenario covers deletion, but not the new refusals in the dialog. Those have component tests only.
+
+### Third independent review
+
+A separate reviewer read commit `974d97e` on 2026-12-26 and ran nothing. The review also covered steps 2 and 3 and the merge code and permissions as they were in that commit. It approved both parts with follow-ups. It found no critical or high defect, no deletion of unseen commits apart from the known short window, no double merge and no access across workspaces. Main compared all six findings with the code and agreed. They are fixed. A fourth review then examined the fixes, see below.
+
+- Medium, fixed: an open pull request from a fork in the same organization with the same branch name still blocked every deletion. It no longer counts. If the list is too long to read, the deletion stops.
+- Medium, fixed: "CI passed." could stay in the merge dialog while a later check ran or failed, if a repository runs CI for the push and again for the pull request. The dialog now follows passed CI for two minutes after it opens a pull request or sees a new head. It does not do this for a pull request that was opened earlier.
+- Low, fixed: the deletion dialog blocked a branch that someone had pushed to and merged while the dialog was open. It now blocks only the head that the server refused, and says that the branch changed.
+- Low, fixed: when GitHub could not list pull requests, the merge view of a merged branch failed. It now shows the recorded merge, and waits at most 4 seconds for that list. A request limit or an expired sign-in is still reported.
+- Low, fixed: two tests of the pull request search no longer checked the branch name.
+- Low, fixed: one deletion could search GitHub for a merge twice.
+- Plausible, open: if a check suite of a merge commit starts after another one has passed, a task can move to Done too early. An open board does not read a passed result again.
+
+The reviewer did not examine live GitHub behavior, the Thai texts, or the dialogs in a browser.
+
+The same checks as after the second review passed again on 2026-12-26 with these fixes: 580 frontend tests, all Go and contract checks, `tests/foundation-smoke.ps1`, and `tests/domain-e2e.ps1` with 53 of 53 operations. The new dialog states still have component tests only.
+
+### Fourth independent review
+
+A separate reviewer read the fixes of the third review (commit `27f527e`) on 2026-12-26 and ran nothing. It approved them with follow-ups and found no critical, high or medium defect. It found three low defects that these fixes had introduced. Main compared them with the code and agreed. All three are fixed, and the tests for each fix failed first. These latest fixes were not reviewed again.
+
+- Low, fixed: if the server found an older merge behind commits that were not merged, the deletion dialog said that the branch had changed and offered a deletion that was always refused. The server used one code for two situations. `branch_changed` now means that the user saw an old head, also when everything on the branch is merged or the branch is gone. `branch_has_new_commits` now means only that the branch has commits that the merge does not cover, and the dialog then offers no deletion.
+- Low, fixed: the merge dialog did not follow passed CI after an unconfirmed opening was confirmed, after GitHub refused an old head, or when another reading brought a new head. Every new head that the dialog loads now starts the two minutes.
+- Low, fixed: the limit of 4 seconds in the merge view of a merged branch also covered the database. A late answer from GitHub, or a wait for the branch lock, could fail the view. The limit now covers only GitHub.
+
+If GitHub refuses the list of pull requests with another client error, such as 422, the merge view of a merged branch still fails. If someone merges the refused commits in the moment before the dialog reads the branch again, the dialog must be opened again before it can delete the branch.
+
+The checks passed again on 2026-12-26 with these fixes: 585 frontend tests, all Go and contract checks, the integration tests, `tests/foundation-smoke.ps1`, and `tests/domain-e2e.ps1` with 137 exchanges and 53 of 53 operations. The OpenAPI contract changed only in the description of the deletion. The new dialog states have component tests only.
+
+### Open before production
+
+- Apply migrations 00017 and 00018 before deploying the backend. Without 00017, the deletion of an unmerged branch fails.
+- Delete one empty and one unmerged branch live.
+
+## Deletion from the Branches page (2026-12-26)
+
+The tab "Created from Refline" offers the same deletion dialog as the task. The rules and permissions of a deletion did not change. GitHub was a fake in every check.
+
+- `GET /repositories/{repository_id}/remote-branches?protected=true` lists only branches that a GitHub rule protects. The page reads it in one extra request, only for people who can delete, and blocks Delete branch for these names.
+- `Branch.task_archived` tells the page to hide Delete branch. The server already refused that deletion.
+- If GitHub refuses a deletion with 422 and the branch is protected, the action fails with `branch_protected` instead of `github_rejected`.
+
+| Check | Result |
+| --- | --- |
+| Frontend lint, type check, tests, build | Passed |
+| Go tests, vet (also with the `integration` tag), build, `sqlc diff` | Passed |
+| OpenAPI `validate`, `check-types` and contract tests | Passed |
+| `tests/foundation-smoke.ps1` | Passed on ports 3190, 8190 and 5493 |
+| `tests/domain-e2e.ps1` | Passed, 138 exchanges, 53 of 53 operations. It deletes from the page and checks a protected branch at 1280, 390 and 360 pixels, in English and Thai and both themes, with keyboard and reduced motion |
+
+These runs also contained the newest-first order of tasks and branches, which was developed at the same time.
+
+### Limits
+
+- A protection rule can allow deletions. Refline blocks the button anyway and points to GitHub. In the task, the button stays available and GitHub decides.
+- The page reads at most 100 protected branches. For any others, GitHub refuses the deletion.
+- Not checked on the real GitHub: that rulesets, not only classic branch protection, set `protected`, and that a refused deletion answers 422.
+- No independent review was made. The change adds no permission and no new way to delete.
+
+## Restoring a deleted branch (2026-12-26)
+
+The user approved the [design](superpowers/specs/2026-12-26-restore-deleted-branch-design.md) on 2026-12-26. Tasks 1 to 4 of the [plan](superpowers/plans/2026-12-26-restore-deleted-branch.md) are implemented. GitHub was a fake in every check.
+
+- `POST /branches/{branch_id}/restore` creates the branch again at `restorable_sha`, in the same task. A restore is one durable action, like a deletion.
+- Migration 00020 stores the last commit of a deletion only when it is certain, and lets a running restore hold the name of the branch.
+- The branch card in the task and on the Branches page offers Restore branch, or says that the last commit is not known.
+- The deletion dialog now says that a restore can be tried.
+
+| Check | Result |
+| --- | --- |
+| `TestBranchRestoreDisposable`, `TestBranchRestoreMigrationDisposable` | Passed. Before the review, five rules were each broken once in a copy, and the tests failed every time |
+| Frontend lint, type check, 610 tests, build | Passed |
+| Go tests, vet (also with the `integration` tag), build, `sqlc diff` | Passed |
+| OpenAPI `validate`, `check-types` and contract tests | Passed |
+| `tests/foundation-smoke.ps1` | Passed on ports 3190, 8190 and 5493 |
+| `tests/domain-e2e.ps1` | Passed, 143 exchanges, 54 of 54 operations. It restores a branch from the page and checks the dialog at 1280, 390 and 360 pixels, in English and Thai and both themes, with keyboard and reduced motion |
+
+### Limits
+
+- A restored branch whose pull request was merged still counts as merged. Refline offers no new pull request for it.
+- Unmerged branches that were deleted before migration 00020 cannot be restored in Refline, because their last commit is not certain.
+- Not checked on the real GitHub: how it answers for a missing commit, a forbidden name and an existing branch.
+- A deletion whose answer was lost keeps no commit, so that branch cannot be restored in Refline.
+- After a lost answer, Refline can adopt a branch that someone else created from the same commit.
+- A push between the last read and the deletion on GitHub is missed, because GitHub has no conditional deletion. The saved commit is then one push behind.
+- A merged branch is restored at its merged commit. Commits pushed after the merge are not known if the branch was already gone.
+
+### Independent review of the restore (2026-12-26)
+
+The user authorized one read-only reviewer. It ran no tests and found nothing critical. Main confirmed the findings, with a failing test first for each code change marked "Fixed". The checks above ran on the fixed code. The fixes were not reviewed again.
+
+| Finding | Result |
+| --- | --- |
+| Important: a deletion confirmed later could save an old commit | Fixed. Only the request that deleted the branch saves the commit |
+| Important: an older API could leave an old commit behind | Fixed. The database allows a commit only on a deleted branch |
+| Important: a merge was lost if the branch was first restored on GitHub | Fixed for a pull request at the restored commit. One with another head is still ignored |
+| Important: a restore with a lost answer is recorded as failed once someone pushes | Fixed. The user decided on 2026-12-26 that a branch with the commit in its history counts as restored. A branch without it gives `restore_unconfirmed` |
+| Minor: a present branch was not read again after the reservation | Fixed |
+| Minor: a merge less than a minute before the restore was adopted from another branch | Fixed |
+| Minor: texts claimed more than is known, or hid an earlier failed creation | Reworded. A failed creation still holds its name, as before |
+| Minor: rollback steps for pending restores did not work, and effects of a rollback | Documented in [DATABASE](DATABASE.md) |
+| Minor: a push during a deletion, and commits after a merge | Documented as limits |
+
 ## Step 5: Discord and Slack notifications (2026-12-24)
 
 Owners and Admins can connect one Discord and one Slack incoming webhook under Settings, Notifications. The [plan](superpowers/plans/2026-12-24-phase-10-step-5-notifications.md) lists the decisions.
@@ -207,4 +368,4 @@ Five low findings were fixed too. The one about a repeated request that returns 
 - Apply migrations 00014 and 00015 before deploying the new backend. Without 00015, recording a merge fails.
 - Delete one real branch, and send one real message to Discord and to Slack.
 - The live App has write access to Administration, Actions, Checks and Commit statuses. This design needs only read access to Checks and Commit statuses, and does not use Actions. Consider reducing them.
-- The permissions and the merge of step 1 still need an independent review.
+- Step 1 was reviewed on 2026-12-23, but its fixes were not reviewed again. The merge code and permissions, and steps 2 and 3, were reviewed on 2026-12-26 ([result](#third-independent-review)).

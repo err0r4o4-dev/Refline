@@ -1017,8 +1017,9 @@ func (s *Service) Disconnect(ctx context.Context, actor, id uuid.UUID) (Reposito
 }
 
 // Branches lists existing branches whose name contains the query. GitHub has no substring search, so pages are scanned
-// and a page can be short while a cursor is returned.
-func (s *Service) Branches(ctx context.Context, actor, id uuid.UUID, limit int, cursor, query string) (Page[RemoteBranch], error) {
+// and a page can be short while a cursor is returned. protected lists only the branches that a GitHub rule covers, without
+// their authors, because it only answers which names are protected.
+func (s *Service) Branches(ctx context.Context, actor, id uuid.UUID, limit int, cursor, query string, protected bool) (Page[RemoteBranch], error) {
 	at, err := parsePosition(cursor)
 	if err != nil || at.installation != 0 {
 		return Page[RemoteBranch]{}, apperr.ErrInvalid
@@ -1038,7 +1039,9 @@ func (s *Service) Branches(ctx context.Context, actor, id uuid.UUID, limit int, 
 	query = strings.ToLower(query)
 	page := Page[RemoteBranch]{Items: []RemoteBranch{}}
 	finish := func() (Page[RemoteBranch], error) {
-		s.attachAuthors(ctx, current.token, remote, page.Items)
+		if !protected {
+			s.attachAuthors(ctx, current.token, remote, page.Items)
+		}
 		row, err := s.memberRepository(ctx, actor, id, false)
 		if err != nil {
 			return Page[RemoteBranch]{}, err
@@ -1049,7 +1052,7 @@ func (s *Service) Branches(ctx context.Context, actor, id uuid.UUID, limit int, 
 		return page, nil
 	}
 	for range maxScanPages {
-		branches, more, err := s.provider.Branches(ctx, current.token, remote.Owner, remote.Name, at.page)
+		branches, more, err := s.provider.Branches(ctx, current.token, remote.Owner, remote.Name, at.page, protected)
 		if apperr.NoAccess(err) {
 			return Page[RemoteBranch]{}, apperr.ErrNotFound
 		}

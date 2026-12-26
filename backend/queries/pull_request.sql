@@ -53,13 +53,22 @@ AND i.state = 'active' AND r.state = 'active' AND b.branch_name = sqlc.arg(branc
 AND b.created_at <= sqlc.arg(pull_created_at)
 ORDER BY b.id FOR UPDATE OF b;
 
+-- name: RestoreAfterPullRequest :one
+-- The restore that followed when the branch was deleted while the pull request was created. No row means that the branch existed.
+SELECT a.attempted_at, a.expected_sha FROM branch_actions a
+WHERE a.workspace_id = sqlc.arg(workspace_id) AND a.branch_id = sqlc.arg(branch_id) AND a.kind = 'restore' AND a.status = 'succeeded'
+AND a.attempted_at > sqlc.arg(pull_created_at)
+AND NOT EXISTS (SELECT 1 FROM branch_actions d WHERE d.workspace_id = a.workspace_id AND d.branch_id = a.branch_id
+    AND d.kind IN ('delete', 'restore') AND d.status = 'succeeded' AND d.attempted_at > sqlc.arg(pull_created_at) AND d.id < a.id);
+
 -- name: GetPullRequestByNumber :one
 SELECT * FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND number = $3;
 
 -- name: CurrentPullRequests :many
+-- An open one, else a merged one, else the newest. A later pull request that was closed does not undo a merge.
 SELECT DISTINCT ON (branch_id) * FROM pull_requests
 WHERE workspace_id = sqlc.arg(workspace_id) AND branch_id = ANY(sqlc.arg(branch_ids)::uuid[])
-ORDER BY branch_id, (state = 'open') DESC, number DESC;
+ORDER BY branch_id, (state = 'open') DESC, (state = 'merged') DESC, number DESC;
 
 -- name: FindMemberIDByGitHubID :one
 SELECT u.id FROM users u JOIN workspace_members m ON m.user_id = u.id

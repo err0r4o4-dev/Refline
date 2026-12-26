@@ -40,7 +40,7 @@ type MergeView struct {
 	Checks *repository.Checks `json:"checks"`
 }
 
-// checksTimeout leaves time for the rest of the view when CI results are slow.
+// checksTimeout leaves time for the rest of the view when CI results, or pull requests after a merge, are slow.
 const checksTimeout = 4 * time.Second
 
 func pullRequests(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, branches ...uuid.UUID) (map[uuid.UUID]sqlc.PullRequest, error) {
@@ -110,6 +110,26 @@ func (s *MergeService) reconcile(ctx context.Context, b *subject) error {
 		if head == "" {
 			o.status = "succeeded"
 		}
+	case "restore":
+		head, err := s.head(ctx, b)
+		if err != nil {
+			return err
+		}
+		if head == "" {
+			break
+		}
+		// Someone can have pushed after the restore. A branch without the commit may still have been restored before it moved,
+		// so this is not the same as a refusal.
+		restored := head == action.ExpectedSha.String
+		if !restored {
+			if restored, err = s.provider.ContainsCommit(ctx, b.target.Token, b.owner(), b.repo(), head, action.ExpectedSha.String); err != nil {
+				return err
+			}
+		}
+		o = outcome{status: "succeeded"}
+		if !restored {
+			o = outcome{status: "failed", code: "restore_unconfirmed"}
+		}
 	default:
 		return nil
 	}
@@ -123,20 +143,46 @@ func (s *MergeService) reconcile(ctx context.Context, b *subject) error {
 	return err
 }
 
-// discover finds a pull request that was opened on GitHub when its webhook event did not arrive.
+// discover finds and records a pull request that was opened on GitHub when its webhook event did not arrive.
+// A closed one says nothing new about a branch that was merged.
 func (s *MergeService) discover(ctx context.Context, b *subject, stored *sqlc.PullRequest) (*repository.PullRequest, error) {
-	found, err := s.provider.LatestPullRequest(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName, b.row.BaseBranch)
-	if errors.Is(err, apperr.ProviderNotFound) || apperr.NoAccess(err) {
-		return nil, nil // Changes stay visible without the pull request permission.
-	}
-	if err != nil {
-		return nil, err
-	}
-	// An older pull request belongs to an earlier branch with the same name.
-	if !b.matches(found) || found.CreatedAt.Add(clockTolerance).Before(b.row.CreatedAt) || (stored != nil && !found.Open && found.Number <= stored.Number) {
+	found, err := s.latest(ctx, b)
+	return s.adopt(ctx, b, stored, found, err)
+}
+
+func (s *MergeService) latest(ctx context.Context, b *subject) (repository.PullRequest, error) {
+	return s.provider.LatestPullRequest(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName, b.row.BaseBranch)
+}
+
+// adopt records the answer of latest when it says something new about the branch.
+func (s *MergeService) adopt(ctx context.Context, b *subject, stored *sqlc.PullRequest, found repository.PullRequest, err error) (*repository.PullRequest, error) {
+	if errors.Is(err, apperr.ProviderNotFound) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, denied(err)
+	}
+	// An older pull request belongs to an earlier branch with the same name.
+	if !b.matches(found) || found.CreatedAt.Add(clockTolerance).Before(b.row.CreatedAt) || (stored != nil && !found.Open && (found.Number <= stored.Number || stored.State == "merged" && !found.Merged)) {
+		return nil, nil
+	}
+	if _, _, err := s.record(ctx, b, nil, outcome{pull: &found}); err != nil {
+		return nil, err
+	}
 	return &found, nil
+}
+
+// newer looks for a pull request after a recorded merge. The merge is true without an answer, so a list that is slow or
+// unavailable must not hide it. The limit covers only GitHub, so an answer at the last moment is still recorded.
+func (s *MergeService) newer(ctx context.Context, b *subject, merge *sqlc.PullRequest) (*repository.PullRequest, error) {
+	limited, cancel := context.WithTimeout(ctx, checksTimeout)
+	defer cancel()
+	found, err := s.latest(limited, b)
+	if errors.Is(err, apperr.ProviderUnavailable) {
+		s.logger.Warn("newer pull request not read", "branch", b.row.ID)
+		return nil, nil
+	}
+	return s.adopt(ctx, b, merge, found, err)
 }
 
 func (s *MergeService) checks(ctx context.Context, b *subject, sha string) *repository.Checks {
@@ -160,16 +206,24 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 	if err != nil {
 		return MergeView{}, err
 	}
-	if changes && b.row.Status == "created" && (stored == nil || stored.State == "closed") {
-		found, err := s.discover(ctx, b, stored)
-		if err != nil {
+	// A merge does not end the search, because the branch can have a newer pull request.
+	if changes && b.row.Status == "created" && !b.row.DeletedAt.Valid && (stored == nil || stored.State != "open") {
+		look := s.discover
+		if stored != nil && stored.State == "merged" {
+			look = s.newer
+		}
+		found, err := look(ctx, b, stored)
+		// Changes stay visible without the pull request permission.
+		if err != nil && !errors.Is(err, errPermission) {
 			return MergeView{}, err
 		}
 		if found != nil {
-			if _, stored, err = s.record(ctx, b, nil, outcome{pull: found}); err != nil {
+			if stored, err = s.current(ctx, s.q, b.row); err != nil {
 				return MergeView{}, err
 			}
-			pull = found
+			if stored != nil && stored.Number == found.Number {
+				pull = found
+			}
 		}
 	}
 	view := MergeView{Mergeability: "none", Methods: []string{}}
@@ -244,7 +298,7 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 	if err != nil {
 		return MergeView{}, err
 	}
-	view.Branch = branchView(b.row, owner, repo, pulls)
+	view.Branch = branchView(b.row, b.task.ArchivedAt.Valid, owner, repo, pulls)
 	action, err := s.q.LatestBranchAction(ctx, sqlc.LatestBranchActionParams{WorkspaceID: b.row.WorkspaceID, BranchID: b.row.ID})
 	if err == nil {
 		latest := actionView(action)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -13,16 +14,14 @@ import (
 	"refline/backend/internal/middleware"
 )
 
-// Register adds the pull request routes. Opening, merging and deleting share one limit across API instances.
+// Register adds the pull request routes. Opening, merging, deleting and restoring share one limit across API instances.
 func (s *MergeService) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
 	reads, writes := &middleware.UserLimit{Max: 120}, &middleware.UserLimit{Max: 30}
-	handle := func(limit *middleware.UserLimit, fn func(http.ResponseWriter, *http.Request, uuid.UUID, uuid.UUID) (int, any, error)) http.HandlerFunc {
+	handle := func(fn func(http.ResponseWriter, *http.Request, uuid.UUID, uuid.UUID) (int, any, error)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			actor := auth.ProfileFromContext(r.Context()).User.ID
 			err := error(nil)
-			if !limit.Allow(actor) {
-				err = middleware.ErrRateLimited
-			} else if r.Method == http.MethodPost {
+			if r.Method == http.MethodPost {
 				err = s.sharedLimit.Check(r.Context(), "branch_merge", actor, 30)
 			}
 			if errors.Is(err, middleware.ErrRateLimited) {
@@ -54,11 +53,12 @@ func (s *MergeService) Register(r chi.Router, authenticate func(http.Handler) ht
 		}
 	}
 	r.Group(func(p chi.Router) {
-		p.Use(middleware.Timeout(11*time.Second), authenticate)
-		p.Get("/api/v1/branches/{branch_id}/merge", handle(reads, s.viewHTTP))
-		p.Post("/api/v1/branches/{branch_id}/pull-request", handle(writes, s.openHTTP))
-		p.Post("/api/v1/branches/{branch_id}/merge", handle(writes, s.mergeHTTP))
-		p.Post("/api/v1/branches/{branch_id}/delete", handle(writes, s.deleteHTTP))
+		p.Use(middleware.Timeout(11*time.Second), middleware.CountUser(reads, writes), authenticate)
+		p.Get("/api/v1/branches/{branch_id}/merge", handle(s.viewHTTP))
+		p.Post("/api/v1/branches/{branch_id}/pull-request", handle(s.openHTTP))
+		p.Post("/api/v1/branches/{branch_id}/merge", handle(s.mergeHTTP))
+		p.Post("/api/v1/branches/{branch_id}/delete", handle(s.deleteHTTP))
+		p.Post("/api/v1/branches/{branch_id}/restore", handle(s.restoreHTTP))
 	})
 }
 
@@ -71,13 +71,21 @@ func idempotencyKey(r *http.Request) (uuid.UUID, error) {
 	return key, nil
 }
 
-// decodeText reads an object that has exactly the given text fields.
-func decodeText(w http.ResponseWriter, r *http.Request, fields map[string]*string) error {
+// decodeText reads an object that has exactly the given text fields. Only the optional ones may be absent.
+func decodeText(w http.ResponseWriter, r *http.Request, fields map[string]*string, optional ...string) error {
 	var body map[string]json.RawMessage
-	if middleware.DecodeJSON(w, r, &body) != nil || len(body) != len(fields) {
+	if middleware.DecodeJSON(w, r, &body) != nil {
 		return apperr.ErrInvalid
 	}
+	for name := range body {
+		if fields[name] == nil {
+			return apperr.ErrInvalid
+		}
+	}
 	for name, target := range fields {
+		if _, present := body[name]; !present && slices.Contains(optional, name) {
+			continue
+		}
 		var text *string
 		if json.Unmarshal(body[name], &text) != nil || text == nil {
 			return apperr.ErrInvalid
@@ -143,7 +151,7 @@ func (s *MergeService) mergeHTTP(w http.ResponseWriter, r *http.Request, actor, 
 	return actionStatus(result, 200), result, err
 }
 
-func (s *MergeService) deleteHTTP(w http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
+func (s *MergeService) restoreHTTP(w http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
 	key, err := idempotencyKey(r)
 	if err != nil {
 		return 0, nil, err
@@ -152,6 +160,19 @@ func (s *MergeService) deleteHTTP(w http.ResponseWriter, r *http.Request, actor,
 	if err := decodeText(w, r, map[string]*string{"head_sha": &head}); err != nil {
 		return 0, nil, err
 	}
-	result, _, err := s.Delete(r.Context(), actor, id, key, head)
+	result, _, err := s.Restore(r.Context(), actor, id, key, head)
+	return actionStatus(result, 200), result, err
+}
+
+func (s *MergeService) deleteHTTP(w http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	var head, confirmName string
+	if err := decodeText(w, r, map[string]*string{"head_sha": &head, "confirm_name": &confirmName}, "confirm_name"); err != nil {
+		return 0, nil, err
+	}
+	result, _, err := s.Delete(r.Context(), actor, id, key, head, confirmName)
 	return actionStatus(result, 200), result, err
 }

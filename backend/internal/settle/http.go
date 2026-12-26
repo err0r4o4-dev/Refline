@@ -35,12 +35,8 @@ type refreshResult struct {
 // Register adds the check that an open board requests. It covers lost webhooks and servers without an App key.
 func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
 	limit := &middleware.UserLimit{Max: 30}
-	r.With(middleware.Timeout(requestTimeout), authenticate).Post("/api/v1/workspaces/{workspace_id}/merge-checks", func(w http.ResponseWriter, r *http.Request) {
+	r.With(middleware.Timeout(requestTimeout), middleware.CountUser(limit, limit), authenticate).Post("/api/v1/workspaces/{workspace_id}/merge-checks", func(w http.ResponseWriter, r *http.Request) {
 		actor := auth.ProfileFromContext(r.Context()).User.ID
-		if !limit.Allow(actor) {
-			middleware.Error(w, 429, "rate_limited", "Try again later")
-			return
-		}
 		workspace, err := middleware.ParseID(chi.URLParam(r, "workspace_id"))
 		if err != nil {
 			apperr.Write(s.logger, w, "merge_checks", apperr.ErrInvalid)
@@ -98,14 +94,19 @@ func (s *Service) Refresh(ctx context.Context, actor, workspace uuid.UUID) (bool
 		states := s.read(ctx, target, claimed)
 		for _, row := range claimed {
 			item := merge{id: row.ID, workspace: workspace, task: row.TaskID, mergedAt: row.MergedAt.Time, readAt: row.ReadAt}
-			stored, err := s.store(ctx, item, states[row.MergeSha])
+			state, ok := states[row.MergeSha]
+			if !ok {
+				continue
+			}
+			stored, err := s.store(ctx, item, state)
 			changed, failed = changed || stored, cmp.Or(failed, err)
 		}
 	}
 	return changed, failed
 }
 
-// read returns the CI state of every claimed commit.
+// read returns the CI state of the claimed commits. It omits a commit that a rate limit of the actor hides, because that
+// limit must not replace a result that everyone sees.
 func (s *Service) read(ctx context.Context, target repository.BranchTarget, claimed []sqlc.ClaimDueMergesRow) map[string]string {
 	ctx, cancel := context.WithTimeout(ctx, boardReadTimeout)
 	defer cancel()
@@ -117,10 +118,13 @@ func (s *Service) read(ctx context.Context, target repository.BranchTarget, clai
 	var group sync.WaitGroup
 	for _, sha := range slices.Collect(maps.Keys(states)) {
 		group.Go(func() {
-			state := s.checks.Checks(ctx, target.Token, target.Remote.Owner, target.Remote.Name, sha).State
+			result := s.checks.Checks(ctx, target.Token, target.Remote.Owner, target.Remote.Name, sha)
 			lock.Lock()
 			defer lock.Unlock()
-			states[sha] = state
+			states[sha] = result.State
+			if result.Limited && result.State == "unavailable" {
+				delete(states, sha)
+			}
 		})
 	}
 	group.Wait()

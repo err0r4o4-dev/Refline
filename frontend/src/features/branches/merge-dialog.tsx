@@ -51,6 +51,9 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const [error,setError]=useState<Error|null>(null);
   const [stalled,setStalled]=useState(false);
   const [opened,setOpened]=useState(false);
+  // The pull request or its head is new, so GitHub can still add checks to a result that has passed.
+  const [recent,setRecent]=useState(false);
+  const [shownHead,setShownHead]=useState<string|null>(null);
   // The head for which waiting for CI has ended.
   const [settledHead,setSettledHead]=useState<string|null>(null);
   const [pollError,setPollError]=useState<Error|null>(null);
@@ -77,7 +80,12 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const checks=state==='open'?view?.checks:null;
   const checksDenied=checks?.state==='unavailable'&&checks.denied;
   const head=view?.head_sha??null;
-  const starting=!!checks&&(checks.state==='none'||(checks.state==='unavailable'&&!checks.denied))&&settledHead!==head;
+  // Every way of reading the view can bring a new head: following, a refused merge or a retry.
+  if(head&&head!==shownHead){
+    setShownHead(head);
+    if(shownHead)setRecent(true);
+  }
+  const starting=!!checks&&(checks.state==='none'||(checks.state==='unavailable'&&!checks.denied)||(recent&&checks.state==='passed'))&&settledHead!==head;
   const local=switchCommand(current);
 
   // Reading the view can discover a change made on GitHub, so the lists behind the dialog need it too.
@@ -106,6 +114,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         const next=await api<MergeView>(quick?`${path}?changes=false`:path);
         if(!active)return;
         setPollError(null);
+        setError(old=>limited(old)?null:old);
         const previous=client.getQueryData<MergeView>(key.split('/'));
         const moved=previous?.head_sha!==next.head_sha;
         if(!quick){
@@ -127,15 +136,22 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
     return ()=>{active=false;clearInterval(timer);};
   },[polling,quick,starting,head,path,key,client]);
 
+  function pause(reason:unknown){
+    if(!limited(reason))return;
+    resumeAt.current=Date.now()+limitedPause;
+    setStalled(true);
+  }
+
   async function reload(){
     setError(null);setPollError(null);setNotice(null);setStalled(false);
     resumeAt.current=0;
     const {data,error:refused}=await query.refetch();
-    if(limited(refused)){resumeAt.current=Date.now()+limitedPause;setPollError(explain(refused));setStalled(true);return;}
+    if(limited(refused)){pause(refused);setPollError(explain(refused));return;}
     if(!unresolved||!data?.action||data.action.status==='pending'||data.action.status==='unknown')return;
     // The attempt has a final result, so the next click is a new one.
     attempt.current=null;
     if(data.action.status==='failed')setError(failure(data.action.error_code));
+    else if(data.action.kind==='open_pr'){setOpened(true);setRecent(true);}
   }
 
   async function submit(change:Change) {
@@ -154,16 +170,17 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
       await onChanged();
       if(change.path==='merge'&&action.status==='succeeded')client.setQueryData<MergeView>(queryKey,old=>old&&{...old,branch:result.branch,action,mergeability:'none',methods:[],changes:null,checks:null});
       else if(action.status==='unknown'||action.status==='pending')client.setQueryData<MergeView>(queryKey,old=>old&&{...old,branch:result.branch,action});
-      else{if(change.path==='pull-request'&&action.status==='succeeded')setOpened(true);setStalled(false);await query.refetch();}
+      else{if(change.path==='pull-request'&&action.status==='succeeded'){setOpened(true);setRecent(true);}setStalled(false);pause((await query.refetch()).error);}
     }catch(reason){
       // The API answers 4xx before it starts an attempt, so the next click is a new one.
       if(reason instanceof APIError&&reason.status<500){
         attempt.current=null;
         if(reason.status===409){
-          setStalled(false);await query.refetch();
+          setStalled(false);pause((await query.refetch()).error);
           if(reason.code==='head_changed'){setNotice('merge.headChanged');return;}
         }
       }
+      pause(reason);
       setError(explain(reason));
     }finally{pending.current=false;setBusy(null);}
   }
@@ -203,7 +220,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
       {canWrite&&state==='open'&&!!view.methods.length&&<><label htmlFor="merge-method">{t('merge.method')}</label>
         <select id="merge-method" value={method} disabled={!!busy} onChange={event=>setChosen(event.target.value as Method)}>{view.methods.map(value=><option key={value} value={value}>{t(methodKeys[value])}</option>)}</select></>}
       {canWrite&&state==='open'&&!view.methods.length&&<p className="item-meta">{t('merge.noMethods')}</p>}
-      <RequestError error={error??pollError??(query.error&&explain(query.error))} onRetry={!error&&limited(pollError)?()=>void reload():undefined}/>
+      <RequestError error={error??pollError??(query.error&&explain(query.error))} onRetry={!busy&&!query.isFetching&&[error,pollError,query.error].some(limited)?()=>void reload():undefined}/>
       {mayNeedApproval(error??pollError??query.error)&&!checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
       <div className="dialog-actions">
         {link&&<a className="secondary-button" href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/>{t(view.mergeability==='conflict'?'merge.resolveOnGithub':'merge.viewPullRequest')}</a>}
@@ -216,7 +233,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   </Dialog>;
 }
 
-function Changes({changes}:{changes:MergeChanges}) {
+export function Changes({changes}:{changes:MergeChanges}) {
   const t=useT();
   const {commits,files,total_commits,total_files,files_truncated}=changes;
   return <>

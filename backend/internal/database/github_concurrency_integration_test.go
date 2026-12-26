@@ -359,6 +359,29 @@ func TestUnverifiedWorkspaceDoesNotBlockOthersDisposable(t *testing.T) {
 	// A failure to list installations leaves nothing verified.
 	o.github.set(func() { o.github.listFault = errors.Join(apperr.ProviderUnavailable) })
 	dev.call("GET", "workspaces", "", 502)
+	// Requests that fail the check with GitHub count too, and requests over the limit do not reach GitHub.
+	listed := func() (total int) {
+		o.github.set(func() { total = o.github.listed })
+		return total
+	}
+	for _, target := range []struct{ method, path string }{
+		{"GET", "workspaces"}, {"POST", "workspaces"}, {"GET", "workspaces/" + healthy.String() + "/tasks"}, {"GET", "workspaces/" + healthy.String() + "/activity"},
+	} {
+		before, refused := listed(), 0
+		// More than two full windows, because the minute can change during the loop.
+		for range 250 {
+			if dev.send(target.method, target.path, "").Code == 429 {
+				refused++
+			}
+		}
+		// Each request within the limit lists the installations once.
+		if sent := listed() - before; refused == 0 || sent != 250-refused {
+			t.Errorf("%s %s: %d requests were refused and %d reached GitHub", target.method, target.path, refused, sent)
+		}
+		if code := owner.send(target.method, target.path, "").Code; code != 502 {
+			t.Errorf("%s %s: another user was limited too: %d", target.method, target.path, code)
+		}
+	}
 }
 
 func TestManagementRejectsInvalidJSONDisposable(t *testing.T) {

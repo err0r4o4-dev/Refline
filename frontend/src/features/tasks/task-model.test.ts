@@ -17,6 +17,11 @@ describe('board ordering',()=>{
     expect(order('title')).toBe('bac');
     expect(items.map(item=>item.id).join('')).toBe('abc');
   });
+  it('puts the newest task first, whatever its board position',()=>{
+    const first='019b0000-0000-7000-8000-000000000000',second='019b0000-0001-7000-8000-000000000000',third='019c0000-0000-7000-8000-000000000000';
+    const stored=[task(second,'1','low',null,'B'),task(third,'3','low',null,'C'),task(first,'2','low',null,'A')];
+    expect(sortTasks(stored,'newest').map(item=>item.id)).toEqual([third,second,first]);
+  });
 });
 
 it('shows the year of a due date on a card only when it differs',()=>{

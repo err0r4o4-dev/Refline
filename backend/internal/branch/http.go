@@ -15,12 +15,8 @@ import (
 
 func (s *Service) Register(router chi.Router, authenticate func(http.Handler) http.Handler) {
 	limit := &middleware.UserLimit{Max: 30}
-	router.With(middleware.Timeout(11*time.Second), authenticate).Post("/api/v1/tasks/{task_id}/branch-suggestions", func(w http.ResponseWriter, r *http.Request) {
+	router.With(middleware.Timeout(11*time.Second), middleware.CountUser(limit, limit), authenticate).Post("/api/v1/tasks/{task_id}/branch-suggestions", func(w http.ResponseWriter, r *http.Request) {
 		actor := auth.ProfileFromContext(r.Context()).User.ID
-		if !limit.Allow(actor) {
-			middleware.Error(w, 429, "rate_limited", "Try again later")
-			return
-		}
 		taskID, err := middleware.ParseID(chi.URLParam(r, "task_id"))
 		if err != nil {
 			apperr.Write(s.logger, w, "branch_suggestion", apperr.ErrInvalid)

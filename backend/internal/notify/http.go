@@ -22,8 +22,6 @@ func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Ha
 			var status int
 			var result any
 			switch {
-			case !limit.Allow(actor):
-				err = middleware.ErrRateLimited
 			case err != nil:
 				err = apperr.ErrInvalid
 			case r.Method != http.MethodGet && provider != "discord" && provider != "slack":
@@ -47,7 +45,7 @@ func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Ha
 		}
 	}
 	r.Group(func(p chi.Router) {
-		p.Use(middleware.Timeout(11*time.Second), authenticate)
+		p.Use(middleware.Timeout(11*time.Second), middleware.CountUser(limit, limit), authenticate)
 		p.Get("/api/v1/workspaces/{workspace_id}/notifications", handle(s.listHTTP))
 		p.Put("/api/v1/workspaces/{workspace_id}/notifications/{provider}", handle(s.saveHTTP))
 		p.Delete("/api/v1/workspaces/{workspace_id}/notifications/{provider}", handle(s.removeHTTP))

@@ -151,6 +151,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	github := domainGitHub{&fakeGitHub{
 		users: map[string]int64{"owner": 1, "dev": 2, "viewer": 3, "outsider": 4, "browserdev": 5}, tokens: map[string]int64{}, nextID: 500,
 		repos: map[int64]*fakeRepo{101: {owner: "acme", name: "api", organization: true, installation: 11, access: map[int64]repository.Permission{1: repository.Admin, 2: repository.Push, 3: repository.Pull, 5: repository.Push}, invitations: map[int64]int64{}}, 102: {owner: "acme", name: "web", organization: true, installation: 11, access: map[int64]repository.Permission{1: repository.Admin, 2: repository.Pull}, invitations: map[int64]int64{}}},
+		guarded: []string{"fix/006-guarded"},
 	}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	key := make([]byte, 32)
@@ -189,12 +190,22 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	defer server.Close()
 	// Loopback-only fixture hook. A workspace can no longer be created without GitHub, so this restores the
 	// pre-opt-in state of a connected workspace: manual membership plus one member GitHub does not know.
-	// The other hooks set what GitHub reports about conflicts and CI.
+	// The other hooks set what GitHub reports about conflicts, unmerged commits and CI.
 	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/mergeable" {
 			mergeable := r.URL.Query().Get("value") == "true"
 			pulls.lock.Lock()
 			pulls.mergeable = &mergeable
+			pulls.lock.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/ahead" {
+			pulls.lock.Lock()
+			pulls.ahead = 1
+			if r.URL.Query().Get("value") == "0" {
+				pulls.ahead = 0
+			}
 			pulls.lock.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -242,11 +253,11 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	}
 	refs.mu.Lock()
 	defer refs.mu.Unlock()
-	if refs.calls != 4 {
-		t.Fatalf("provider create calls = %d, want 4", refs.calls)
+	if refs.calls != 12 {
+		t.Fatalf("provider create calls = %d, want 12", refs.calls)
 	}
-	if pulls.creates != 2 || pulls.merges != 2 || pulls.deletes != 2 {
-		t.Fatalf("provider calls = %d pull requests created, %d merged, %d branches deleted, want 2 each", pulls.creates, pulls.merges, pulls.deletes)
+	if pulls.creates != 2 || pulls.merges != 2 || pulls.deletes != 7 {
+		t.Fatalf("provider calls = %d pull requests created, %d merged, %d branches deleted, want 2, 2 and 7", pulls.creates, pulls.merges, pulls.deletes)
 	}
 	// A test and a merge from the HTTP scenario, then a test from the browser.
 	messages := chat.sent()

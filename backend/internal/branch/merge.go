@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"refline/backend/internal/activity"
@@ -46,6 +47,7 @@ type PullRequestProvider interface {
 	PullRequest(ctx context.Context, token, owner, repo string, number int64) (repository.PullRequest, error)
 	FindOpenPullRequest(ctx context.Context, token, owner, repo, head, base string) (repository.PullRequest, error)
 	LatestPullRequest(ctx context.Context, token, owner, repo, head, base string) (repository.PullRequest, error)
+	MergedPullRequest(ctx context.Context, token, owner, repo, head, base string, since time.Time) (repository.PullRequest, error)
 	CreatePullRequest(ctx context.Context, token, owner, repo, head, base, title string) (repository.PullRequest, error)
 	MergePullRequest(ctx context.Context, token, owner, repo string, number int64, method, headSHA string) (string, error)
 	Compare(ctx context.Context, token, owner, repo, base, head string) (repository.Changes, error)
@@ -53,10 +55,13 @@ type PullRequestProvider interface {
 	MergeMethods(ctx context.Context, token, owner, repo string) ([]string, error)
 	Checks(ctx context.Context, token, owner, repo, sha string) repository.Checks
 	BranchInUse(ctx context.Context, token, owner, repo, branch string) (bool, error)
+	BranchProtected(ctx context.Context, token, owner, repo, branch string) (bool, error)
+	ContainsCommit(ctx context.Context, token, owner, repo, head, sha string) (bool, error)
+	CommitExists(ctx context.Context, token, owner, repo, sha string) (bool, error)
 	DeleteBranchRef(ctx context.Context, token, owner, repo, branch string) error
 }
 
-// MergeService opens and merges pull requests, and deletes merged branches, for branches that Refline created.
+// MergeService opens and merges pull requests, and deletes and restores branches, for branches that Refline created.
 type MergeService struct {
 	pool        *pgxpool.Pool
 	q           *sqlc.Queries
@@ -171,8 +176,8 @@ func (s *MergeService) loadWritable(ctx context.Context, actor, id uuid.UUID) (*
 	return b, nil
 }
 
-// ready checks the local state that every change needs.
-func (b *subject) ready() error {
+// usable checks the task and the access to its repositories.
+func (b *subject) usable() error {
 	if b.task.ArchivedAt.Valid {
 		return errChanged
 	}
@@ -180,6 +185,14 @@ func (b *subject) ready() error {
 		if !proof.Active() {
 			return repository.ErrStateChanged
 		}
+	}
+	return nil
+}
+
+// ready checks the local state that every change of an existing branch needs.
+func (b *subject) ready() error {
+	if err := b.usable(); err != nil {
+		return err
 	}
 	if b.row.Status != "created" || b.row.DeletedAt.Valid {
 		return errNotReady
@@ -223,10 +236,12 @@ func (s *MergeService) current(ctx context.Context, q *sqlc.Queries, row sqlc.Br
 
 // refresh reads the latest pull request from GitHub, unless it is merged, and records what changed there.
 // A closed one is read too, because GitHub can reopen it or move it back to the recorded base.
+// A deleted branch keeps what was recorded, because its name can belong to a new branch by now.
 // The remote result can be closed or belong to another base; only state says whether it can be merged here.
+// Both results always describe the pull request that is current after the change.
 func (s *MergeService) refresh(ctx context.Context, b *subject) (*repository.PullRequest, *sqlc.PullRequest, error) {
 	stored, err := s.current(ctx, s.q, b.row)
-	if err != nil || stored == nil || stored.State == "merged" {
+	if err != nil || stored == nil || stored.State == "merged" || b.row.DeletedAt.Valid {
 		return nil, stored, err
 	}
 	remote, err := s.provider.PullRequest(ctx, b.target.Token, b.owner(), b.repo(), stored.Number)
@@ -234,8 +249,14 @@ func (s *MergeService) refresh(ctx context.Context, b *subject) (*repository.Pul
 		return nil, nil, denied(err)
 	}
 	if state := b.state(remote); state != stored.State || remote.HeadSHA != stored.HeadSha {
-		if _, stored, err = s.record(ctx, b, nil, outcome{pull: &remote}); err != nil {
+		if _, _, err := s.record(ctx, b, nil, outcome{pull: &remote}); err != nil {
 			return nil, nil, err
+		}
+		if stored, err = s.current(ctx, s.q, b.row); err != nil {
+			return nil, nil, err
+		}
+		if stored != nil && stored.Number != remote.Number {
+			return s.refresh(ctx, b)
 		}
 	}
 	return &remote, stored, nil
@@ -321,7 +342,7 @@ func (s *MergeService) result(ctx context.Context, actor uuid.UUID, b *subject, 
 	if err != nil {
 		return ActionResult{}, err
 	}
-	return ActionResult{Action: actionView(action), Branch: branchView(b.row, b.owner(), b.repo(), pulls)}, nil
+	return ActionResult{Action: actionView(action), Branch: branchView(b.row, b.task.ArchivedAt.Valid, b.owner(), b.repo(), pulls)}, nil
 }
 
 type attempt struct {
@@ -350,25 +371,38 @@ func (s *MergeService) reserve(ctx context.Context, actor uuid.UUID, b *subject,
 	if err != nil {
 		return sqlc.BranchAction{}, false, notFound(err)
 	}
-	if row.Status != "created" || row.DeletedAt.Valid {
+	if a.kind == "restore" {
+		if err := (&subject{row: row}).restorable(a.sha); err != nil {
+			return sqlc.BranchAction{}, false, err
+		}
+	} else if row.Status != "created" || row.DeletedAt.Valid {
 		return sqlc.BranchAction{}, false, errNotReady
 	}
-	var pullID pgtype.UUID
-	stored, err := s.current(ctx, q, row)
-	if err != nil {
-		return sqlc.BranchAction{}, false, err
+	switch a.kind {
+	case "restore":
+	case "delete":
+		pull, err := s.merged(ctx, q, row)
+		if err != nil {
+			return sqlc.BranchAction{}, false, err
+		}
+		if (pull == nil) != (a.pull == nil) || (pull != nil && pull.ID != a.pull.ID) {
+			return sqlc.BranchAction{}, false, repository.ErrStateChanged
+		}
+	default:
+		stored, err := s.current(ctx, q, row)
+		if err != nil {
+			return sqlc.BranchAction{}, false, err
+		}
+		if a.pull != nil && (stored == nil || stored.ID != a.pull.ID || stored.State != "open") {
+			return sqlc.BranchAction{}, false, errPullNotOpen
+		}
+		if a.pull == nil && stored != nil && stored.State == "open" {
+			return sqlc.BranchAction{}, false, errPullExists
+		}
 	}
+	var pullID pgtype.UUID
 	if a.pull != nil {
-		state, refused := "open", errPullNotOpen
-		if a.kind == "delete" {
-			state, refused = "merged", errNotMerged
-		}
-		if stored == nil || stored.ID != a.pull.ID || stored.State != state {
-			return sqlc.BranchAction{}, false, refused
-		}
 		pullID = pgtype.UUID{Bytes: a.pull.ID, Valid: true}
-	} else if stored != nil && stored.State == "open" {
-		return sqlc.BranchAction{}, false, errPullExists
 	}
 	action, err := q.ReserveBranchAction(ctx, sqlc.ReserveBranchActionParams{ID: id, WorkspaceID: row.WorkspaceID, BranchID: row.ID, PullRequestID: pullID, Kind: a.kind,
 		ExpectedSha: nullableText(a.sha), Method: nullableText(a.method), IdempotencyKey: a.key, RequestFingerprint: a.hash, RequestedBy: actor})
@@ -382,6 +416,16 @@ func (s *MergeService) reserve(ctx context.Context, actor uuid.UUID, b *subject,
 	if err != nil {
 		return sqlc.BranchAction{}, false, err
 	}
+	if a.kind == "restore" {
+		err = q.ClaimBranchRestore(ctx, sqlc.ClaimBranchRestoreParams{WorkspaceID: row.WorkspaceID, ID: row.ID})
+		var failure *pgconn.PgError
+		if errors.As(err, &failure) && failure.ConstraintName == "branches_active_name_idx" {
+			err = errName
+		}
+	}
+	if err != nil {
+		return sqlc.BranchAction{}, false, err
+	}
 	return action, true, tx.Commit(ctx)
 }
 
@@ -390,6 +434,8 @@ type outcome struct {
 	status, code string // Empty when no action finished.
 	pull         *repository.PullRequest
 	mergedBy     uuid.UUID // Set when this service performed the merge itself.
+	// deletedSHA is set only by the request that deleted the branch. A deletion confirmed later can have missed a push.
+	deletedSHA string
 }
 
 // record stores the pull request, the action's result and their activity in one transaction.
@@ -409,6 +455,10 @@ func (s *MergeService) record(ctx context.Context, b *subject, action *sqlc.Bran
 		if stored, err = savePull(ctx, q, b, *o.pull, o.mergedBy); err != nil {
 			return nil, nil, err
 		}
+	}
+	if action != nil && action.Kind == "open_pr" && o.status == "succeeded" && stored == nil {
+		// GitHub reopened a pull request of an earlier branch with the same name.
+		o.status, o.code = "failed", errInUse.Code
 	}
 	if action == nil || o.status == "" {
 		return nil, stored, tx.Commit(ctx)
@@ -435,11 +485,23 @@ func (s *MergeService) record(ctx context.Context, b *subject, action *sqlc.Bran
 	case finished.Kind == "merge" && finished.Status == "failed":
 		err = b.recordActivity(ctx, q, finished.RequestedBy, "branch.merge_failed", "failure", 0)
 	case finished.Kind == "delete" && finished.Status == "succeeded":
-		if b.row, err = q.MarkBranchDeleted(ctx, sqlc.MarkBranchDeletedParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID}); err == nil {
-			err = b.recordActivity(ctx, q, finished.RequestedBy, "branch.deleted", "success", 0)
+		name := "branch.deleted"
+		if !finished.PullRequestID.Valid {
+			name = "branch.deleted_unmerged"
+		}
+		if b.row, err = q.MarkBranchDeleted(ctx, sqlc.MarkBranchDeletedParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID, DeletedSha: nullableText(o.deletedSHA)}); err == nil {
+			err = b.recordActivity(ctx, q, finished.RequestedBy, name, "success", 0)
 		}
 	case finished.Kind == "delete" && finished.Status == "failed":
 		err = b.recordActivity(ctx, q, finished.RequestedBy, "branch.delete_failed", "failure", 0)
+	case finished.Kind == "restore" && finished.Status != "unknown":
+		name, result, restored := "branch.restore_failed", "failure", finished.Status == "succeeded"
+		if restored {
+			name, result = "branch.restored", "success"
+		}
+		if b.row, err = q.FinishBranchRestore(ctx, sqlc.FinishBranchRestoreParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID, Restored: restored}); err == nil {
+			err = b.recordActivity(ctx, q, finished.RequestedBy, name, result, 0)
+		}
 	}
 	if err != nil {
 		return nil, nil, err
@@ -488,7 +550,7 @@ func ApplyEvent(ctx context.Context, q *sqlc.Queries, installation, repositoryID
 }
 
 // savePull applies GitHub's report to the stored pull request and records the first report of a merge as activity.
-// The caller holds the branch lock. The result is nil when an outdated report concerns an unknown pull request.
+// The caller holds the branch lock. The result is nil when an outdated report concerns an unknown pull request, or when the pull request belongs to an earlier branch with the same name.
 func savePull(ctx context.Context, q *sqlc.Queries, b *subject, pull repository.PullRequest, mergedBy uuid.UUID) (*sqlc.PullRequest, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -498,6 +560,11 @@ func savePull(ctx context.Context, q *sqlc.Queries, b *subject, pull repository.
 	previous, err := q.GetPullRequestByNumber(ctx, key)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
+	}
+	if previous.ID == uuid.Nil {
+		if other, err := usedWhileDeleted(ctx, q, b, pull); other || err != nil {
+			return nil, err
+		}
 	}
 	params := sqlc.UpsertPullRequestParams{ID: id, WorkspaceID: b.row.WorkspaceID, BranchID: b.row.ID, RepositoryID: b.row.RepositoryID, Number: pull.Number,
 		State: b.state(pull), HeadSha: pull.HeadSHA, ProviderUpdatedAt: pull.UpdatedAt}
@@ -528,7 +595,11 @@ func savePull(ctx context.Context, q *sqlc.Queries, b *subject, pull repository.
 	}
 	stored, err := q.UpsertPullRequest(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if stored, err = q.GetPullRequestByNumber(ctx, key); err != nil {
+		stored, err = q.GetPullRequestByNumber(ctx, key)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
 			return nil, err
 		}
 		return &stored, nil
@@ -545,6 +616,23 @@ func savePull(ctx context.Context, q *sqlc.Queries, b *subject, pull repository.
 		}
 	}
 	return &stored, nil
+}
+
+// usedWhileDeleted reports whether the pull request belongs to another branch that had the name while this one was deleted.
+// One that outlived the restore belongs to this branch, because GitHub has only one branch with the name. So does one for the
+// restored commit: the branch was restored and merged on GitHub before Refline recorded the restore.
+func usedWhileDeleted(ctx context.Context, q *sqlc.Queries, b *subject, pull repository.PullRequest) (bool, error) {
+	if pull.Open {
+		return false, nil
+	}
+	restored, err := q.RestoreAfterPullRequest(ctx, sqlc.RestoreAfterPullRequestParams{WorkspaceID: b.row.WorkspaceID, BranchID: b.row.ID, PullCreatedAt: pull.CreatedAt})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return pull.HeadSHA != restored.ExpectedSha.String && (!pull.Merged || pull.MergedAt.Before(restored.AttemptedAt)), nil
 }
 
 func validTitle(title string) bool {

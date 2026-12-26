@@ -38,15 +38,15 @@ function browser() {
       if (result?.csrf_token) csrf=result.csrf_token;
       return {result,status:response.status,location:response.headers.get('location')};
     },
-    async login(name) {
-      const begin=await this.request('GET','/auth/github',302);
+    async login(name,destination) {
+      const begin=await this.request('GET',`/auth/github${destination?`?${new URLSearchParams({return_to:destination})}`:''}`,302);
       const redirect=new URL(begin.location);
       assert.equal(redirect.origin,'https://github.com');
       assert.equal(redirect.pathname,'/login/oauth/authorize');
       const state=redirect.searchParams.get('state');
       assert.ok(state);
       const callback=await this.request('GET',`/auth/github/callback?code=${encodeURIComponent(name)}&state=${encodeURIComponent(state)}`,302);
-      assert.equal(callback.location,'/workspaces');
+      assert.equal(callback.location,destination??'/workspaces');
       return (await this.request('GET','/me',200)).result;
     }
   };
@@ -77,6 +77,7 @@ function browser() {
   const space=(await owner.request('POST','/workspaces',201,{body:createBody})).result;
   assert.equal(space.github_managed,true);
   const base=`/workspaces/${space.id}`;
+  await browser().login('owner',`${base}/board?q=%E0%B8%87%E0%B8%B2%E0%B8%99&status=todo`);
   await owner.request('GET','/workspaces',200);
   const devSpaces=(await dev.request('GET','/workspaces',200)).result;
   assert.equal(devSpaces.items.find(item=>item.id===space.id).role,'member');
@@ -99,6 +100,8 @@ function browser() {
   await owner.request('GET',repoPath,200);
   const branches=(await owner.request('GET',`${repoPath}/remote-branches`,200)).result;
   assert.ok(branches.items.some(branch=>branch.name==='main'));
+  const guarded=(await owner.request('GET',`${repoPath}/remote-branches?protected=true`,200)).result;
+  assert.ok(guarded.items.length>0&&guarded.items.every(branch=>branch.protected));
   await dev.request('POST',`${base}/github-management`,403,{body:{apply:false}});
   await owner.request('POST',`${base}/members/sync`,200);
   await owner.request('POST',`${base}/github-management`,409,{body:{apply:false}});
@@ -180,7 +183,16 @@ function browser() {
   assert.ok(!JSON.stringify(connectedChat.result).includes('webhooks'),'the saved URL must not be returned');
   assert.equal((await owner.request('POST',`${channels}/discord/test`,200)).result.result,'sent');
   const deletePath=`/branches/${created.id}/delete`,deleteBody={head_sha:reviewed.head_sha};
-  assert.equal((await dev.request('POST',deletePath,409,{body:deleteBody,key:randomUUID()})).result.code,'pull_request_not_merged');
+  assert.equal((await dev.request('POST',deletePath,409,{body:deleteBody,key:randomUUID()})).result.code,'branch_in_use');
+  // Commits are discarded only with the typed name, and a deleted branch releases its name.
+  for(let round=0;round<2;round++) {
+    const discarded=(await dev.request('POST',`${taskPath}/branches`,201,{body:{...manual,branch_name:'fix/998-discard'},key:randomUUID()})).result;
+    const seenHead=(await dev.request('GET',`/branches/${discarded.id}/merge`,200)).result.head_sha,discardPath=`/branches/${discarded.id}/delete`;
+    assert.equal((await dev.request('POST',discardPath,409,{body:{head_sha:seenHead},key:randomUUID()})).result.code,'unmerged_commits');
+    assert.equal((await dev.request('POST',discardPath,409,{body:{head_sha:'f'.repeat(40),confirm_name:'fix/998-discard'},key:randomUUID()})).result.code,'branch_changed');
+    const gone=(await dev.request('POST',discardPath,200,{body:{head_sha:seenHead,confirm_name:'fix/998-discard'},key:randomUUID()})).result;
+    assert.equal(gone.action.status,'succeeded');assert.ok(gone.branch.deleted_at);
+  }
   const mergeKey=randomUUID(),mergeBody={method:'squash',head_sha:reviewed.head_sha};
   const merged=(await dev.request('POST',mergePath,200,{body:mergeBody,key:mergeKey})).result;
   assert.equal(merged.action.status,'succeeded');assert.equal(merged.branch.pull_request.state,'merged');
@@ -200,9 +212,19 @@ function browser() {
   const deleted=(await dev.request('POST',deletePath,200,{body:deleteBody,key:deleteKey})).result;
   assert.equal(deleted.action.status,'succeeded');assert.ok(deleted.branch.deleted_at);assert.equal(deleted.branch.html_url,null);
   assert.equal((await dev.request('POST',deletePath,200,{body:deleteBody,key:deleteKey})).result.action.id,deleted.action.id);
+  // The merge stays recorded when the branch comes back.
+  const restorePath=`/branches/${created.id}/restore`,restoreBody={head_sha:deleted.branch.restorable_sha},restoreKey=randomUUID();
+  assert.equal(restoreBody.head_sha,reviewed.head_sha);
+  await viewer.request('POST',restorePath,403,{body:restoreBody,key:randomUUID()});
+  assert.equal((await dev.request('POST',restorePath,409,{body:{head_sha:'f'.repeat(40)},key:randomUUID()})).result.code,'branch_changed');
+  const restored=(await dev.request('POST',restorePath,200,{body:restoreBody,key:restoreKey})).result;
+  assert.equal(restored.action.kind,'restore');assert.equal(restored.action.status,'succeeded');
+  assert.equal(restored.branch.deleted_at,null);assert.equal(restored.branch.restorable_sha,null);assert.equal(restored.branch.pull_request.state,'merged');
+  assert.equal((await dev.request('POST',restorePath,200,{body:restoreBody,key:restoreKey})).result.action.id,restored.action.id);
+  assert.equal((await dev.request('POST',restorePath,409,{body:restoreBody,key:randomUUID()})).result.code,'branch_not_deleted');
   await owner.request('DELETE',`${channels}/discord`,204);
   assert.deepEqual((await owner.request('GET',channels,200)).result.items,[]);
-  await owner.request('GET',`${base}/branches?status=created`,200);
+  assert.ok((await owner.request('GET',`${base}/branches?status=created`,200)).result.items.every(branch=>branch.task_archived===false));
   await owner.request('GET',`${base}/activity?resource_type=branch`,200);
   // A second workspace is returned to manual membership so the browser can opt it into GitHub management.
   const optIn=(await owner.request('POST','/workspaces',201,{body:{name:'Opt-in fixture',slug:'opt-in-fixture',github_repo_id:secondCandidate.github_repo_id,github_installation_id:secondCandidate.github_installation_id}})).result;
@@ -221,6 +243,15 @@ function browser() {
   assert.ok(optInPreview.removed.some(item=>item.username==='outsider'),'Preview must name the member GitHub does not know');
   await runDomainBrowser({origin,profile,workspaceId:space.id,repositoryId:repo.id,optInWorkspaceId:optIn.id,fixtureOrigin:legacyOrigin,screenshotDir:process.env.REFLINE_E2E_SCREENSHOTS});
   await dev.request('DELETE',`${taskPath}?version=${settled.version}`,204);
+  const archivedList=(await dev.request('GET',`${base}/tasks?archived=true`,200)).result;
+  const archivedTask=archivedList.items.find(item=>taskPath.endsWith(item.id));
+  assert.ok(archivedTask?.archived_at,'An archived task must be listed as archived');
+  assert.ok(!(await dev.request('GET',`${base}/tasks`,200)).result.items.some(item=>item.id===archivedTask.id));
+  await viewer.request('POST',`${taskPath}/restore`,403,{body:{version:archivedTask.version}});
+  const restoredTask=(await dev.request('POST',`${taskPath}/restore`,200,{body:{version:archivedTask.version}})).result;
+  assert.equal(restoredTask.archived_at,null);assert.equal(restoredTask.status,archivedTask.status);
+  assert.equal((await dev.request('POST',`${taskPath}/restore`,409,{body:{version:archivedTask.version}})).result.code,'version_conflict');
+  await dev.request('DELETE',`${taskPath}?version=${restoredTask.version}`,204);
   await owner.request('DELETE',`${base}/members/${viewerProfile.user.id}`,403);
   await dev.request('DELETE',base,403);
   await owner.request('DELETE',repoPath,409);

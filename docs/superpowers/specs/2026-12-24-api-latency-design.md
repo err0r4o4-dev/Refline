@@ -1,6 +1,6 @@
 # API latency design
 
-Status — approved by the user on 2026-12-24. All three steps are implemented but not committed or released. The browser check passed 11 of 11 items on the local fixture. No schema or GitHub App setting has been changed.
+Status — approved by the user on 2026-12-24. All three steps are implemented and merged into `develop`, but not released. The browser check passed 11 of 11 items on the local fixture. No schema or GitHub App setting has been changed.
 
 Date — 2026-12-24.
 

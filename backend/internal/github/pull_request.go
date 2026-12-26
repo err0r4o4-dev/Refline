@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	gh "github.com/google/go-github/v93/github"
 	"refline/backend/internal/apperr"
@@ -61,6 +63,18 @@ func (a *API) PullRequest(ctx context.Context, token, owner, repo string, number
 	return pullRequest(item)
 }
 
+// from reports whether a listed pull request comes from this branch of the repository itself. The head filter of a list names
+// an owner, not a repository, so it can also match a fork in the same organization.
+func from(item *gh.PullRequest, head string) bool {
+	source := item.GetHead().GetRepo().GetID()
+	return source != 0 && source == item.GetBase().GetRepo().GetID() && item.GetHead().GetRef() == head
+}
+
+// merges reports whether a listed pull request is for exactly this head and base.
+func merges(item *gh.PullRequest, head, base string) bool {
+	return from(item, head) && item.GetBase().GetRef() == base
+}
+
 // FindOpenPullRequest returns the open pull request for exactly this head and base. GitHub allows at most one.
 func (a *API) FindOpenPullRequest(ctx context.Context, token, owner, repo, head, base string) (repository.PullRequest, error) {
 	client, err := a.as(token)
@@ -72,7 +86,7 @@ func (a *API) FindOpenPullRequest(ctx context.Context, token, owner, repo, head,
 		return repository.PullRequest{}, failure(err)
 	}
 	for _, item := range items {
-		if item.GetHead().GetRef() == head && item.GetBase().GetRef() == base && item.GetState() == "open" {
+		if merges(item, head, base) && item.GetState() == "open" {
 			return pullRequest(item)
 		}
 	}
@@ -91,7 +105,7 @@ func (a *API) LatestPullRequest(ctx context.Context, token, owner, repo, head, b
 	}
 	number := 0
 	for _, item := range items {
-		if item.GetHead().GetRef() != head || item.GetBase().GetRef() != base {
+		if !merges(item, head, base) {
 			continue
 		}
 		if open := item.GetState() == "open"; open || number == 0 {
@@ -106,6 +120,38 @@ func (a *API) LatestPullRequest(ctx context.Context, token, owner, repo, head, b
 	}
 	// A list does not say whether or by whom a pull request was merged.
 	return a.PullRequest(ctx, token, owner, repo, int64(number))
+}
+
+// maxMergedPages bounds the search for a merge. A longer history is reported as unavailable, never as "not merged".
+const maxMergedPages = 5
+
+// MergedPullRequest returns the newest merged pull request for exactly this head and base that was created at or after since.
+func (a *API) MergedPullRequest(ctx context.Context, token, owner, repo, head, base string, since time.Time) (repository.PullRequest, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return repository.PullRequest{}, err
+	}
+	options := &gh.PullRequestListOptions{State: "closed", Head: owner + ":" + head, Base: base, Sort: "created", Direction: "desc", ListOptions: gh.ListOptions{PerPage: 100}}
+	for range maxMergedPages {
+		items, response, err := client.PullRequests.List(ctx, owner, repo, options)
+		if err != nil {
+			return repository.PullRequest{}, failure(err)
+		}
+		for _, item := range items {
+			if item.GetCreatedAt().Before(since) {
+				return repository.PullRequest{}, apperr.ProviderNotFound
+			}
+			if merges(item, head, base) && item.MergedAt != nil {
+				// A list does not say by whom a pull request was merged.
+				return a.PullRequest(ctx, token, owner, repo, int64(item.GetNumber()))
+			}
+		}
+		if response.NextPage == 0 {
+			return repository.PullRequest{}, apperr.ProviderNotFound
+		}
+		options.Page = response.NextPage
+	}
+	return repository.PullRequest{}, apperr.ProviderUnavailable
 }
 
 // CreatePullRequest treats a malformed success as uncertain.
@@ -150,27 +196,86 @@ func (a *API) MergePullRequest(ctx context.Context, token, owner, repo string, n
 	return result.GetSHA(), nil
 }
 
-// BranchInUse reports whether an open pull request merges the branch or merges into it.
+// BranchInUse reports whether an open pull request merges the branch or merges into it. A fork can merge into the branch,
+// but a branch of a fork with the same name is another branch.
 func (a *API) BranchInUse(ctx context.Context, token, owner, repo, branch string) (bool, error) {
 	client, err := a.as(token)
 	if err != nil {
 		return false, err
 	}
-	var found [2]bool
-	var errs [2]error
+	var target, source bool
+	var targetErr, sourceErr error
 	var group sync.WaitGroup
-	for i, options := range []gh.PullRequestListOptions{{Base: branch}, {Head: owner + ":" + branch}} {
-		options.State, options.ListOptions = "open", gh.ListOptions{PerPage: 1}
-		group.Go(func() {
-			items, _, err := client.PullRequests.List(ctx, owner, repo, &options)
-			found[i], errs[i] = len(items) > 0, failure(err)
-		})
-	}
+	group.Go(func() {
+		items, _, err := client.PullRequests.List(ctx, owner, repo, &gh.PullRequestListOptions{State: "open", Base: branch, ListOptions: gh.ListOptions{PerPage: 1}})
+		target, targetErr = len(items) > 0, failure(err)
+	})
+	group.Go(func() {
+		items, response, err := client.PullRequests.List(ctx, owner, repo, &gh.PullRequestListOptions{State: "open", Head: owner + ":" + branch, ListOptions: gh.ListOptions{PerPage: 100}})
+		if err != nil {
+			sourceErr = failure(err)
+			return
+		}
+		source = slices.ContainsFunc(items, func(item *gh.PullRequest) bool { return from(item, branch) })
+		if !source && response.NextPage != 0 {
+			sourceErr = apperr.ProviderUnavailable // The rest was not read, so the branch is not known to be unused.
+		}
+	})
 	group.Wait()
-	if errs[0] != nil {
-		return false, errs[0]
+	if targetErr != nil {
+		return false, targetErr
 	}
-	return found[0] || found[1], errs[1]
+	return target || source, sourceErr
+}
+
+// BranchProtected reports whether a GitHub rule covers the branch. The rule can still allow a deletion.
+func (a *API) BranchProtected(ctx context.Context, token, owner, repo, branch string) (bool, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return false, err
+	}
+	found, _, err := client.Repositories.GetBranch(ctx, owner, repo, branch, 0)
+	if err != nil {
+		return false, failure(err)
+	}
+	return found.GetProtected(), nil
+}
+
+// ContainsCommit reports whether the history of head has the commit.
+func (a *API) ContainsCommit(ctx context.Context, token, owner, repo, head, sha string) (bool, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return false, err
+	}
+	result, _, err := client.Repositories.CompareCommits(ctx, owner, repo, sha, head, &gh.ListOptions{PerPage: 1})
+	if err != nil {
+		if err = failure(err); errors.Is(err, apperr.ProviderNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	switch result.GetStatus() {
+	case "ahead", "identical":
+		return true, nil
+	case "behind", "diverged":
+		return false, nil
+	}
+	return false, apperr.ProviderUnavailable
+}
+
+// CommitExists reports whether GitHub still has a commit. It can remove one that no branch uses.
+func (a *API) CommitExists(ctx context.Context, token, owner, repo, sha string) (bool, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return false, err
+	}
+	if _, _, err = client.Git.GetCommit(ctx, owner, repo, sha); err != nil {
+		if err = failure(err); errors.Is(err, apperr.ProviderNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 // DeleteBranchRef deletes a branch. GitHub cannot make this depend on the current head, so callers check it just before.
@@ -216,6 +321,10 @@ func (a *API) Compare(ctx context.Context, token, owner, repo, base, head string
 	result, _, err := client.Repositories.CompareCommits(ctx, owner, repo, base, head, &gh.ListOptions{PerPage: repository.MaxChanges, Page: 1})
 	if err != nil {
 		return repository.Changes{}, failure(err)
+	}
+	// A deletion relies on this count, so a missing one must not read as "no commits".
+	if result.TotalCommits == nil || result.GetTotalCommits() < len(result.Commits) {
+		return repository.Changes{}, apperr.ProviderUnavailable
 	}
 	return repository.Changes{Commits: commits(result.Commits), Files: files(result.Files), TotalCommits: result.GetTotalCommits(), TotalFiles: len(result.Files), FilesTruncated: len(result.Files) > repository.MaxChanges}, nil
 }

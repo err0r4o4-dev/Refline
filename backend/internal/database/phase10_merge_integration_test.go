@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/auth"
 	"refline/backend/internal/branch"
+	"refline/backend/internal/database/sqlc"
 	"refline/backend/internal/middleware"
 	"refline/backend/internal/repository"
 	"refline/backend/internal/workspace"
@@ -53,6 +55,11 @@ type fixturePullRequests struct {
 	useErr       error // Refuse to list open pull requests.
 	onUse        func()
 	onDelete     func()
+	latestErr    error // Refuse to list the newest pull request.
+	slowLatest   bool  // Answer that list only when the caller gives up.
+	mergedReads  int
+	protected    bool  // A GitHub rule covers the branch.
+	protectedErr error // Refuse to read that rule.
 }
 
 func (p *fixturePullRequests) add(head, base string) *repository.PullRequest {
@@ -101,9 +108,15 @@ func (p *fixturePullRequests) FindOpenPullRequest(_ context.Context, _, _, _, he
 	return repository.PullRequest{}, apperr.ProviderNotFound
 }
 
-func (p *fixturePullRequests) LatestPullRequest(_ context.Context, _, _, _, head, base string) (repository.PullRequest, error) {
+func (p *fixturePullRequests) LatestPullRequest(ctx context.Context, _, _, _, head, base string) (repository.PullRequest, error) {
 	p.lock.Lock()
 	defer p.lock.Unlock()
+	if p.slowLatest {
+		<-ctx.Done()
+	}
+	if p.latestErr != nil {
+		return repository.PullRequest{}, p.latestErr
+	}
 	if p.denied != nil {
 		return repository.PullRequest{}, p.denied
 	}
@@ -119,6 +132,25 @@ func (p *fixturePullRequests) LatestPullRequest(_ context.Context, _, _, _, head
 	found := *latest
 	found.Mergeable = p.mergeable
 	return found, nil
+}
+
+func (p *fixturePullRequests) MergedPullRequest(_ context.Context, _, _, _, head, base string, since time.Time) (repository.PullRequest, error) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	p.mergedReads++
+	if p.denied != nil {
+		return repository.PullRequest{}, p.denied
+	}
+	var newest *repository.PullRequest
+	for _, pull := range p.pulls {
+		if pull.Merged && pull.HeadBranch == head && pull.BaseBranch == base && !pull.CreatedAt.Before(since) && (newest == nil || pull.Number > newest.Number) {
+			newest = pull
+		}
+	}
+	if newest == nil {
+		return repository.PullRequest{}, apperr.ProviderNotFound
+	}
+	return *newest, nil
 }
 
 func (p *fixturePullRequests) CreatePullRequest(_ context.Context, _, _, _, head, base, _ string) (repository.PullRequest, error) {
@@ -193,6 +225,25 @@ func (p *fixturePullRequests) BranchInUse(context.Context, string, string, strin
 	return p.used, p.useErr
 }
 
+func (p *fixturePullRequests) ContainsCommit(_ context.Context, _, _, _, head, sha string) (bool, error) {
+	if head == sha || p.contained == nil {
+		return head == sha, nil
+	}
+	return p.contained()
+}
+
+func (p *fixturePullRequests) CommitExists(context.Context, string, string, string, string) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !p.missingCommit, nil
+}
+
+func (p *fixturePullRequests) BranchProtected(context.Context, string, string, string, string) (bool, error) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	return p.protected, p.protectedErr
+}
+
 func (p *fixturePullRequests) DeleteBranchRef(_ context.Context, _, owner, repo, name string) error {
 	p.lock.Lock()
 	defer p.lock.Unlock()
@@ -262,6 +313,8 @@ func (f *mergeFixture) branch(t *testing.T) uuid.UUID {
 	p.lock.Lock()
 	p.ahead, p.mergeable, p.methods, p.creates, p.merges, p.loseResponse, p.reject, p.denied, p.onMerge, p.beforeRead = 1, &clean, []string{"merge", "squash"}, 0, 0, false, nil, nil, nil, nil
 	p.missingBase, p.deletes, p.used, p.useErr, p.onUse, p.onDelete = false, 0, false, nil, nil, nil
+	p.latestErr, p.slowLatest, p.mergedReads = nil, false, 0
+	p.protected, p.protectedErr = false, nil
 	p.checks, p.checkedSHAs, p.slowChecks = repository.Checks{State: "passed", Total: 1, Items: []repository.Check{{Name: "build", State: "passed"}}}, nil, false
 	p.lock.Unlock()
 	f.tasks++
@@ -361,6 +414,41 @@ func TestMergeServiceDisposable(t *testing.T) {
 		page, err := f.creation.ListTask(f.ctx, f.viewer.id, single.TaskID, 10, optionalID(uuid.Nil))
 		if err != nil || len(page.Items) != 1 || page.Items[0].PullRequest == nil || page.Items[0].PullRequest.State != "merged" {
 			t.Fatalf("branch list = %+v, %v", page, err)
+		}
+	})
+
+	t.Run("lists the newest branch first across pages", func(t *testing.T) {
+		oldest := f.branch(t)
+		first, err := f.creation.Get(f.ctx, f.viewer.id, oldest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []uuid.UUID{newID(t), newID(t)}
+		for i, id := range want {
+			f.exec(`INSERT INTO branches(id,workspace_id,task_id,repository_id,base_branch,base_sha,branch_name,idempotency_key,request_fingerprint,status,remote_sha,created_by)
+				VALUES($1,$2,$3,$4,'main',$5,$6,$7,sha256('x'),'created',$5,$8)`, id, f.space, first.TaskID, f.repo, refSHA, fmt.Sprintf("%s-%d", first.BranchName, i), uuid.New(), f.owner.id)
+		}
+		slices.Reverse(want)
+		want = append(want, oldest)
+		var got []uuid.UUID
+		after := uuid.Nil
+		for range want {
+			page, err := f.creation.ListTask(f.ctx, f.viewer.id, first.TaskID, 1, optionalID(after))
+			if err != nil || len(page.Items) != 1 {
+				t.Fatalf("page after %v = %+v, %v", got, page, err)
+			}
+			got = append(got, page.Items[0].ID)
+			if page.NextCursor == nil {
+				break
+			}
+			after = uuid.MustParse(*page.NextCursor)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("branches = %v, want %v", got, want)
+		}
+		page, err := f.creation.List(f.ctx, f.viewer.id, sqlc.ListBranchOperationsParams{WorkspaceID: f.space, PageLimit: 3})
+		if err != nil || len(page.Items) != 3 || page.Items[0].ID != want[0] || page.Items[2].ID != oldest {
+			t.Fatalf("workspace branches = %+v, %v", page, err)
 		}
 	})
 
@@ -719,6 +807,60 @@ func TestMergeServiceDisposable(t *testing.T) {
 		view := f.view(t, id)
 		if view.Changes == nil || len(view.Methods) != 2 || view.Checks == nil || view.Checks.State != "unavailable" || time.Since(started) > 8*time.Second {
 			t.Fatalf("slow CI = %+v after %s", view, time.Since(started))
+		}
+	})
+
+	t.Run("a merge stays visible when newer pull requests cannot be read", func(t *testing.T) {
+		id := f.branch(t)
+		f.open(t, id)
+		if result, err := f.merge(id); err != nil || result.Action.Status != "succeeded" {
+			t.Fatalf("merge = %+v, %v", result, err)
+		}
+		visible := func(reason string) {
+			t.Helper()
+			started := time.Now()
+			view, err := f.service.View(f.ctx, f.viewer.id, id, true)
+			if err != nil || view.Branch.PullRequest.State != "merged" || view.Checks == nil || view.Checks.State != "passed" || time.Since(started) > 6*time.Second {
+				t.Fatalf("%s = %+v, %v after %s", reason, view, err, time.Since(started))
+			}
+		}
+		f.pulls.latestErr = apperr.ProviderUnavailable
+		visible("unavailable")
+		f.pulls.slowLatest = true
+		visible("slow")
+		f.pulls.slowLatest = false
+		// An answer at the last moment must still be recorded.
+		late := f.branch(t)
+		f.open(t, late)
+		if result, err := f.merge(late); err != nil || result.Action.Status != "succeeded" {
+			t.Fatalf("merge = %+v, %v", result, err)
+		}
+		f.pulls.lock.Lock()
+		var head string
+		for _, pull := range f.pulls.pulls {
+			if pull.Number == f.pulls.next {
+				head = pull.HeadBranch
+			}
+		}
+		newer := f.pulls.add(head, "main").Number
+		f.pulls.slowLatest = true
+		f.pulls.lock.Unlock()
+		if view, err := f.service.View(f.ctx, f.viewer.id, late, true); err != nil || view.Branch.PullRequest.Number != newer || view.Branch.PullRequest.State != "open" {
+			t.Fatalf("late answer = %+v, %v", view, err)
+		}
+		f.pulls.slowLatest = false
+		// The client has to react to these.
+		for _, fault := range []error{apperr.ProviderRateLimited, auth.ErrGitHubAuthorization} {
+			f.pulls.latestErr = fault
+			if _, err := f.service.View(f.ctx, f.viewer.id, id, true); !errors.Is(err, fault) {
+				t.Fatalf("view = %v, want %v", err, fault)
+			}
+		}
+		// Without a merge, an unread pull request must not look like none.
+		id = f.branch(t)
+		f.pulls.latestErr = apperr.ProviderUnavailable
+		if _, err := f.service.View(f.ctx, f.viewer.id, id, true); !errors.Is(err, apperr.ProviderUnavailable) {
+			t.Fatal(err)
 		}
 	})
 

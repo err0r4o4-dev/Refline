@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
-import { cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react';
+import { act,cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react';
 import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime';
 import type { NextRouter } from 'next/router';
 import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import { loadProfile } from '@/lib/load-profile';
 import type { Profile } from '../auth/api';
+import { resetURL } from '../tasks/search-params.fixture';
 import { isSection,type Section } from './sections';
 import { WorkspaceHub } from './workspace-hub';
 import WorkspaceSection from '@/app/workspaces/[workspaceId]/[section]/page';
 
-vi.mock('next/navigation',()=>({useRouter:()=>({replace:vi.fn(),refresh:vi.fn()}),redirect:(url:string)=>{throw new Error(url);},notFound:()=>{throw new Error('Not found');}}));
+vi.mock('next/navigation',async()=>({useSearchParams:(await import('../tasks/search-params.fixture')).useSearchParams,useRouter:()=>({replace:vi.fn(),refresh:vi.fn()}),redirect:(url:string)=>{throw new Error(url);},notFound:()=>{throw new Error('Not found');}}));
 vi.mock('@/lib/load-profile',()=>({loadProfile:vi.fn()}));
 vi.mock('next-themes',()=>({useTheme:()=>({setTheme:vi.fn()})}));
 const id='019abc00-0000-7000-8000-000000000002';
@@ -28,7 +29,7 @@ let branchPaths:string[];
 let settings:unknown[];
 let operationQueries:string[];
 let push:ReturnType<typeof vi.fn>;
-const operation={workspace_id:id,repository_id:repository.id,base_branch:'main',base_sha:'sha',remote_sha:'sha',html_url:null,error_code:null,created_by:profile.user.id,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null};
+const operation={workspace_id:id,repository_id:repository.id,base_branch:'main',base_sha:'sha',remote_sha:'sha',html_url:null,error_code:null,created_by:profile.user.id,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,restorable_sha:null,task_archived:false};
 function mount(section:Section='board',role='owner',taskId?:string,repoItems:unknown[]=[repository,{...repository,id:'repo-2',repo_name:'paused',state:'unavailable'}],githubManaged=false,reconnectCandidates:unknown[]=[]){
   patches=[];creates=[];taskQueries=[];branchPaths=[];settings=[];operationQueries=[];
   const page=(items:unknown[])=>Response.json({items,next_cursor:null});
@@ -36,6 +37,7 @@ function mount(section:Section='board',role='owner',taskId?:string,repoItems:unk
     const [url,query]=String(path).replace('/api/v1/','').split('?');
     if(options?.method==='PATCH'&&url==='tasks/task-1'){const body=JSON.parse(String(options.body));patches.push(body);return Response.json({...first,...body,version:2});}
     if(options?.method==='PATCH'&&url==='tasks/task-2'){const body=JSON.parse(String(options.body));patches.push(body);return Response.json({...second,...body,version:2});}
+    if(options?.method==='PATCH'&&url==='tasks/task-3'){const body=JSON.parse(String(options.body));patches.push(body);return Response.json({...third,...body,version:2});}
     if(url==='tasks/task-1')return Response.json(first);
     if(url==='tasks/task-2')return Response.json(second);
     if(url==='tasks/task-3')return Response.json(third);
@@ -63,7 +65,7 @@ beforeEach(()=>{
   Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,value:function(this:HTMLDialogElement){this.setAttribute('open','');}});
   Object.defineProperty(HTMLDialogElement.prototype,'close',{configurable:true,value:function(this:HTMLDialogElement){this.removeAttribute('open');}});
 });
-afterEach(()=>{cleanup();vi.unstubAllGlobals();Reflect.deleteProperty(HTMLDialogElement.prototype,'showModal');Reflect.deleteProperty(HTMLDialogElement.prototype,'close');});
+afterEach(()=>{cleanup();resetURL();vi.unstubAllGlobals();Reflect.deleteProperty(HTMLDialogElement.prototype,'showModal');Reflect.deleteProperty(HTMLDialogElement.prototype,'close');});
 
 it('groups navigation, marks the current page and collapses the sidebar',async()=>{
   mount();
@@ -141,6 +143,49 @@ it('shows the new section with the narrow-screen menu closed',async()=>{
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+async function showSections(){
+  vi.mocked(loadProfile).mockResolvedValue(profile);
+  const page=(section:Section)=>WorkspaceSection({params:Promise.resolve({workspaceId:id,section}),searchParams:Promise.resolve({})});
+  const {rerender}=mount();
+  const show=async(section:Section)=>{rerender(await page(section));await screen.findByRole('navigation',{name:'Workspace'});};
+  await show('board');
+  return show;
+}
+const sectionLink=(name:string)=>within(screen.getByRole('navigation',{name:'Workspace'})).getByRole('link',{name});
+
+it('keeps the focus on the selected section link after the section changes',async()=>{
+  const show=await showSections();
+  sectionLink('Members').focus();
+  fireEvent.click(sectionLink('Members'));
+  await show('members');
+  expect(document.activeElement).toBe(sectionLink('Members'));
+});
+
+it('moves the focus to the page when the section link is not visible',async()=>{
+  const show=await showSections();
+  const menu=await openMenu();
+  fireEvent.click(menu.getByRole('link',{name:'Members'}));
+  // A narrow screen hides the sidebar, and a browser does not focus a hidden link.
+  const focus=vi.spyOn(HTMLAnchorElement.prototype,'focus').mockImplementation(()=>{});
+  await show('members');
+  focus.mockRestore();
+  expect(document.activeElement).toBe(screen.getByRole('main'));
+});
+
+it('leaves the focus alone when no section link was selected',async()=>{
+  const show=await showSections();
+  await show('members');
+  expect(document.activeElement).toBe(document.body);
+});
+
+it('has a place to announce a page load in the sidebar and in the menu',async()=>{
+  mount();
+  await screen.findByRole('navigation',{name:'Workspace'});
+  expect(screen.getByRole('complementary',{name:'Sidebar'}).querySelectorAll('[role="status"]')).toHaveLength(1);
+  await openMenu();
+  expect(screen.getByRole('dialog',{name:'Menu'}).querySelectorAll('.navigation-status')).toHaveLength(1);
+});
+
 it('focuses the task search with the shortcut except while a dialog is open',async()=>{
   mount();
   const search=screen.getByRole('searchbox',{name:'Search tasks'});
@@ -186,7 +231,9 @@ it('filters by the connected repository and sorts the cards',async()=>{
   expect(taskQueries.every(query=>new URLSearchParams(query).has('repository_id'))).toBe(true);
   await waitFor(()=>expect(taskQueries.at(-1)).toContain(`repository_id=${repository.id}`));
   const titles=()=>screen.getAllByRole('button',{name:/^Open REF-/}).map(button=>button.textContent);
-  await waitFor(()=>expect(titles()).toEqual(['First task','Second task']));
+  await waitFor(()=>expect(titles()).toEqual(['Second task','First task']));
+  fireEvent.change(screen.getByRole('combobox',{name:'Sort tasks'}),{target:{value:'position'}});
+  expect(titles()).toEqual(['First task','Second task']);
   fireEvent.change(screen.getByRole('combobox',{name:'Sort tasks'}),{target:{value:'priority'}});
   expect(titles()).toEqual(['Second task','First task']);
 });
@@ -420,4 +467,155 @@ it('hides invitations from members without the manager role',async()=>{
   expect(await screen.findByRole('heading',{level:1,name:'Members'})).toBeTruthy();
   expect(screen.queryByRole('tab',{name:'Invitations'})).toBeNull();
   expect(screen.queryByRole('button',{name:'Invite member'})).toBeNull();
+});
+
+const lastQuery=()=>new URLSearchParams(taskQueries.at(-1));
+const currentURL=()=>Object.fromEntries(new URLSearchParams(window.location.search));
+const searchBox=()=>screen.getByRole<HTMLInputElement>('searchbox',{name:'Search tasks'});
+const filter=(name:string)=>screen.getByRole<HTMLSelectElement>('combobox',{name});
+const settle=(ms:number)=>act(()=>new Promise(resolve=>setTimeout(resolve,ms)));
+async function openFilters(){
+  await screen.findByRole('button',{name:'Open REF-001 First task'});
+  fireEvent.click(screen.getByRole('button',{name:/^Filter/}));
+}
+async function serverPage(){
+  vi.mocked(loadProfile).mockResolvedValue(profile);
+  return WorkspaceSection({params:Promise.resolve({workspaceId:id,section:'board'}),searchParams:Promise.resolve(currentURL())});
+}
+
+it('reads the filters from the link',async()=>{
+  resetURL('/?q=First&status=todo&priority=low');
+  mount();
+  await screen.findByRole('button',{name:'Open REF-001 First task'});
+  const query=new URLSearchParams(taskQueries[0]);
+  expect([query.get('q'),query.get('status'),query.get('priority')]).toEqual(['First','todo','low']);
+  expect(taskQueries).toHaveLength(1);
+  expect(searchBox().value).toBe('First');
+  expect(screen.getByRole('button',{name:/^Filter/}).textContent).toContain('2');
+});
+
+it('keeps two quick filter changes in the URL without a history entry',async()=>{
+  mount();
+  await openFilters();
+  const entries=window.history.length;
+  fireEvent.change(filter('Priority'),{target:{value:'low'}});
+  expect(filter('Priority').value).toBe('low');
+  fireEvent.change(filter('Status'),{target:{value:'todo'}});
+  expect([filter('Priority').value,filter('Status').value]).toEqual(['low','todo']);
+  expect(currentURL()).toEqual({repository:repository.id,priority:'low',status:'todo'});
+  await waitFor(()=>expect([lastQuery().get('priority'),lastQuery().get('status')]).toEqual(['low','todo']));
+  await settle(10);
+  expect([filter('Priority').value,filter('Status').value]).toEqual(['low','todo']);
+  expect(window.history.length).toBe(entries);
+});
+
+it('writes the search to the URL once after typing',async()=>{
+  mount();
+  await openFilters();
+  const write=vi.spyOn(window.history,'replaceState');
+  for(const value of ['ง','งา','งาน '])fireEvent.change(searchBox(),{target:{value}});
+  expect(write).not.toHaveBeenCalled();
+  await waitFor(()=>expect(currentURL().q).toBe('งาน'));
+  await settle(400);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(searchBox().value).toBe('งาน ');
+  write.mockRestore();
+});
+
+it('clears a search that is still being typed and keeps the repository',async()=>{
+  mount();
+  await openFilters();
+  fireEvent.change(searchBox(),{target:{value:'fir'}});
+  fireEvent.blur(searchBox());
+  fireEvent.click(screen.getByRole('button',{name:'Clear filters'}));
+  await settle(400);
+  expect(searchBox().value).toBe('');
+  expect(currentURL()).toEqual({repository:repository.id});
+  expect(lastQuery().has('q')).toBe(false);
+});
+
+it('follows the URL when a link removes the filters',async()=>{
+  resetURL('/?q=First&priority=low');
+  mount();
+  await openFilters();
+  window.history.replaceState(null,'','/');
+  await waitFor(()=>expect(searchBox().value).toBe(''));
+  expect(filter('Priority').value).toBe('');
+  expect(lastQuery().has('q')).toBe(false);
+});
+
+it('keeps the open task and the filters when the server renders the page again',async()=>{
+  const {rerender}=mount();
+  rerender(await serverPage());
+  await openFilters();
+  fireEvent.click(screen.getByRole('button',{name:'Open REF-001 First task'}));
+  fireEvent.change(filter('Priority'),{target:{value:'low'}});
+  await screen.findByRole('complementary',{name:'Details of REF-001'});
+  rerender(await serverPage());
+  expect(screen.getByRole('complementary',{name:'Details of REF-001'})).toBeTruthy();
+  expect(filter('Priority').value).toBe('low');
+});
+
+it('follows the repository of the URL, also after another one was selected',async()=>{
+  resetURL('/?repository=repo-2');
+  mount();
+  fireEvent.click(await screen.findByRole('button',{name:'Open REF-003 Other repository task'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Move to another repository'}));
+  const dialog=within(await screen.findByRole('dialog'));
+  fireEvent.change(dialog.getByRole('combobox'),{target:{value:repository.id}});
+  fireEvent.click(dialog.getByRole('button',{name:/^Move/}));
+  await waitFor(()=>expect(lastQuery().get('repository_id')).toBe(repository.id));
+  // The Back button.
+  window.history.replaceState(null,'','/?repository=repo-2');
+  await waitFor(()=>expect(sectionLink('Branches').getAttribute('href')).toContain('repository=repo-2'));
+  expect(await screen.findByRole('button',{name:'Open REF-003 Other repository task'})).toBeTruthy();
+});
+
+it('drops a filter when a link returns to the previous URL before the change was rendered',async()=>{
+  mount();
+  await openFilters();
+  act(()=>{
+    fireEvent.change(filter('Priority'),{target:{value:'low'}});
+    window.history.replaceState(null,'','/');
+  });
+  await settle(10);
+  expect(window.location.search).toBe('');
+  expect(filter('Priority').value).toBe('');
+});
+
+it('names an assignee who is not in the loaded members',async()=>{
+  const stranger='019abc00-0000-7000-8000-000000000099';
+  resetURL(`/?assignee=${stranger}`);
+  mount();
+  await openFilters();
+  await waitFor(()=>expect(filter('Assignee').options).toHaveLength(3));
+  expect(filter('Assignee').selectedOptions[0].textContent).toBe('Unknown member');
+  expect(lastQuery().get('assignee_id')).toBe(stranger);
+});
+
+it('ignores an assignee in a My Tasks link',async()=>{
+  resetURL(`/?assignee=${profile.user.id}`);
+  mount('my-tasks');
+  await screen.findByRole('button',{name:'Open REF-001 First task'});
+  expect(lastQuery().get('assigned_to_me')).toBe('true');
+  expect(lastQuery().has('assignee_id')).toBe(false);
+});
+
+it('writes the new repository of a moved task to the URL',async()=>{
+  resetURL('/?task=task-3');
+  mount('board','owner','task-3');
+  fireEvent.click(await screen.findByRole('button',{name:'Move to another repository'}));
+  const dialog=within(await screen.findByRole('dialog'));
+  fireEvent.change(dialog.getByRole('combobox'),{target:{value:repository.id}});
+  fireEvent.click(dialog.getByRole('button',{name:/^Move/}));
+  await waitFor(()=>expect(currentURL()).toEqual({task:'task-3',repository:repository.id}));
+});
+
+it('passes the filtered page to the sign-in',async()=>{
+  vi.mocked(loadProfile).mockResolvedValue(profile);
+  const open=(section:Section,searchParams:Record<string,string|string[]>)=>WorkspaceSection({params:Promise.resolve({workspaceId:id,section}),searchParams:Promise.resolve(searchParams)});
+  await open('board',{q:'login',priority:['low','high'],utm_source:'x'});
+  expect(loadProfile).toHaveBeenLastCalledWith(`/workspaces/${id}/board?q=login`);
+  await open('members',{});
+  expect(loadProfile).toHaveBeenLastCalledWith(null);
 });

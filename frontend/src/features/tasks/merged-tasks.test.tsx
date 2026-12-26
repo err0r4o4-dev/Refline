@@ -5,6 +5,7 @@ import { afterEach,beforeEach,expect,it,vi } from 'vitest';
 import type { Profile } from '../auth/api';
 import { OverviewPanel } from '../overview/overview-panel';
 import { TasksPanel } from './tasks-panel';
+import { noFilters } from './task-filters';
 import type { Task } from './task-model';
 
 const task=(change:Partial<Task>={}):Task=>({id:'task',workspace_id:'workspace',display_id:'REF-001',task_number:1,title:'Login',description:'',status:'merged',priority:'medium',task_type:'fix',repository_id:'repo',repository_state:'active',assignee_ids:[],due_date:null,position:'1',version:3,created_at:'2026-12-24T00:00:00Z',updated_at:'2026-12-24T00:00:00Z',archived_at:null,merge_checks:'waiting',...change});
@@ -36,7 +37,7 @@ const wait=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);awai
 const calls=(method:string,part:string)=>vi.mocked(fetch).mock.calls.filter(([url,options])=>(options?.method??'GET')===method&&String(url).includes(part));
 const checks=()=>calls('POST','/workspaces/workspace/merge-checks').length;
 const lists=()=>calls('GET','/workspace/tasks?').length;
-const props={workspaceId:'workspace',profile:{user:{id:'user'},csrf_token:'csrf'} as Profile,onProfile:vi.fn(),search:'',onSearch:vi.fn(),repository:'repo',onRepositoryChange:vi.fn()};
+const props={workspaceId:'workspace',profile:{user:{id:'user'},csrf_token:'csrf'} as Profile,onProfile:vi.fn(),filters:noFilters,onFilter:vi.fn(),repository:'repo',onRepositoryChange:vi.fn()};
 async function start({role='owner',mine=false}:{role?:'owner'|'viewer';mine?:boolean}={}) {
   render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><TasksPanel {...props} role={role} mine={mine}/></QueryClientProvider>);
   await wait(0);await wait(0);

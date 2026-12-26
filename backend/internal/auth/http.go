@@ -75,12 +75,15 @@ func (h *Handler) WithLoginProxyKey(key []byte) *Handler {
 func (h *Handler) Register(r chi.Router) {
 	r.With(middleware.Timeout(requestTimeout)).Get("/api/v1/auth/github", h.begin)
 	r.With(middleware.Timeout(callbackTimeout)).Get("/api/v1/auth/github/callback", h.callback)
+	reads, writes := &middleware.UserLimit{Max: 120}, &middleware.UserLimit{Max: 30}
 	r.Group(func(protected chi.Router) {
-		protected.Use(middleware.Timeout(requestTimeout), h.Require)
+		protected.Use(middleware.Timeout(requestTimeout), middleware.CountUser(reads, writes), h.Require)
 		protected.Get("/api/v1/me", h.me)
 		protected.Patch("/api/v1/me", h.updateMe)
-		protected.Post("/api/v1/auth/logout", h.logout)
 	})
+	// A separate counter, so that the profile limits do not refuse a sign-out.
+	signOuts := &middleware.UserLimit{Max: 30}
+	r.With(middleware.Timeout(requestTimeout), middleware.CountUser(signOuts, signOuts), h.Require).Post("/api/v1/auth/logout", h.logout)
 }
 
 func ProfileFromContext(ctx context.Context) Profile { return ctx.Value(profileKey{}).(Profile) }
@@ -119,6 +122,9 @@ func (h *Handler) Require(next http.Handler) http.Handler {
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !h.service.CheckCSRF(token, r.Header.Get("X-CSRF-Token"), r.Header.Get("Origin")) {
 			middleware.Error(w, 403, "forbidden", "Invalid request origin or CSRF token")
+			return
+		}
+		if !middleware.AllowUser(w, r, profile.User.ID) {
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), profileKey{}, profile)))

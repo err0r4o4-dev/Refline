@@ -382,7 +382,7 @@ export interface paths {
         };
         /**
          * List accessible tasks with filters
-         * @description Tasks are listed newest first.
+         * @description Tasks are listed newest first. With archived=true, only archived tasks are listed, the last archived first.
          */
         get: operations["listTasks"];
         put?: never;
@@ -422,6 +422,26 @@ export interface paths {
         patch: operations["updateTask"];
         trace?: never;
     };
+    "/tasks/{task_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return an archived task to the board
+         * @description The task returns to the end of the column it had. It needs the same access as archiving. Returns 409 version_conflict if the task changed or is not archived, and 409 repository_unavailable while its repository is not active.
+         */
+        post: operations["restoreTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/branch-suggestions": {
         parameters: {
             query?: never;
@@ -449,7 +469,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List task-linked branch operations */
+        /**
+         * List task-linked branch operations
+         * @description Branches are listed newest first.
+         */
         get: operations["listTaskBranches"];
         put?: never;
         /**
@@ -534,10 +557,30 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Delete a merged branch on GitHub
-         * @description Explicit user action. Refused when the branch is not merged, has newer commits, is the default branch or is used by another open pull request. A branch that is already gone is recorded as deleted. An uncertain provider result is persisted and never repeated automatically.
+         * Delete a branch on GitHub
+         * @description Explicit user action. When commits would be lost, or cannot be counted, confirm_name is required (unmerged_commits). Refused when the head differs from head_sha (branch_changed), when a merged branch has commits that were not merged (branch_has_new_commits), the branch is the default branch (default_branch) or an open pull request uses it (branch_in_use). When GitHub refuses because of a rule for the branch, the action fails with error_code branch_protected. A branch that is already gone is recorded as deleted. An uncertain provider result is persisted and never repeated automatically.
          */
         post: operations["deleteBranch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branch_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore a deleted branch on GitHub
+         * @description Explicit user action. Creates a branch that Refline deleted again, at restorable_sha, in the same task. Refused when the branch is not deleted (branch_not_deleted), its last commit is not certain (restore_unavailable) or differs from head_sha (branch_changed), GitHub has the branch at another commit (branch_exists), or another branch of the workspace uses the name (branch_reserved). When GitHub refuses, the action fails with error_code commit_unavailable, branch_exists, github_denied or github_rejected. After a lost answer, a branch that contains the commit counts as restored, and one without it gives restore_unconfirmed. A branch that is already back at the commit is recorded as restored. An uncertain provider result is persisted and never repeated automatically.
+         */
+        post: operations["restoreBranch"];
         delete?: never;
         options?: never;
         head?: never;
@@ -551,7 +594,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List authorized branch operations */
+        /**
+         * List authorized branch operations
+         * @description Branches are listed newest first.
+         */
         get: operations["listWorkspaceBranches"];
         put?: never;
         post?: never;
@@ -1001,6 +1047,10 @@ export interface components {
             /** @default null */
             due_date: string | null;
         };
+        TaskRestore: {
+            /** @description Current task version. */
+            version: number;
+        };
         TaskUpdate: {
             /**
              * Format: uuid
@@ -1102,9 +1152,13 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
-            /** @description Open or most recent pull request of the branch. */
+            /** @description The open pull request of the branch, or else a merged one, or else the newest. */
             pull_request: components["schemas"]["PullRequest"] | null;
             deleted_at: string | null;
+            /** @description The task of the branch is archived, so the branch cannot be merged, deleted or restored until the task is restored. */
+            task_archived: boolean;
+            /** @description Commit at which a deleted branch can be restored. Null while the branch exists, or when its last commit is not certain. */
+            restorable_sha: string | null;
         };
         /** @description Last state that Refline recorded for the pull request of a branch. */
         PullRequest: {
@@ -1124,7 +1178,7 @@ export interface components {
              */
             id: string;
             /** @enum {string} */
-            kind: "open_pr" | "merge" | "delete";
+            kind: "open_pr" | "merge" | "delete" | "restore";
             /** @enum {string} */
             status: "pending" | "succeeded" | "failed" | "unknown";
             error_code: string | null;
@@ -1196,7 +1250,13 @@ export interface components {
             head_sha: string;
         };
         BranchDelete: {
-            /** @description Merged head that the user saw. The deletion is refused if the branch has moved. */
+            /** @description Head that the user saw. The deletion is refused if the branch has moved. */
+            head_sha: string;
+            /** @description Name of the branch, typed by the user to accept that commits are lost. */
+            confirm_name?: string;
+        };
+        BranchRestore: {
+            /** @description The restorable_sha that the user saw. */
             head_sha: string;
         };
         BranchActionResult: {
@@ -1445,7 +1505,7 @@ export interface operations {
     beginGitHubLogin: {
         parameters: {
             query?: {
-                /** @description Allowed relative return path. */
+                /** @description Page to open after sign-in: /workspaces, or /workspaces/{workspace_id}/board or /workspaces/{workspace_id}/my-tasks with the optional parameters repository, task, q, status, priority and, on the board, assignee. Any other value ends at /login with oauth_expired. */
                 return_to?: string;
             };
             header?: never;
@@ -1477,7 +1537,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Redirect browser to /workspaces on success, or to /login with a fixed error code of oauth_denied, oauth_expired or oauth_failed. Failures never return provider or internal details. */
+            /** @description Redirect browser to the return_to page of the sign-in, or /workspaces by default, on success, or to /login with a fixed error code of oauth_denied, oauth_expired or oauth_failed. Failures never return provider or internal details. */
             302: {
                 headers: {
                     Location: string;
@@ -2218,6 +2278,8 @@ export interface operations {
                 limit?: components["parameters"]["PageLimit"];
                 cursor?: components["parameters"]["PageCursor"];
                 q?: string;
+                /** @description List only branches that a GitHub rule protects. The rule can still allow a deletion. The author is null in this list. */
+                protected?: "true";
             };
             header?: never;
             path: {
@@ -2289,6 +2351,8 @@ export interface operations {
                 assignee_id?: string;
                 q?: string;
                 assigned_to_me?: boolean;
+                /** @description Lists archived tasks instead of active ones. */
+                archived?: boolean;
             };
             header?: never;
             path: {
@@ -2433,6 +2497,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskUpdate"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    restoreTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRestore"];
             };
         };
         responses: {
@@ -2771,6 +2872,54 @@ export interface operations {
         };
         responses: {
             /** @description Confirmed deletion or confirmed failure, including a replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            /** @description Pending or uncertain external outcome */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    restoreBranch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable UUID for an intended operation. Replay with the same input resolves the stored operation. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                branch_id: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchRestore"];
+            };
+        };
+        responses: {
+            /** @description Confirmed restore or confirmed failure, including a replay */
             200: {
                 headers: {
                     [name: string]: unknown;

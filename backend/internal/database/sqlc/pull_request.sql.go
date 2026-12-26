@@ -40,7 +40,7 @@ func (q *Queries) CloseSupersededPullRequests(ctx context.Context, arg CloseSupe
 const currentPullRequests = `-- name: CurrentPullRequests :many
 SELECT DISTINCT ON (branch_id) id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending FROM pull_requests
 WHERE workspace_id = $1 AND branch_id = ANY($2::uuid[])
-ORDER BY branch_id, (state = 'open') DESC, number DESC
+ORDER BY branch_id, (state = 'open') DESC, (state = 'merged') DESC, number DESC
 `
 
 type CurrentPullRequestsParams struct {
@@ -48,6 +48,7 @@ type CurrentPullRequestsParams struct {
 	BranchIds   []uuid.UUID
 }
 
+// An open one, else a merged one, else the newest. A later pull request that was closed does not undo a merge.
 func (q *Queries) CurrentPullRequests(ctx context.Context, arg CurrentPullRequestsParams) ([]PullRequest, error) {
 	rows, err := q.db.Query(ctx, currentPullRequests, arg.WorkspaceID, arg.BranchIds)
 	if err != nil {
@@ -292,7 +293,7 @@ func (q *Queries) LatestBranchAction(ctx context.Context, arg LatestBranchAction
 }
 
 const lockBranchesForPullRequest = `-- name: LockBranchesForPullRequest :many
-SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at FROM branches b
+SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at, b.deleted_sha, b.restoring FROM branches b
 JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id
 JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
 WHERE i.github_installation_id = $1 AND r.github_repo_id = $2
@@ -341,6 +342,8 @@ func (q *Queries) LockBranchesForPullRequest(ctx context.Context, arg LockBranch
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.DeletedSha,
+			&i.Restoring,
 		); err != nil {
 			return nil, err
 		}
@@ -401,6 +404,33 @@ func (q *Queries) ReserveBranchAction(ctx context.Context, arg ReserveBranchActi
 		&i.AttemptedAt,
 		&i.UpdatedAt,
 	)
+	return i, err
+}
+
+const restoreAfterPullRequest = `-- name: RestoreAfterPullRequest :one
+SELECT a.attempted_at, a.expected_sha FROM branch_actions a
+WHERE a.workspace_id = $1 AND a.branch_id = $2 AND a.kind = 'restore' AND a.status = 'succeeded'
+AND a.attempted_at > $3
+AND NOT EXISTS (SELECT 1 FROM branch_actions d WHERE d.workspace_id = a.workspace_id AND d.branch_id = a.branch_id
+    AND d.kind IN ('delete', 'restore') AND d.status = 'succeeded' AND d.attempted_at > $3 AND d.id < a.id)
+`
+
+type RestoreAfterPullRequestParams struct {
+	WorkspaceID   uuid.UUID
+	BranchID      uuid.UUID
+	PullCreatedAt time.Time
+}
+
+type RestoreAfterPullRequestRow struct {
+	AttemptedAt time.Time
+	ExpectedSha pgtype.Text
+}
+
+// The restore that followed when the branch was deleted while the pull request was created. No row means that the branch existed.
+func (q *Queries) RestoreAfterPullRequest(ctx context.Context, arg RestoreAfterPullRequestParams) (RestoreAfterPullRequestRow, error) {
+	row := q.db.QueryRow(ctx, restoreAfterPullRequest, arg.WorkspaceID, arg.BranchID, arg.PullCreatedAt)
+	var i RestoreAfterPullRequestRow
+	err := row.Scan(&i.AttemptedAt, &i.ExpectedSha)
 	return i, err
 }
 

@@ -1,9 +1,13 @@
 package github
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +17,8 @@ import (
 const (
 	defaultCooldown = time.Minute
 	maxCooldown     = time.Hour
+	// maxRefusal is how much of a refused response is searched for a limit.
+	maxRefusal = 64 << 10
 )
 
 // cooldown remembers which tokens GitHub limits, so requests that would be refused are not sent.
@@ -49,7 +55,8 @@ func (c *cooldown) observe(key [sha256.Size]byte, response *http.Response) {
 			delete(c.until, other)
 		}
 	}
-	if until.After(c.until[key]) {
+	// Without its monotonic reading, the time also passes while a server instance is suspended.
+	if until = until.Round(0); until.After(c.until[key]) {
 		c.until[key] = until
 	}
 }
@@ -68,11 +75,29 @@ func limitedUntil(response *http.Response, now time.Time) time.Time {
 			return time.Unix(reset, 0)
 		}
 	}
-	if status == http.StatusTooManyRequests {
+	if status == http.StatusTooManyRequests || status == http.StatusForbidden && secondaryLimit(response) {
 		return now.Add(defaultCooldown)
 	}
 	return time.Time{}
 }
+
+// secondaryLimit reports whether a refusal names a secondary limit, by the same links as go-github. GitHub can send one
+// without any header that tells it from a missing permission. The body stays readable.
+func secondaryLimit(response *http.Response) bool {
+	body := response.Body
+	start, _ := io.ReadAll(io.LimitReader(body, maxRefusal))
+	response.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(start), body), body}
+	var refusal struct {
+		Link string `json:"documentation_url"`
+	}
+	return json.Unmarshal(start, &refusal) == nil && (strings.HasSuffix(refusal.Link, "secondary-rate-limits") || strings.HasSuffix(refusal.Link, "#abuse-rate-limits"))
+}
+
+// Limited reports whether requests with this token are paused.
+func (a *API) Limited(token string) bool { return a.limits.active(sha256.Sum256([]byte(token))) }
 
 // limitTransport refuses requests of a limited token before they leave the server.
 type limitTransport struct {
