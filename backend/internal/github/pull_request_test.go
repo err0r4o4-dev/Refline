@@ -88,8 +88,10 @@ func TestFindOpenPullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	// GitHub ignores a head filter it does not understand, so another branch must not be adopted.
-	if err := find("[" + pullJSON(`{"head":{"ref":"feature/other","sha":"`+headSHA+`"}}`) + "]"); !errors.Is(err, apperr.ProviderNotFound) {
-		t.Fatal(err)
+	for _, other := range []string{`{"head":{"ref":"feature/other","sha":"` + headSHA + `","repo":{"id":101}}}`, `{"base":{"ref":"release","repo":{"id":101}}}`} {
+		if err := find("[" + pullJSON(other) + "]"); !errors.Is(err, apperr.ProviderNotFound) {
+			t.Fatal(other, err)
+		}
 	}
 }
 
@@ -116,7 +118,7 @@ func TestLatestPullRequest(t *testing.T) {
 	}
 	// A list never says who merged, or that a closed pull request was merged, so the full one is read.
 	single := pullJSON(`{"state":"closed","merged":true,"created_at":"2026-12-22T00:00:00Z","merged_at":"2026-12-23T01:00:00Z","merged_by":{"id":42}}`)
-	other := pullJSON(`{"number":9,"head":{"ref":"feature/other","sha":"` + headSHA + `"}}`)
+	other := pullJSON(`{"number":9,"head":{"ref":"feature/other","sha":"`+headSHA+`","repo":{"id":101}}}`) + "," + pullJSON(`{"number":8,"base":{"ref":"release","repo":{"id":101}}}`)
 	if number, err := latest("["+other+","+pullJSON(`{"state":"closed"}`)+"]", single); err != nil || number != 7 {
 		t.Fatal(number, err)
 	}
@@ -334,16 +336,22 @@ func TestDeleteBranchRef(t *testing.T) {
 }
 
 func TestBranchInUse(t *testing.T) {
+	fork := pullJSON(`{"head":{"ref":"feature/x","sha":"` + headSHA + `","repo":{"id":202}}}`)
 	for name, test := range map[string]struct {
 		base, head string
 		status     int
+		more       bool
 		used       bool
 		want       error
 	}{
-		"unused":     {"[]", "[]", 200, false, nil},
-		"base":       {"[" + pullJSON(`{"base":{"ref":"feature/x"}}`) + "]", "[]", 200, true, nil},
-		"head":       {"[]", "[" + pullJSON("") + "]", 200, true, nil},
-		"unreadable": {"[]", "[]", 500, false, apperr.ProviderUnavailable},
+		"unused":              {"[]", "[]", 200, false, false, nil},
+		"base":                {"[" + pullJSON(`{"base":{"ref":"feature/x"}}`) + "]", "[]", 200, false, true, nil},
+		"base of a fork":      {"[" + pullJSON(`{"base":{"ref":"feature/x","repo":{"id":101}},"head":{"ref":"y","sha":"`+headSHA+`","repo":{"id":202}}}`) + "]", "[]", 200, false, true, nil},
+		"head":                {"[]", "[" + pullJSON("") + "]", 200, false, true, nil},
+		"head of a fork":      {"[]", "[" + fork + "]", 200, false, false, nil},
+		"head behind a fork":  {"[]", "[" + fork + "," + pullJSON("") + "]", 200, true, true, nil},
+		"too many fork heads": {"[]", "[" + fork + "]", 200, true, false, apperr.ProviderUnavailable},
+		"unreadable":          {"[]", "[]", 500, false, false, apperr.ProviderUnavailable},
 	} {
 		api := apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
 			query := r.URL.Query()
@@ -356,6 +364,9 @@ func TestBranchInUse(t *testing.T) {
 			}
 			if query.Get("head") != "acme:feature/x" {
 				t.Errorf("%s: request = %s", name, r.URL)
+			}
+			if test.more {
+				w.Header().Set("Link", `<https://api.github.com/repos/acme/api/pulls?page=2>; rel="next"`)
 			}
 			w.WriteHeader(test.status)
 			io.WriteString(w, test.head)

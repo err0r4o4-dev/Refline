@@ -530,6 +530,50 @@ it.each<[string,Checks]>([
   expect(screen.getByText('CI passed.')).toBeTruthy();
 });
 
+it('follows CI that had passed before the pull request was opened',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show(none);
+  posts=[{status:201,body:result('open_pr','succeeded',pull)}];
+  views=[{body:open}];
+  await click('Open pull request');
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+  views=[{body:{...open,checks:failedChecks}}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
+  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+});
+
+it('stops following passed CI of a new pull request after two minutes',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show(none);
+  posts=[{status:201,body:result('open_pr','succeeded',pull)}];
+  views=[{body:open}];
+  await click('Open pull request');
+  for(let i=0;i<13;i++)await pass(10000);
+  const stopped=fetcher.mock.calls.length;
+  await pass(60000);
+  expect(fetcher).toHaveBeenCalledTimes(stopped);
+});
+
+it('follows CI that has passed for a head pushed while the dialog is open',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show({...open,checks:{...noChecks,state:'running'}});
+  views=[{body:{...open,head_sha:next}}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText('CI passed.'));
+  views=[{body:{...open,head_sha:next,checks:failedChecks}}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
+  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+});
+
+it('does not follow CI that has passed for a pull request opened earlier',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show(open);
+  await pass(30000);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 it('stops waiting for CI after two minutes, and waits again for a new head',async()=>{
   vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
   await show(none);

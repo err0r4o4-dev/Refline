@@ -31,7 +31,7 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
   const [name,setName]=useState('');
   // A merged branch needs no reading until the server refuses its deletion.
   const [stale,setStale]=useState(false);
-  // The merged head that lacks commits of the branch. Repeating its deletion would be refused again.
+  // The head that the server refused because the branch has other commits. Repeating that deletion would be refused again.
   const [refusedHead,setRefusedHead]=useState<string|null>(null);
   const pending=useRef(false);
   // A request without an answer may have been applied, so repeating it must reuse its key and body.
@@ -67,11 +67,15 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
   // Swapping the content can remove the focused control. Keep keyboard users inside, at the new state.
   useEffect(()=>{if(blocked||phase==='unresolved'||phase==='deleted'||(phase!=='loading'&&document.activeElement===document.body))status.current?.focus();},[phase,blocked]);
 
-  async function reload(code?:string|null) {
+  async function reload() {
     setName('');setStale(true);
-    const {data}=await query.refetch();
-    // Without a merge on screen, the server found one that lacks the commits that the user saw.
-    if(code==='branch_has_new_commits')setRefusedHead(merged?pull.head_sha:data?.branch.pull_request?.head_sha??null);
+    await query.refetch();
+  }
+
+  async function follow(code:string|null|undefined,sent:string) {
+    if(!outdated(code))return;
+    if(code==='branch_has_new_commits')setRefusedHead(sent);
+    await reload();
   }
 
   async function submit() {
@@ -90,22 +94,24 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
       if(action.status==='failed')setError(explain(new APIError(409,'merge.error.github_rejected',action.error_code??'')));
       setState(action.status==='succeeded'?'deleted':action.status==='failed'?'confirm':'unresolved');
       await onChanged();
-      if(action.status==='failed'&&outdated(action.error_code))await reload(action.error_code);
+      if(action.status==='failed')await follow(action.error_code,body.head_sha);
     }catch(reason){
       // The API answers 4xx before it starts an attempt, so the next click is a new one.
       if(reason instanceof APIError&&reason.status<500&&state==='confirm'){
         attempt.current=null;
         // The branch may have changed on GitHub, or was deleted already.
         if(reason.status===409)await onChanged();
-        if(outdated(reason.code))await reload(reason.code);
+        await follow(reason.code,body.head_sha);
       }
       setError(explain(reason));
     }finally{pending.current=false;setBusy(false);}
   }
 
   const spinner=<span className="button-spinner" aria-hidden="true"/>;
-  // These states already say why the deletion was refused.
-  const failure=phase==='loading'?query.isFetching?null:query.error&&explain(query.error):phase==='in-use'||phase==='deleted'?null:error;
+  // The refused commits can be merged by now. Then the dialog shows another head, and only the change matters.
+  const moved=error instanceof APIError&&error.code==='branch_has_new_commits'&&merged&&!blocked;
+  // The states without a deletion already say why it was refused.
+  const failure=phase==='loading'?query.isFetching?null:query.error&&explain(query.error):phase==='in-use'||phase==='deleted'?null:moved?explain(new APIError(409,'merge.error.github_rejected','branch_changed')):error;
   const message=phase==='unresolved'?t('merge.unconfirmed')
     :phase==='deleted'?t('deleteBranch.deleted')
     :phase==='in-use'?t('merge.error.branch_in_use')

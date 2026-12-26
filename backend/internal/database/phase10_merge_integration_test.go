@@ -53,6 +53,9 @@ type fixturePullRequests struct {
 	useErr       error // Refuse to list open pull requests.
 	onUse        func()
 	onDelete     func()
+	latestErr    error // Refuse to list the newest pull request.
+	slowLatest   bool  // Answer that list only when the caller gives up.
+	mergedReads  int
 }
 
 func (p *fixturePullRequests) add(head, base string) *repository.PullRequest {
@@ -101,9 +104,16 @@ func (p *fixturePullRequests) FindOpenPullRequest(_ context.Context, _, _, _, he
 	return repository.PullRequest{}, apperr.ProviderNotFound
 }
 
-func (p *fixturePullRequests) LatestPullRequest(_ context.Context, _, _, _, head, base string) (repository.PullRequest, error) {
+func (p *fixturePullRequests) LatestPullRequest(ctx context.Context, _, _, _, head, base string) (repository.PullRequest, error) {
 	p.lock.Lock()
 	defer p.lock.Unlock()
+	if p.slowLatest {
+		<-ctx.Done()
+		return repository.PullRequest{}, apperr.ProviderUnavailable
+	}
+	if p.latestErr != nil {
+		return repository.PullRequest{}, p.latestErr
+	}
 	if p.denied != nil {
 		return repository.PullRequest{}, p.denied
 	}
@@ -124,6 +134,7 @@ func (p *fixturePullRequests) LatestPullRequest(_ context.Context, _, _, _, head
 func (p *fixturePullRequests) MergedPullRequest(_ context.Context, _, _, _, head, base string, since time.Time) (repository.PullRequest, error) {
 	p.lock.Lock()
 	defer p.lock.Unlock()
+	p.mergedReads++
 	if p.denied != nil {
 		return repository.PullRequest{}, p.denied
 	}
@@ -280,6 +291,7 @@ func (f *mergeFixture) branch(t *testing.T) uuid.UUID {
 	p.lock.Lock()
 	p.ahead, p.mergeable, p.methods, p.creates, p.merges, p.loseResponse, p.reject, p.denied, p.onMerge, p.beforeRead = 1, &clean, []string{"merge", "squash"}, 0, 0, false, nil, nil, nil, nil
 	p.missingBase, p.deletes, p.used, p.useErr, p.onUse, p.onDelete = false, 0, false, nil, nil, nil
+	p.latestErr, p.slowLatest, p.mergedReads = nil, false, 0
 	p.checks, p.checkedSHAs, p.slowChecks = repository.Checks{State: "passed", Total: 1, Items: []repository.Check{{Name: "build", State: "passed"}}}, nil, false
 	p.lock.Unlock()
 	f.tasks++
@@ -737,6 +749,40 @@ func TestMergeServiceDisposable(t *testing.T) {
 		view := f.view(t, id)
 		if view.Changes == nil || len(view.Methods) != 2 || view.Checks == nil || view.Checks.State != "unavailable" || time.Since(started) > 8*time.Second {
 			t.Fatalf("slow CI = %+v after %s", view, time.Since(started))
+		}
+	})
+
+	t.Run("a merge stays visible when newer pull requests cannot be read", func(t *testing.T) {
+		id := f.branch(t)
+		f.open(t, id)
+		if result, err := f.merge(id); err != nil || result.Action.Status != "succeeded" {
+			t.Fatalf("merge = %+v, %v", result, err)
+		}
+		visible := func(reason string) {
+			t.Helper()
+			started := time.Now()
+			view, err := f.service.View(f.ctx, f.viewer.id, id, true)
+			if err != nil || view.Branch.PullRequest.State != "merged" || view.Checks == nil || view.Checks.State != "passed" || time.Since(started) > 6*time.Second {
+				t.Fatalf("%s = %+v, %v after %s", reason, view, err, time.Since(started))
+			}
+		}
+		f.pulls.latestErr = apperr.ProviderUnavailable
+		visible("unavailable")
+		f.pulls.slowLatest = true
+		visible("slow")
+		f.pulls.slowLatest = false
+		// The client has to react to these.
+		for _, fault := range []error{apperr.ProviderRateLimited, auth.ErrGitHubAuthorization} {
+			f.pulls.latestErr = fault
+			if _, err := f.service.View(f.ctx, f.viewer.id, id, true); !errors.Is(err, fault) {
+				t.Fatalf("view = %v, want %v", err, fault)
+			}
+		}
+		// Without a merge, an unread pull request must not look like none.
+		id = f.branch(t)
+		f.pulls.latestErr = apperr.ProviderUnavailable
+		if _, err := f.service.View(f.ctx, f.viewer.id, id, true); !errors.Is(err, apperr.ProviderUnavailable) {
+			t.Fatal(err)
 		}
 	})
 

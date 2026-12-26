@@ -316,6 +316,9 @@ func TestBranchDeletionDisposable(t *testing.T) {
 			_, _, err := f.service.Delete(f.ctx, f.member.id, id, uuid.New(), refSHA, name(id))
 			wantCode(t, err, "branch_has_new_commits")
 			kept(t, id)
+			if f.pulls.mergedReads != 1 {
+				t.Fatalf("one request searched %d times for a merge", f.pulls.mergedReads)
+			}
 			setRef(id, headSHA)
 			if result, err := remove(id); err != nil || result.Action.Status != "succeeded" {
 				t.Fatalf("delete = %+v, %v", result, err)

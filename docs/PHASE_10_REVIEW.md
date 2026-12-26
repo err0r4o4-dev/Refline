@@ -186,19 +186,19 @@ A separate reviewer read the code on 2026-12-25 and ran nothing. It found no cri
 
 ### Second independent review
 
-A separate reviewer read the later fixes on 2026-12-25 and ran nothing. It found nothing critical, and no path that deletes commits without confirmation. Four of its six findings were fixed on 2026-12-26. The tests for each fix failed first. These fixes have not been reviewed independently.
+A separate reviewer read the later fixes on 2026-12-25 and ran nothing. It found nothing critical, and no path that deletes commits without confirmation. Four of its six findings were fixed on 2026-12-26. The tests for each fix failed first. A third review then examined these fixes, see below.
 
 - Important, fixed: an older merged pull request could hide a newer open one, for example after the newer one was moved to another base and back. The merge view now also looks for a newer pull request after a merge. The card then updates and does not show CI of the newer pull request as CI of the merge.
 - Important, fixed with it: if the newer pull request was merged and its event was lost, every deletion was refused. The server now compares the branch on GitHub with the recorded merge and records the newer merge. That request is still refused, because the user has not seen those commits. The dialog then loads the newer merge and can delete it.
 - Minor, fixed: after a newer pull request was closed or moved, the merge view could name the merge but list unmerged commits.
-- Minor, fixed: a pull request from a fork in the same organization with the same branch name could block a deletion permanently. Lists now accept only a head in the same repository. That GitHub's filter returns such forks is inferred, not tested on GitHub.
+- Minor, fixed: a pull request from a fork in the same organization with the same branch name could block a deletion permanently. The searches for a pull request now accept only a head in the same repository. The check for open pull requests before a deletion still counted such a fork, until the third review. That GitHub's filter returns such forks is inferred, not tested on GitHub.
 - Minor, fixed: the deletion dialog did not load the branch again after `branch_not_ready`, `branch_in_use`, or `branch_has_new_commits` on a merged branch. It no longer offers to repeat a deletion that new commits refused.
 - Minor, open: the current merge is the one with the highest number, not the latest. An older pull request that is reopened and merged later can cause a wrong refusal.
 - Minor, open: the dialog does not say that another member created the branch while the member list is incomplete.
 
 Loading the merge view of a merged branch now needs up to two more GitHub requests, unless Refline has recorded its deletion. This includes the card, which reads it every 10 seconds while CI runs.
 
-Checks on 2026-12-26, with a fake GitHub and disposable databases:
+Checks of these fixes on 2026-12-26, with a fake GitHub and disposable databases:
 
 | Check | Result |
 | --- | --- |
@@ -209,6 +209,22 @@ Checks on 2026-12-26, with a fake GitHub and disposable databases:
 | `tests/domain-e2e.ps1` | Passed, 137 exchanges, 53 of 53 operations |
 
 The browser scenario covers deletion, but not the new refusals in the dialog. Those have component tests only.
+
+### Third independent review
+
+A separate reviewer read commit `974d97e` on 2026-12-26 and ran nothing. The review also covered steps 2 and 3 and the merge code and permissions as they were in that commit. It approved both parts with follow-ups. It found no critical or high defect, no deletion of unseen commits apart from the known short window, no double merge and no access across workspaces. Main compared all six findings with the code and agreed. They are fixed, and the fixes were not reviewed again.
+
+- Medium, fixed: an open pull request from a fork in the same organization with the same branch name still blocked every deletion. It no longer counts. If the list is too long to read, the deletion stops.
+- Medium, fixed: "CI passed." could stay in the merge dialog while a later check ran or failed, if a repository runs CI for the push and again for the pull request. The dialog now follows passed CI for two minutes after it opens a pull request or sees a new head. It does not do this for a pull request that was opened earlier.
+- Low, fixed: the deletion dialog blocked a branch that someone had pushed to and merged while the dialog was open. It now blocks only the head that the server refused, and says that the branch changed.
+- Low, fixed: when GitHub could not list pull requests, the merge view of a merged branch failed. It now shows the recorded merge, and waits at most 4 seconds for that list. A request limit or an expired sign-in is still reported.
+- Low, fixed: two tests of the pull request search no longer checked the branch name.
+- Low, fixed: one deletion could search GitHub for a merge twice.
+- Plausible, open: if a check suite of a merge commit starts after another one has passed, a task can move to Done too early. An open board does not read a passed result again.
+
+The reviewer did not examine live GitHub behavior, the Thai texts, or the dialogs in a browser.
+
+The same checks as after the second review passed again on 2026-12-26 with these fixes: 580 frontend tests, all Go and contract checks, `tests/foundation-smoke.ps1`, and `tests/domain-e2e.ps1` with 53 of 53 operations. The new dialog states still have component tests only.
 
 ### Open before production
 
@@ -271,4 +287,4 @@ Five low findings were fixed too. The one about a repeated request that returns 
 - Apply migrations 00014 and 00015 before deploying the new backend. Without 00015, recording a merge fails.
 - Delete one real branch, and send one real message to Discord and to Slack.
 - The live App has write access to Administration, Actions, Checks and Commit statuses. This design needs only read access to Checks and Commit statuses, and does not use Actions. Consider reducing them.
-- Step 1 was reviewed on 2026-12-23, but its fixes were not reviewed again. The merge code and permissions as they are now, and steps 2 and 3, still need an independent review.
+- Step 1 was reviewed on 2026-12-23, but its fixes were not reviewed again. The merge code and permissions, and steps 2 and 3, were reviewed on 2026-12-26 ([result](#third-independent-review)).

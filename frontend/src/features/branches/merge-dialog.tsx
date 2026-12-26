@@ -51,6 +51,8 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const [error,setError]=useState<Error|null>(null);
   const [stalled,setStalled]=useState(false);
   const [opened,setOpened]=useState(false);
+  // The pull request or its head is new, so GitHub can still add checks to a result that has passed.
+  const [recent,setRecent]=useState(false);
   // The head for which waiting for CI has ended.
   const [settledHead,setSettledHead]=useState<string|null>(null);
   const [pollError,setPollError]=useState<Error|null>(null);
@@ -77,7 +79,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const checks=state==='open'?view?.checks:null;
   const checksDenied=checks?.state==='unavailable'&&checks.denied;
   const head=view?.head_sha??null;
-  const starting=!!checks&&(checks.state==='none'||(checks.state==='unavailable'&&!checks.denied))&&settledHead!==head;
+  const starting=!!checks&&(checks.state==='none'||(checks.state==='unavailable'&&!checks.denied)||(recent&&checks.state==='passed'))&&settledHead!==head;
   const local=switchCommand(current);
 
   // Reading the view can discover a change made on GitHub, so the lists behind the dialog need it too.
@@ -109,6 +111,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         setError(old=>limited(old)?null:old);
         const previous=client.getQueryData<MergeView>(key.split('/'));
         const moved=previous?.head_sha!==next.head_sha;
+        if(moved)setRecent(true);
         if(!quick){
           if(moved)setNotice('merge.headChanged');
           client.setQueryData<MergeView>(key.split('/'),next);
@@ -161,14 +164,14 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
       await onChanged();
       if(change.path==='merge'&&action.status==='succeeded')client.setQueryData<MergeView>(queryKey,old=>old&&{...old,branch:result.branch,action,mergeability:'none',methods:[],changes:null,checks:null});
       else if(action.status==='unknown'||action.status==='pending')client.setQueryData<MergeView>(queryKey,old=>old&&{...old,branch:result.branch,action});
-      else{if(change.path==='pull-request'&&action.status==='succeeded')setOpened(true);setStalled(false);pause((await query.refetch()).error);}
+      else{if(change.path==='pull-request'&&action.status==='succeeded'){setOpened(true);setRecent(true);}setStalled(false);pause((await query.refetch()).error);}
     }catch(reason){
       // The API answers 4xx before it starts an attempt, so the next click is a new one.
       if(reason instanceof APIError&&reason.status<500){
         attempt.current=null;
         if(reason.status===409){
           setStalled(false);pause((await query.refetch()).error);
-          if(reason.code==='head_changed'){setNotice('merge.headChanged');return;}
+          if(reason.code==='head_changed'){setRecent(true);setNotice('merge.headChanged');return;}
         }
       }
       pause(reason);

@@ -100,7 +100,7 @@ See [PLANS.md](docs/PLANS.md) for the implementation sequence.
 
 ## Phase 10 — Merge through pull requests
 
-Steps 1 to 5 are implemented and verified with fake providers. No step is in production, because `main` does not contain Phase 10. Steps 1, 4 and 5 have had an independent review. The fixes from the step 1 review were not reviewed again, and steps 2 and 3 have had no review. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
+Steps 1 to 5 are implemented and verified with fake providers. No step is in production, because `main` does not contain Phase 10. All steps have had an independent review. The fixes from the last review on 2026-12-26 were not reviewed again. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
 
 ### Design and prerequisites
 
@@ -160,6 +160,7 @@ Implemented on 2026-12-25 and verified with fake providers only ([evidence](docs
 - [x] Authorized independent review (2026-12-25, reading only): no critical finding. The important finding and five minor ones are fixed, and the fixes were not reviewed again
 - [x] Show a merge in the dialog and on the card when a later pull request was closed
 - [x] Second independent review (2026-12-25, reading only): no critical finding. The important finding and three minor ones are fixed with tests ([result](docs/PHASE_10_REVIEW.md#second-independent-review)). The fixes were not reviewed again
+- [x] Third independent review (2026-12-26, reading only), of those fixes, steps 2 and 3 and the merge code: approved with follow-ups, no critical or high finding. All six findings are fixed with tests ([result](docs/PHASE_10_REVIEW.md#third-independent-review)). The fixes were not reviewed again
 - [ ] Decide on two open minor findings of the second review: a reopened older pull request that is merged last can cause a wrong refusal, because the merge with the highest number counts, and the dialog does not name the creator while the member list is incomplete
 - [ ] Decide on the last open minor finding of the first review: with more than 100 unmerged commits, the dialog lists the oldest 100
 - [ ] Delete one empty and one unmerged branch live
@@ -187,7 +188,7 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 
 - [x] Unit, integration, contract and browser tests with fake providers for each step
 - [x] Authorized independent review of deletion and webhook URL handling ([result](docs/PHASE_10_REVIEW.md))
-- [ ] Authorized independent review before production use: steps 2 and 3, the fixes from the step 1 review, and the merge code and permissions as they are now
+- [x] Authorized independent review before production use: steps 2 and 3, the fixes from the step 1 review, and the merge code and permissions (2026-12-26, commit `974d97e`, reading only, [result](docs/PHASE_10_REVIEW.md#third-independent-review))
 
 ### Merged status and automatic Done
 
@@ -198,6 +199,7 @@ Follow the [design](docs/superpowers/specs/2026-12-24-merged-status-design.md) a
 - [x] Pass the Go and frontend gates, foundation smoke and domain E2E
 - [x] Independent review: no critical finding. The three important findings and one minor one are fixed with tests
 - [ ] Decide on the deferred review findings: a failed board read can hide a stored CI result for 5 minutes, work in a secondary repository has no CI state, and `changed` can reveal a move in a repository that the member cannot read
+- [ ] Decide on a possible early move to Done: a check suite that starts after another one has passed is not awaited, so the task can move before all CI of the merge commit has finished
 - [ ] Create the App private key and store it in the backend's Vercel project (user only)
 - [ ] Subscribe the GitHub App to `Pull request`, `Check suite` and `Status` events
 - [ ] Verify passing, failing and re-run CI with a real merge in a test repository

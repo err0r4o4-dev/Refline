@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -62,11 +63,16 @@ func (a *API) PullRequest(ctx context.Context, token, owner, repo string, number
 	return pullRequest(item)
 }
 
-// merges reports whether a listed pull request is for exactly this head and base. The head filter of a list names an owner,
-// not a repository, so it can also match a fork in the same organization.
-func merges(item *gh.PullRequest, head, base string) bool {
+// from reports whether a listed pull request comes from this branch of the repository itself. The head filter of a list names
+// an owner, not a repository, so it can also match a fork in the same organization.
+func from(item *gh.PullRequest, head string) bool {
 	source := item.GetHead().GetRepo().GetID()
-	return source != 0 && source == item.GetBase().GetRepo().GetID() && item.GetHead().GetRef() == head && item.GetBase().GetRef() == base
+	return source != 0 && source == item.GetBase().GetRepo().GetID() && item.GetHead().GetRef() == head
+}
+
+// merges reports whether a listed pull request is for exactly this head and base.
+func merges(item *gh.PullRequest, head, base string) bool {
+	return from(item, head) && item.GetBase().GetRef() == base
 }
 
 // FindOpenPullRequest returns the open pull request for exactly this head and base. GitHub allows at most one.
@@ -190,27 +196,36 @@ func (a *API) MergePullRequest(ctx context.Context, token, owner, repo string, n
 	return result.GetSHA(), nil
 }
 
-// BranchInUse reports whether an open pull request merges the branch or merges into it.
+// BranchInUse reports whether an open pull request merges the branch or merges into it. A fork can merge into the branch,
+// but a branch of a fork with the same name is another branch.
 func (a *API) BranchInUse(ctx context.Context, token, owner, repo, branch string) (bool, error) {
 	client, err := a.as(token)
 	if err != nil {
 		return false, err
 	}
-	var found [2]bool
-	var errs [2]error
+	var target, source bool
+	var targetErr, sourceErr error
 	var group sync.WaitGroup
-	for i, options := range []gh.PullRequestListOptions{{Base: branch}, {Head: owner + ":" + branch}} {
-		options.State, options.ListOptions = "open", gh.ListOptions{PerPage: 1}
-		group.Go(func() {
-			items, _, err := client.PullRequests.List(ctx, owner, repo, &options)
-			found[i], errs[i] = len(items) > 0, failure(err)
-		})
-	}
+	group.Go(func() {
+		items, _, err := client.PullRequests.List(ctx, owner, repo, &gh.PullRequestListOptions{State: "open", Base: branch, ListOptions: gh.ListOptions{PerPage: 1}})
+		target, targetErr = len(items) > 0, failure(err)
+	})
+	group.Go(func() {
+		items, response, err := client.PullRequests.List(ctx, owner, repo, &gh.PullRequestListOptions{State: "open", Head: owner + ":" + branch, ListOptions: gh.ListOptions{PerPage: 100}})
+		if err != nil {
+			sourceErr = failure(err)
+			return
+		}
+		source = slices.ContainsFunc(items, func(item *gh.PullRequest) bool { return from(item, branch) })
+		if !source && response.NextPage != 0 {
+			sourceErr = apperr.ProviderUnavailable // The rest was not read, so the branch is not known to be unused.
+		}
+	})
 	group.Wait()
-	if errs[0] != nil {
-		return false, errs[0]
+	if targetErr != nil {
+		return false, targetErr
 	}
-	return found[0] || found[1], errs[1]
+	return target || source, sourceErr
 }
 
 // DeleteBranchRef deletes a branch. GitHub cannot make this depend on the current head, so callers check it just before.

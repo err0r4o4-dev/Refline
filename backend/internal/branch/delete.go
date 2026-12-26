@@ -124,7 +124,8 @@ func (s *MergeService) Delete(ctx context.Context, actor, id, key uuid.UUID, hea
 	if err != nil {
 		return ActionResult{}, false, err
 	}
-	if pull == nil {
+	searched := pull == nil
+	if searched {
 		if pull, err = s.missedMerge(ctx, b); err != nil {
 			return ActionResult{}, false, err
 		}
@@ -134,7 +135,7 @@ func (s *MergeService) Delete(ctx context.Context, actor, id, key uuid.UUID, hea
 		return ActionResult{}, false, err
 	}
 	present := current != ""
-	if pull != nil && present && current != pull.HeadSha {
+	if !searched && present && current != pull.HeadSha {
 		// A later pull request can use or have merged the newer commits, and its events can be lost as well.
 		if _, err := s.discover(ctx, b, pull); err != nil {
 			return ActionResult{}, false, err

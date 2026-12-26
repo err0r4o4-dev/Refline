@@ -40,7 +40,7 @@ type MergeView struct {
 	Checks *repository.Checks `json:"checks"`
 }
 
-// checksTimeout leaves time for the rest of the view when CI results are slow.
+// checksTimeout leaves time for the rest of the view when CI results, or pull requests after a merge, are slow.
 const checksTimeout = 4 * time.Second
 
 func pullRequests(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, branches ...uuid.UUID) (map[uuid.UUID]sqlc.PullRequest, error) {
@@ -143,6 +143,19 @@ func (s *MergeService) discover(ctx context.Context, b *subject, stored *sqlc.Pu
 	return &found, nil
 }
 
+// newer looks for a pull request after a recorded merge. The merge is true without an answer, so a list that is slow or
+// unavailable must not hide it.
+func (s *MergeService) newer(ctx context.Context, b *subject, merge *sqlc.PullRequest) (*repository.PullRequest, error) {
+	ctx, cancel := context.WithTimeout(ctx, checksTimeout)
+	defer cancel()
+	found, err := s.discover(ctx, b, merge)
+	if errors.Is(err, apperr.ProviderUnavailable) {
+		s.logger.Warn("newer pull request not read", "branch", b.row.ID)
+		return nil, nil
+	}
+	return found, err
+}
+
 func (s *MergeService) checks(ctx context.Context, b *subject, sha string) *repository.Checks {
 	ctx, cancel := context.WithTimeout(ctx, checksTimeout)
 	defer cancel()
@@ -166,7 +179,11 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 	}
 	// A merge does not end the search, because the branch can have a newer pull request.
 	if changes && b.row.Status == "created" && !b.row.DeletedAt.Valid && (stored == nil || stored.State != "open") {
-		found, err := s.discover(ctx, b, stored)
+		look := s.discover
+		if stored != nil && stored.State == "merged" {
+			look = s.newer
+		}
+		found, err := look(ctx, b, stored)
 		// Changes stay visible without the pull request permission.
 		if err != nil && !errors.Is(err, errPermission) {
 			return MergeView{}, err
