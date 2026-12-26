@@ -126,7 +126,16 @@ func (s *MergeService) reconcile(ctx context.Context, b *subject) error {
 // discover finds and records a pull request that was opened on GitHub when its webhook event did not arrive.
 // A closed one says nothing new about a branch that was merged.
 func (s *MergeService) discover(ctx context.Context, b *subject, stored *sqlc.PullRequest) (*repository.PullRequest, error) {
-	found, err := s.provider.LatestPullRequest(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName, b.row.BaseBranch)
+	found, err := s.latest(ctx, b)
+	return s.adopt(ctx, b, stored, found, err)
+}
+
+func (s *MergeService) latest(ctx context.Context, b *subject) (repository.PullRequest, error) {
+	return s.provider.LatestPullRequest(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName, b.row.BaseBranch)
+}
+
+// adopt records the answer of latest when it says something new about the branch.
+func (s *MergeService) adopt(ctx context.Context, b *subject, stored *sqlc.PullRequest, found repository.PullRequest, err error) (*repository.PullRequest, error) {
 	if errors.Is(err, apperr.ProviderNotFound) {
 		return nil, nil
 	}
@@ -144,16 +153,16 @@ func (s *MergeService) discover(ctx context.Context, b *subject, stored *sqlc.Pu
 }
 
 // newer looks for a pull request after a recorded merge. The merge is true without an answer, so a list that is slow or
-// unavailable must not hide it.
+// unavailable must not hide it. The limit covers only GitHub, so an answer at the last moment is still recorded.
 func (s *MergeService) newer(ctx context.Context, b *subject, merge *sqlc.PullRequest) (*repository.PullRequest, error) {
-	ctx, cancel := context.WithTimeout(ctx, checksTimeout)
+	limited, cancel := context.WithTimeout(ctx, checksTimeout)
 	defer cancel()
-	found, err := s.discover(ctx, b, merge)
+	found, err := s.latest(limited, b)
 	if errors.Is(err, apperr.ProviderUnavailable) {
 		s.logger.Warn("newer pull request not read", "branch", b.row.ID)
 		return nil, nil
 	}
-	return found, err
+	return s.adopt(ctx, b, merge, found, err)
 }
 
 func (s *MergeService) checks(ctx context.Context, b *subject, sha string) *repository.Checks {

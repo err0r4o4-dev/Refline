@@ -349,6 +349,7 @@ func TestBranchInUse(t *testing.T) {
 		"base of a fork":      {"[" + pullJSON(`{"base":{"ref":"feature/x","repo":{"id":101}},"head":{"ref":"y","sha":"`+headSHA+`","repo":{"id":202}}}`) + "]", "[]", 200, false, true, nil},
 		"head":                {"[]", "[" + pullJSON("") + "]", 200, false, true, nil},
 		"head of a fork":      {"[]", "[" + fork + "]", 200, false, false, nil},
+		"head of a lost fork": {"[]", "[" + pullJSON(`{"head":{"ref":"feature/x","sha":"`+headSHA+`","repo":null}}`) + "]", 200, false, false, nil},
 		"head behind a fork":  {"[]", "[" + fork + "," + pullJSON("") + "]", 200, true, true, nil},
 		"too many fork heads": {"[]", "[" + fork + "]", 200, true, false, apperr.ProviderUnavailable},
 		"unreadable":          {"[]", "[]", 500, false, false, apperr.ProviderUnavailable},

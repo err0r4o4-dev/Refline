@@ -109,7 +109,6 @@ func (p *fixturePullRequests) LatestPullRequest(ctx context.Context, _, _, _, he
 	defer p.lock.Unlock()
 	if p.slowLatest {
 		<-ctx.Done()
-		return repository.PullRequest{}, apperr.ProviderUnavailable
 	}
 	if p.latestErr != nil {
 		return repository.PullRequest{}, p.latestErr
@@ -770,6 +769,26 @@ func TestMergeServiceDisposable(t *testing.T) {
 		visible("unavailable")
 		f.pulls.slowLatest = true
 		visible("slow")
+		f.pulls.slowLatest = false
+		// An answer at the last moment must still be recorded.
+		late := f.branch(t)
+		f.open(t, late)
+		if result, err := f.merge(late); err != nil || result.Action.Status != "succeeded" {
+			t.Fatalf("merge = %+v, %v", result, err)
+		}
+		f.pulls.lock.Lock()
+		var head string
+		for _, pull := range f.pulls.pulls {
+			if pull.Number == f.pulls.next {
+				head = pull.HeadBranch
+			}
+		}
+		newer := f.pulls.add(head, "main").Number
+		f.pulls.slowLatest = true
+		f.pulls.lock.Unlock()
+		if view, err := f.service.View(f.ctx, f.viewer.id, late, true); err != nil || view.Branch.PullRequest.Number != newer || view.Branch.PullRequest.State != "open" {
+			t.Fatalf("late answer = %+v, %v", view, err)
+		}
 		f.pulls.slowLatest = false
 		// The client has to react to these.
 		for _, fault := range []error{apperr.ProviderRateLimited, auth.ErrGitHubAuthorization} {

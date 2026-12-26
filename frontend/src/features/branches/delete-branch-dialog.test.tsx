@@ -242,10 +242,9 @@ const refused=(code:string):Reply=>({status:409,body:{code,message:'refused'}});
 const pull=(edit:Partial<NonNullable<BranchOperation['pull_request']>>):BranchOperation=>({...branch,pull_request:{...branch.pull_request!,...edit}});
 
 it('deletes the head of a newer merge that the server found',async()=>{
-  posts=[refused('branch_has_new_commits'),result('succeeded')];
+  posts=[refused('branch_changed'),result('succeeded')];
   views=[view({branch:pull({number:8,head_sha:moved}),head_sha:moved,changes:null})];
   await click('Delete branch');
-  // The commits of the first request are merged by now, so only the change is worth a message.
   expect(screen.getByRole('alert').textContent).toContain('changed on GitHub');
   await click('Delete branch');
   expect(bodyOf(1)).toEqual({head_sha:moved});
@@ -255,13 +254,24 @@ it('deletes the head of a newer merge that the server found',async()=>{
 it('can delete a branch that was pushed to and merged while its unmerged commits were on screen',async()=>{
   await unmerged([view(),view({branch:pull({number:8,head_sha:moved}),head_sha:moved,changes:null})]);
   type('fix/024-login');
-  posts=[refused('branch_has_new_commits'),result('succeeded')];
+  posts=[refused('branch_changed'),result('succeeded')];
   await click('Delete branch');
   expect(screen.getByText(/already merged into main/)).toBeTruthy();
   expect(screen.getByRole('alert').textContent).toContain('changed on GitHub');
   expect(button()?.disabled).toBe(false);
   await click('Delete branch');
   expect(bodyOf(1)).toEqual({head_sha:moved});
+});
+
+it('offers no deletion when the server finds an older merge behind unmerged commits',async()=>{
+  // The branch still has the commits that were on screen, so the head of the merge would be refused as well.
+  await unmerged([view({head_sha:moved}),view({branch,changes:null})]);
+  type('fix/024-login');
+  posts=[refused('branch_has_new_commits')];
+  await click('Delete branch');
+  expect(bodyOf(0).head_sha).toBe(moved);
+  expect(screen.getByRole('alert').textContent).toContain('commits that were not merged');
+  expect(button()?.disabled).toBe(true);
 });
 
 it.each([

@@ -555,7 +555,7 @@ export interface paths {
         put?: never;
         /**
          * Delete a branch on GitHub
-         * @description Explicit user action. When commits would be lost, or cannot be counted, confirm_name is required (unmerged_commits). Refused when the head differs from head_sha (branch_changed, or branch_has_new_commits after a merge), the branch is the default branch (default_branch) or an open pull request uses it (branch_in_use). A branch that is already gone is recorded as deleted. An uncertain provider result is persisted and never repeated automatically.
+         * @description Explicit user action. When commits would be lost, or cannot be counted, confirm_name is required (unmerged_commits). Refused when the head differs from head_sha (branch_changed), when a merged branch has commits that were not merged (branch_has_new_commits), the branch is the default branch (default_branch) or an open pull request uses it (branch_in_use). A branch that is already gone is recorded as deleted. An uncertain provider result is persisted and never repeated automatically.
          */
         post: operations["deleteBranch"];
         delete?: never;

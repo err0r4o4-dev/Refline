@@ -53,6 +53,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const [opened,setOpened]=useState(false);
   // The pull request or its head is new, so GitHub can still add checks to a result that has passed.
   const [recent,setRecent]=useState(false);
+  const [shownHead,setShownHead]=useState<string|null>(null);
   // The head for which waiting for CI has ended.
   const [settledHead,setSettledHead]=useState<string|null>(null);
   const [pollError,setPollError]=useState<Error|null>(null);
@@ -79,6 +80,11 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const checks=state==='open'?view?.checks:null;
   const checksDenied=checks?.state==='unavailable'&&checks.denied;
   const head=view?.head_sha??null;
+  // Every way of reading the view can bring a new head: following, a refused merge or a retry.
+  if(head&&head!==shownHead){
+    setShownHead(head);
+    if(shownHead)setRecent(true);
+  }
   const starting=!!checks&&(checks.state==='none'||(checks.state==='unavailable'&&!checks.denied)||(recent&&checks.state==='passed'))&&settledHead!==head;
   const local=switchCommand(current);
 
@@ -111,7 +117,6 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         setError(old=>limited(old)?null:old);
         const previous=client.getQueryData<MergeView>(key.split('/'));
         const moved=previous?.head_sha!==next.head_sha;
-        if(moved)setRecent(true);
         if(!quick){
           if(moved)setNotice('merge.headChanged');
           client.setQueryData<MergeView>(key.split('/'),next);
@@ -146,6 +151,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
     // The attempt has a final result, so the next click is a new one.
     attempt.current=null;
     if(data.action.status==='failed')setError(failure(data.action.error_code));
+    else if(data.action.kind==='open_pr'){setOpened(true);setRecent(true);}
   }
 
   async function submit(change:Change) {
@@ -171,7 +177,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         attempt.current=null;
         if(reason.status===409){
           setStalled(false);pause((await query.refetch()).error);
-          if(reason.code==='head_changed'){setRecent(true);setNotice('merge.headChanged');return;}
+          if(reason.code==='head_changed'){setNotice('merge.headChanged');return;}
         }
       }
       pause(reason);

@@ -160,7 +160,8 @@ Implemented on 2026-12-25 and verified with fake providers only ([evidence](docs
 - [x] Authorized independent review (2026-12-25, reading only): no critical finding. The important finding and five minor ones are fixed, and the fixes were not reviewed again
 - [x] Show a merge in the dialog and on the card when a later pull request was closed
 - [x] Second independent review (2026-12-25, reading only): no critical finding. The important finding and three minor ones are fixed with tests ([result](docs/PHASE_10_REVIEW.md#second-independent-review)). The fixes were not reviewed again
-- [x] Third independent review (2026-12-26, reading only), of those fixes, steps 2 and 3 and the merge code: approved with follow-ups, no critical or high finding. All six findings are fixed with tests ([result](docs/PHASE_10_REVIEW.md#third-independent-review)). The fixes were not reviewed again
+- [x] Third independent review (2026-12-26, reading only), of those fixes, steps 2 and 3 and the merge code: approved with follow-ups, no critical or high finding. All six findings are fixed with tests ([result](docs/PHASE_10_REVIEW.md#third-independent-review))
+- [x] Fourth independent review (2026-12-26, commit `27f527e`, reading only), of the fixes from the third review: approved with follow-ups, no finding above low. All three findings are fixed with tests ([result](docs/PHASE_10_REVIEW.md#fourth-independent-review)). The fixes were not reviewed again
 - [ ] Decide on two open minor findings of the second review: a reopened older pull request that is merged last can cause a wrong refusal, because the merge with the highest number counts, and the dialog does not name the creator while the member list is incomplete
 - [ ] Decide on the last open minor finding of the first review: with more than 100 unmerged commits, the dialog lists the oldest 100
 - [ ] Delete one empty and one unmerged branch live

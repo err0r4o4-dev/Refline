@@ -212,7 +212,7 @@ The browser scenario covers deletion, but not the new refusals in the dialog. Th
 
 ### Third independent review
 
-A separate reviewer read commit `974d97e` on 2026-12-26 and ran nothing. The review also covered steps 2 and 3 and the merge code and permissions as they were in that commit. It approved both parts with follow-ups. It found no critical or high defect, no deletion of unseen commits apart from the known short window, no double merge and no access across workspaces. Main compared all six findings with the code and agreed. They are fixed, and the fixes were not reviewed again.
+A separate reviewer read commit `974d97e` on 2026-12-26 and ran nothing. The review also covered steps 2 and 3 and the merge code and permissions as they were in that commit. It approved both parts with follow-ups. It found no critical or high defect, no deletion of unseen commits apart from the known short window, no double merge and no access across workspaces. Main compared all six findings with the code and agreed. They are fixed. A fourth review then examined the fixes, see below.
 
 - Medium, fixed: an open pull request from a fork in the same organization with the same branch name still blocked every deletion. It no longer counts. If the list is too long to read, the deletion stops.
 - Medium, fixed: "CI passed." could stay in the merge dialog while a later check ran or failed, if a repository runs CI for the push and again for the pull request. The dialog now follows passed CI for two minutes after it opens a pull request or sees a new head. It does not do this for a pull request that was opened earlier.
@@ -225,6 +225,18 @@ A separate reviewer read commit `974d97e` on 2026-12-26 and ran nothing. The rev
 The reviewer did not examine live GitHub behavior, the Thai texts, or the dialogs in a browser.
 
 The same checks as after the second review passed again on 2026-12-26 with these fixes: 580 frontend tests, all Go and contract checks, `tests/foundation-smoke.ps1`, and `tests/domain-e2e.ps1` with 53 of 53 operations. The new dialog states still have component tests only.
+
+### Fourth independent review
+
+A separate reviewer read the fixes of the third review (commit `27f527e`) on 2026-12-26 and ran nothing. It approved them with follow-ups and found no critical, high or medium defect. It found three low defects that these fixes had introduced. Main compared them with the code and agreed. All three are fixed, and the tests for each fix failed first. These latest fixes were not reviewed again.
+
+- Low, fixed: if the server found an older merge behind commits that were not merged, the deletion dialog said that the branch had changed and offered a deletion that was always refused. The server used one code for two situations. `branch_changed` now means that the user saw an old head, also when everything on the branch is merged or the branch is gone. `branch_has_new_commits` now means only that the branch has commits that the merge does not cover, and the dialog then offers no deletion.
+- Low, fixed: the merge dialog did not follow passed CI after an unconfirmed opening was confirmed, after GitHub refused an old head, or when another reading brought a new head. Every new head that the dialog loads now starts the two minutes.
+- Low, fixed: the limit of 4 seconds in the merge view of a merged branch also covered the database. A late answer from GitHub, or a wait for the branch lock, could fail the view. The limit now covers only GitHub.
+
+If GitHub refuses the list of pull requests with another client error, such as 422, the merge view of a merged branch still fails. If someone merges the refused commits in the moment before the dialog reads the branch again, the dialog must be opened again before it can delete the branch.
+
+The checks passed again on 2026-12-26 with these fixes: 585 frontend tests, all Go and contract checks, the integration tests, `tests/foundation-smoke.ps1`, and `tests/domain-e2e.ps1` with 137 exchanges and 53 of 53 operations. The OpenAPI contract changed only in the description of the deletion. The new dialog states have component tests only.
 
 ### Open before production
 

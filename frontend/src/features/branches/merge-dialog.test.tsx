@@ -549,7 +549,10 @@ it('stops following passed CI of a new pull request after two minutes',async()=>
   posts=[{status:201,body:result('open_pr','succeeded',pull)}];
   views=[{body:open}];
   await click('Open pull request');
-  for(let i=0;i<13;i++)await pass(10000);
+  const started=fetcher.mock.calls.length;
+  await pass(10000);
+  expect(fetcher).toHaveBeenCalledTimes(started+1);
+  for(let i=0;i<12;i++)await pass(10000);
   const stopped=fetcher.mock.calls.length;
   await pass(60000);
   expect(fetcher).toHaveBeenCalledTimes(stopped);
@@ -561,6 +564,37 @@ it('follows CI that has passed for a head pushed while the dialog is open',async
   views=[{body:{...open,head_sha:next}}];
   await pass(10000);
   await until(()=>!!screen.queryByText('CI passed.'));
+  views=[{body:{...open,head_sha:next,checks:failedChecks}}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
+  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+});
+
+it('follows CI that has passed after an unconfirmed opening is confirmed',async()=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show(none);
+  posts=[{status:202,body:result('open_pr','unknown',null,'github_outcome_unknown')}];
+  await click('Open pull request');
+  views=[{body:{...open,action:result('open_pr','succeeded',pull).action}}];
+  await click('Check status');
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+  views=[{body:{...open,checks:failedChecks}}];
+  await pass(10000);
+  await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
+  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+});
+
+it.each<[string,Reply]>([
+  ['Refline refused the old head',{status:409,body:{code:'head_changed',message:'The branch has new commits'}}],
+  ['GitHub refused the old head',{body:result('merge','failed',pull,'head_changed')}],
+  ['another refusal loaded the new head',{status:409,body:{code:'state_changed',message:'State changed'}}],
+])('follows CI that has passed for a new head after %s',async(_,refusal)=>{
+  vi.useFakeTimers({toFake:['setInterval','clearInterval','Date']});
+  await show(open);
+  posts=[refusal];
+  views=[{body:{...open,head_sha:next}}];
+  await click('Merge into main');
+  expect(screen.getByText('CI passed.')).toBeTruthy();
   views=[{body:{...open,head_sha:next,checks:failedChecks}}];
   await pass(10000);
   await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));

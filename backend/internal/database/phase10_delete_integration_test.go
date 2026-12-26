@@ -153,8 +153,9 @@ func TestBranchDeletionDisposable(t *testing.T) {
 		if _, _, err := f.service.Delete(f.ctx, f.member.id, id, uuid.New(), "main", ""); !errors.Is(err, apperr.ErrInvalid) {
 			t.Fatal(err)
 		}
+		// Everything on the branch is merged, so only the head that the user saw is old.
 		_, _, err = f.service.Delete(f.ctx, f.member.id, id, uuid.New(), refSHA, "")
-		wantCode(t, err, "branch_has_new_commits")
+		wantCode(t, err, "branch_changed")
 		setRef(id, refSHA)
 		_, err = remove(id)
 		wantCode(t, err, "branch_has_new_commits")
@@ -367,6 +368,16 @@ func TestBranchDeletionDisposable(t *testing.T) {
 		}
 	})
 
+	t.Run("a merged branch that is gone can be recorded after an old head was refused", func(t *testing.T) {
+		id := merged(t)
+		setRef(id, "")
+		_, _, err := f.service.Delete(f.ctx, f.member.id, id, uuid.New(), refSHA, "")
+		wantCode(t, err, "branch_changed")
+		if result, err := remove(id); err != nil || result.Action.Status != "succeeded" || f.pulls.deletes != 0 || f.events(id, "branch.deleted") != 1 {
+			t.Fatalf("delete = %+v, %v", result, err)
+		}
+	})
+
 	// store records a pull request that GitHub added last, as an earlier event reported it.
 	store := func(id uuid.UUID, state string) {
 		f.exec(`INSERT INTO pull_requests(id,workspace_id,branch_id,repository_id,number,state,head_sha,provider_updated_at)
@@ -414,7 +425,7 @@ func TestBranchDeletionDisposable(t *testing.T) {
 			setRef(id, refSHA)
 			// The dialog still shows the first merge, so the user has not seen the commits of the second one.
 			_, err := remove(id)
-			wantCode(t, err, "branch_has_new_commits")
+			wantCode(t, err, "branch_changed")
 			kept(t, id)
 			if single, err := f.creation.Get(f.ctx, f.viewer.id, id); err != nil || single.PullRequest.Number != number || single.PullRequest.HeadSHA != refSHA {
 				t.Fatalf("branch = %+v, %v", single.PullRequest, err)

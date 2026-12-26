@@ -148,6 +148,10 @@ func (s *MergeService) Delete(ctx context.Context, actor, id, key uuid.UUID, hea
 	if pull != nil {
 		moved = errNewCommits
 	}
+	if pull != nil && pull.HeadSha != head && (!present || current == pull.HeadSha) {
+		// Everything on the branch is merged. Only the head that the user saw is old.
+		return ActionResult{}, false, errBranchChanged
+	}
 	if (present && current != head) || (pull != nil && pull.HeadSha != head) {
 		return ActionResult{}, false, moved
 	}
