@@ -110,6 +110,26 @@ func (s *MergeService) reconcile(ctx context.Context, b *subject) error {
 		if head == "" {
 			o.status = "succeeded"
 		}
+	case "restore":
+		head, err := s.head(ctx, b)
+		if err != nil {
+			return err
+		}
+		if head == "" {
+			break
+		}
+		// Someone can have pushed after the restore. A branch without the commit may still have been restored before it moved,
+		// so this is not the same as a refusal.
+		restored := head == action.ExpectedSha.String
+		if !restored {
+			if restored, err = s.provider.ContainsCommit(ctx, b.target.Token, b.owner(), b.repo(), head, action.ExpectedSha.String); err != nil {
+				return err
+			}
+		}
+		o = outcome{status: "succeeded"}
+		if !restored {
+			o = outcome{status: "failed", code: "restore_unconfirmed"}
+		}
 	default:
 		return nil
 	}

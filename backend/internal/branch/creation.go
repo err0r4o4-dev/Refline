@@ -87,6 +87,8 @@ type Operation struct {
 	// PullRequest is the open pull request of the branch, or else a merged one, or else the newest.
 	PullRequest *PullRequestView `json:"pull_request"`
 	DeletedAt   *time.Time       `json:"deleted_at"`
+	// RestorableSHA is the commit at which a deleted branch can be restored, if it is certain.
+	RestorableSHA *string `json:"restorable_sha"`
 	// TaskArchived means that the branch cannot be changed here until its task is restored.
 	TaskArchived bool `json:"task_archived"`
 }
@@ -113,7 +115,7 @@ func branchView(row sqlc.Branch, archived bool, owner, repo string, pulls map[uu
 	}
 	if row.DeletedAt.Valid {
 		at := row.DeletedAt.Time.UTC()
-		item.DeletedAt = &at
+		item.DeletedAt, item.RestorableSHA = &at, textPointer(row.DeletedSha)
 	}
 	return item
 }

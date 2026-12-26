@@ -190,6 +190,12 @@ See the [design](superpowers/specs/2026-12-26-restore-archived-tasks-design.md) 
 
 No migration. Release the API before the frontend. An older API ignores `archived=true` and would show active tasks in the Archived view. Undo in the reverse order.
 
+## Restore a deleted branch (2026-12-26)
+
+See the [design](superpowers/specs/2026-12-26-restore-deleted-branch-design.md) and the [plan](superpowers/plans/2026-12-26-restore-deleted-branch.md).
+
+Release migration 00020 first, then the API, then the frontend. The migration sets the last commit of merged branches that were deleted earlier. Undo in the reverse order. Before undoing the migration, resolve pending and unknown restores as described in [DATABASE](DATABASE.md).
+
 ## Review focus
 
 | Risk | Owning phase and test |

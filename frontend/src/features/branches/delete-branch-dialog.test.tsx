@@ -12,7 +12,7 @@ type MergeView=components['schemas']['MergeView'];
 type Reply={status?:number;body:unknown}|Error;
 
 const head='1'.repeat(40);
-const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,task_archived:false,
+const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,restorable_sha:null,task_archived:false,
   pull_request:{number:7,state:'merged',head_sha:head,html_url:'https://github.com/acme/api/pull/7',merged_at:'2026-12-21T00:00:00Z',merged_by:'user'}};
 const result=(status:Result['action']['status'],error_code:string|null=null):Reply=>({body:{action:{id:'action',kind:'delete',status,error_code},branch} satisfies Result});
 let posts:Reply[],views:Reply[];
@@ -145,7 +145,7 @@ it('asks for the name when commits would be lost and shows the last commit after
   await unmerged([view()]);
   expect(screen.getByText(/^2 commits are not in main/)).toBeTruthy();
   expect(screen.getByText('Add login')).toBeTruthy();
-  expect(screen.getByText('Refline cannot restore the branch.')).toBeTruthy();
+  expect(screen.getByText(/^You can try to restore it here/)).toBeTruthy();
   for(const value of ['','fix/024','FIX/024-LOGIN','fix/024-login ']){type(value);expect(button()?.disabled).toBe(true);}
   fireEvent.submit(field().form!);
   expect(deletes()).toHaveLength(0);

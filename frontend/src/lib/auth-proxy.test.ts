@@ -206,12 +206,13 @@ it('forwards the CI check of merged tasks as POST only',async()=>{
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
-it('forwards branch deletion and the notification settings of known providers only',async()=>{
+it('forwards branch deletion, restoring and the notification settings of known providers only',async()=>{
   const id='019abc00-0000-7000-8000-000000000002';
   const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response('{}',{status:200,headers:{'content-type':'application/json'}}));
-  const send=async(method:string,path:string)=>(await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/${path}`,{method,headers:{'idempotency-key':id},...(method==='PUT'||path.endsWith('/delete')?{body:'{}'}:{})}),path.split('/'),origin,fetcher)).status;
+  const send=async(method:string,path:string)=>(await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/${path}`,{method,headers:{'idempotency-key':id},...(method==='PUT'||method==='POST'&&/\/(delete|restore)$/.test(path)?{body:'{}'}:{})}),path.split('/'),origin,fetcher)).status;
   expect(await send('POST',`branches/${id}/delete`)).toBe(200);
   expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('idempotency-key')).toBe(id);
+  expect(await send('POST',`branches/${id}/restore`)).toBe(200);
   const base=`workspaces/${id}/notifications`;
   expect(await send('GET',base)).toBe(200);
   for(const provider of ['discord','slack']){
@@ -219,7 +220,7 @@ it('forwards branch deletion and the notification settings of known providers on
     expect(await send('POST',`${base}/${provider}/test`)).toBe(200);
     expect(await send('DELETE',`${base}/${provider}`)).toBe(200);
   }
-  expect(fetcher).toHaveBeenCalledTimes(8);
-  for(const [method,path] of [['DELETE',`branches/${id}/delete`],['POST',base],['GET',`${base}/discord`],['PUT',`${base}/teams`]])expect(await send(method,path)).toBeGreaterThanOrEqual(400);
-  expect(fetcher).toHaveBeenCalledTimes(8);
+  expect(fetcher).toHaveBeenCalledTimes(9);
+  for(const [method,path] of [['DELETE',`branches/${id}/delete`],['GET',`branches/${id}/restore`],['POST',base],['GET',`${base}/discord`],['PUT',`${base}/teams`]])expect(await send(method,path)).toBeGreaterThanOrEqual(400);
+  expect(fetcher).toHaveBeenCalledTimes(9);
 });

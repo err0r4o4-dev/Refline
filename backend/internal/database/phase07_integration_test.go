@@ -25,8 +25,12 @@ type fixtureBranchRefs struct {
 	loseResponse bool
 	reject       bool
 	limited      bool
-	onLookup     func()
-	onCreate     func()
+	forbidden    bool // A rule refuses the name.
+	// missingCommit refuses a new branch, because GitHub no longer has its commit.
+	missingCommit bool
+	contained     func() (bool, error) // Whether a branch that moved still has the restored commit. Nil means no.
+	onLookup      func()
+	onCreate      func()
 }
 
 func (p *fixtureBranchRefs) BranchRef(_ context.Context, _, owner, repo, name string) (string, error) {
@@ -66,7 +70,7 @@ func (p *fixtureBranchRefs) CreateBranchRef(_ context.Context, _, owner, repo, n
 		return "", apperr.ProviderDenied
 	}
 	key := owner + "/" + repo + "/" + name
-	if p.refs[key] != "" {
+	if p.refs[key] != "" || p.missingCommit || p.forbidden {
 		return "", apperr.ProviderRejected
 	}
 	p.refs[key] = sha

@@ -47,6 +47,7 @@ const resourceMethods=new Map([
   ['branches/:id/merge',['GET','POST']],
   ['branches/:id/pull-request',['POST']],
   ['branches/:id/delete',['POST']],
+  ['branches/:id/restore',['POST']],
   ['workspaces/:id/notifications',['GET']],
   ['workspaces/:id/notifications/discord',['PUT','DELETE']],
   ['workspaces/:id/notifications/slack',['PUT','DELETE']],

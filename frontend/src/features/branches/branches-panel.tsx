@@ -15,6 +15,7 @@ import { usePages } from '@/lib/use-pages';
 import type { PanelProps,Repository } from '../auth/api';
 import { BranchOperations,type BranchOperation } from './branch-operation';
 import { DeleteBranchDialog } from './delete-branch-dialog';
+import { RestoreBranchDialog } from './restore-branch-dialog';
 
 type RemoteBranch=components['schemas']['RemoteBranch'];
 
@@ -41,6 +42,7 @@ function ReflineBranches({workspaceId,profile,onProfile,role,repository}:PanelPr
   const t=useT();
   const client=useQueryClient();
   const [deleting,setDeleting]=useState<{branch:BranchOperation;creator?:string}|null>(null);
+  const [restoring,setRestoring]=useState<BranchOperation|null>(null);
   const user=profile.user.id,writable=role!=='viewer';
   // A hint only: without an answer, or beyond this page, GitHub itself refuses and the dialog explains it.
   const guarded=usePages<RemoteBranch>(['remote-branches',user,repository.id,{protected:true}],`repositories/${repository.id}/remote-branches?protected=true&limit=100`,writable);
@@ -48,8 +50,9 @@ function ReflineBranches({workspaceId,profile,onProfile,role,repository}:PanelPr
     await Promise.all([['branch-operations',user,workspaceId],['activity',user,workspaceId],['remote-branches',user,repository.id]].map(queryKey=>client.invalidateQueries({queryKey})));
   }
   return <>
-    <BranchOperations path={`workspaces/${workspaceId}/branches?repository_id=${encodeURIComponent(repository.id)}`} queryKey={['branch-operations',user,workspaceId,'workspace',repository.id]} workspaceId={workspaceId} userId={user} repositories={[repository]} emptyMessage={t('branches.refline.none')} taskHref={task=>`/workspaces/${workspaceId}/board?task=${encodeURIComponent(task)}`} canWrite={writable} protectedNames={guarded.items.map(item=>item.name)} onDelete={(branch,creator)=>setDeleting({branch,creator})}/>
+    <BranchOperations path={`workspaces/${workspaceId}/branches?repository_id=${encodeURIComponent(repository.id)}`} queryKey={['branch-operations',user,workspaceId,'workspace',repository.id]} workspaceId={workspaceId} userId={user} repositories={[repository]} emptyMessage={t('branches.refline.none')} taskHref={task=>`/workspaces/${workspaceId}/board?task=${encodeURIComponent(task)}`} canWrite={writable} protectedNames={guarded.items.map(item=>item.name)} onDelete={(branch,creator)=>setDeleting({branch,creator})} onRestore={setRestoring}/>
     {deleting&&<DeleteBranchDialog branch={deleting.branch} creator={deleting.creator} profile={profile} onProfile={onProfile} onChanged={refresh} onDismiss={()=>setDeleting(null)}/>}
+    {restoring&&<RestoreBranchDialog branch={restoring} profile={profile} onProfile={onProfile} onChanged={refresh} onDismiss={()=>setRestoring(null)}/>}
   </>;
 }
 

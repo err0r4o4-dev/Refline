@@ -17,7 +17,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
   const socket=new WebSocket(tabs.find(tab=>tab.type==='page').webSocketDebuggerUrl);
   await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject;});
   let id=0,loginName='',interceptError;
-  const requests=new Map(),branchPosts=[],pullPosts=[],deletePosts=[],pageReads=[];
+  const requests=new Map(),branchPosts=[],pullPosts=[],deletePosts=[],restorePosts=[],pageReads=[];
   const send=(method,params={})=>new Promise((resolve,reject)=>{
     const requestId=++id;
     const timer=setTimeout(()=>{requests.delete(requestId);reject(Error(`Browser command timed out: ${method}`));},10000);
@@ -48,6 +48,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
       if(request.method==='POST'&&request.url.startsWith(`${origin}/api/v1/tasks/`)&&new URL(request.url).pathname.endsWith('/branches'))branchPosts.push(request.url);
       if(request.method==='POST'&&/\/api\/v1\/branches\/[^/]+\/(pull-request|merge)$/.test(new URL(request.url).pathname))pullPosts.push(request.url);
       if(request.method==='POST'&&/\/api\/v1\/branches\/[^/]+\/delete$/.test(new URL(request.url).pathname))deletePosts.push(request.url);
+      if(request.method==='POST'&&/\/api\/v1\/branches\/[^/]+\/restore$/.test(new URL(request.url).pathname))restorePosts.push(request.url);
     }
   };
   const evaluate=async expression=>{
@@ -342,12 +343,13 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     const cardOf=name=>`[...document.querySelectorAll('.branch-operation')].find(item=>item.innerText.includes('${name}'))`;
     const targetOf=name=>`[...(${cardOf(name)})?.querySelectorAll('button')??[]].find(item=>['Delete branch','ลบ branch'].includes(item.textContent.trim()))`;
     const guarded=targetOf('fix/006-guarded'),target=targetOf('fix/005-page');
-    const openPage=async()=>{
+    const openCreated=async button=>{
       await navigate(`${workspace}/branches`);
       await waitFor("!!document.querySelector('#branches-tab-refline')");
       await evaluate("document.querySelector('#branches-tab-refline').click();true");
-      await waitFor(`!!(${target})&&(${guarded})?.disabled`);
+      await waitFor(`!!(${button})`);
     };
+    const openPage=()=>openCreated(`(${target})&&(${guarded})?.disabled`);
     for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
       await size(width,height,mobile);await setLocale(locale);
       await openPage();
@@ -378,6 +380,38 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await click('Done');
     await waitFor(`!${openDialog}&&(${cardOf('fix/005-page')})?.innerText.includes('Deleted')&&!(${target})`);
     await shot('branches-page-deleted');
+    const recover=`[...(${cardOf('fix/005-page')})?.querySelectorAll('button')??[]].find(item=>['Restore branch','กู้คืน branch'].includes(item.textContent.trim()))`;
+    for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
+      await size(width,height,mobile);await setLocale(locale);
+      await openCreated(recover);
+      await evaluate(`(${recover}).scrollIntoView({block:'center'});(${recover}).click();true`);
+      await waitFor(`!!${openDialog}?.innerText.includes('fix/005-page')`);
+      for(const theme of ['light','dark']) {
+        await setTheme(theme);await delay(250);
+        assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: restore dialog overflows`);
+        await shot(`restore-dialog-${name}-${locale}-${theme}`);
+      }
+      await press('Escape',27);
+      await waitFor(`!${openDialog}`);
+    }
+    await size(1280,800,false);await setLocale('en');
+    await openCreated(recover);
+    await checkMotion(`(${recover}).click()`,'.merge-dialog');
+    await evaluate(`(${recover}).focus();true`);
+    await press('Enter',13,'\r');
+    await dialogSays('This creates the branch on GitHub again');
+    await press('Escape',27);
+    await waitFor(`!${openDialog}`);
+    assert.ok(await evaluate(`document.activeElement===${recover}`),'focus must return to the restore button');
+    assert.equal(restorePosts.length,0,'Opening the dialog must not restore');
+    await evaluate(`(${recover}).click();true`);
+    await dialogSays('This creates the branch on GitHub again');
+    await evaluate(`(()=>{const target=${openDialog}.querySelector('[type=submit]');target.click();target.click();return true})()`);
+    await dialogSays('The branch was restored on GitHub.');
+    assert.equal(restorePosts.length,1,'Double click must submit exactly one restore');
+    await shot('restore-dialog-done');
+    await click('Done');
+    await waitFor(`!${openDialog}&&(${cardOf('fix/005-page')})?.innerText.includes('Created')&&!!(${target})&&!(${recover})`);
     await ahead(1);
   }
   // A branch with unmerged commits needs its typed name. An empty one does not.
@@ -775,7 +809,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor(`!(${titleButton('Browser domain updated')})`);
     await restoreArchived('Browser domain updated');
     if(optInWorkspaceId) await optInGitHubManagement();
-    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive/restore, AI suggestion, reviewed branch, pull request, conflict, merge, branch deletion with and without unmerged commits, deletion from the Branches page and a protected branch, notification settings, duplicate click, uncertain result and viewer denial');
+    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive/restore, AI suggestion, reviewed branch, pull request, conflict, merge, branch deletion with and without unmerged commits, deletion from the Branches page, restoring and a protected branch, notification settings, duplicate click, uncertain result and viewer denial');
   } finally {
     try {await send('Browser.close');} finally {socket.close();}
   }

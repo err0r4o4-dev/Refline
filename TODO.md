@@ -173,7 +173,7 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 - [x] Let Owner/Admin add a Discord or Slack webhook URL in Settings, stored encrypted and masked, with a test button
 - [x] Notify on selected events (merged, conflict, CI failed), off by default, with limited retries that never block a merge
 - [x] Reject webhook destinations other than Discord and Slack
-- [ ] Subscribe the GitHub App to `Check suite` events, apply migrations 00012 to 00019 before deploying, and send a live test to Discord and Slack
+- [ ] Subscribe the GitHub App to `Check suite` events, apply migrations 00012 to 00020 before deploying, and send a live test to Discord and Slack
 
 ### UI and API audit follow-up (2026-12-24)
 
@@ -289,8 +289,15 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
   - [x] A deletion that a GitHub rule refuses says so, also in the task
   - [ ] Check a protected branch and a ruleset on the real GitHub
   - [ ] Release the API before the frontend
-- [ ] Restore a deleted branch (extends R16). See the [design](docs/superpowers/specs/2026-12-26-restore-deleted-branch-design.md)
-  - [ ] Approve the design, including its proposed items
+- [ ] Restore a deleted branch (extends R16). See the [design](docs/superpowers/specs/2026-12-26-restore-deleted-branch-design.md), the [plan](docs/superpowers/plans/2026-12-26-restore-deleted-branch.md) and the [evidence](docs/PHASE_10_REVIEW.md#restoring-a-deleted-branch-2026-12-26)
+  - [x] Approve the design, including its proposed items (approved by the user on 2026-12-26)
+  - [x] Migration 00020 stores the commit of a deletion and lets a restore hold the name
+  - [x] The API restores a branch once, at the commit it had, and never overwrites a branch on GitHub
+  - [x] The task and the Branches page offer Restore branch, in English and Thai
+  - [x] Independent review (2026-12-26, reading only): no critical finding. The four important ones are fixed with tests. The fixes were not reviewed again. See the [evidence](docs/PHASE_10_REVIEW.md#independent-review-of-the-restore-2026-12-26)
+  - [x] After a lost answer, a branch that has the restored commit in its history counts as restored (decided by the user on 2026-12-26)
+  - [ ] Restore one merged and one unmerged branch live
+  - [ ] Release in the order migration 00020, API, frontend
 - [ ] Support Markdown and checklists in the task description, with sanitized output to prevent XSS (extends R05)
 - [ ] Import GitHub Issues as tasks, limited to a one-way, one-time import of the issues a member selects. Link each task to its issue and prevent duplicates. Two-way sync is out of scope. Needs the GitHub App permission Issues read, approved by every installation owner
 

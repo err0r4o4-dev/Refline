@@ -335,6 +335,38 @@ func TestDeleteBranchRef(t *testing.T) {
 	}
 }
 
+func TestContainsCommit(t *testing.T) {
+	base := strings.Repeat("a", 40)
+	contains := func(status int, body string) (bool, error) {
+		return reply(t, "GET", "/repos/acme/api/compare/"+base+"..."+headSHA, status, body, nil).ContainsCommit(context.Background(), "token", "acme", "api", headSHA, base)
+	}
+	for state, want := range map[string]bool{"ahead": true, "identical": true, "behind": false, "diverged": false} {
+		if got, err := contains(200, `{"status":"`+state+`"}`); err != nil || got != want {
+			t.Errorf("%s = %t, %v", state, got, err)
+		}
+	}
+	if got, err := contains(404, ""); err != nil || got {
+		t.Errorf("a missing commit = %t, %v", got, err)
+	}
+	for status, body := range map[int]string{200: `{}`, 500: ""} {
+		if _, err := contains(status, body); !errors.Is(err, apperr.ProviderUnavailable) {
+			t.Errorf("%d = %v", status, err)
+		}
+	}
+}
+
+func TestCommitExists(t *testing.T) {
+	for status, want := range map[int]bool{200: true, 404: false} {
+		got, err := reply(t, "GET", "/repos/acme/api/git/commits/"+headSHA, status, `{"sha":"`+headSHA+`"}`, nil).CommitExists(context.Background(), "token", "acme", "api", headSHA)
+		if err != nil || got != want {
+			t.Fatalf("%d = %t, %v", status, got, err)
+		}
+	}
+	if _, err := reply(t, "GET", "/repos/acme/api/git/commits/"+headSHA, 500, "", nil).CommitExists(context.Background(), "token", "acme", "api", headSHA); !errors.Is(err, apperr.ProviderUnavailable) {
+		t.Fatal(err)
+	}
+}
+
 func TestBranchProtected(t *testing.T) {
 	for body, want := range map[string]bool{`{"name":"feature/x","protected":true}`: true, `{"name":"feature/x","protected":false}`: false} {
 		got, err := reply(t, "GET", "/repos/acme/api/branches/feature/x", 200, body, nil).BranchProtected(context.Background(), "token", "acme", "api", "feature/x")

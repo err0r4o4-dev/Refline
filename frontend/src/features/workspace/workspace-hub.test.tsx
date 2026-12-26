@@ -29,7 +29,7 @@ let branchPaths:string[];
 let settings:unknown[];
 let operationQueries:string[];
 let push:ReturnType<typeof vi.fn>;
-const operation={workspace_id:id,repository_id:repository.id,base_branch:'main',base_sha:'sha',remote_sha:'sha',html_url:null,error_code:null,created_by:profile.user.id,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,task_archived:false};
+const operation={workspace_id:id,repository_id:repository.id,base_branch:'main',base_sha:'sha',remote_sha:'sha',html_url:null,error_code:null,created_by:profile.user.id,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,restorable_sha:null,task_archived:false};
 function mount(section:Section='board',role='owner',taskId?:string,repoItems:unknown[]=[repository,{...repository,id:'repo-2',repo_name:'paused',state:'unavailable'}],githubManaged=false,reconnectCandidates:unknown[]=[]){
   patches=[];creates=[];taskQueries=[];branchPaths=[];settings=[];operationQueries=[];
   const page=(items:unknown[])=>Response.json({items,next_cursor:null});

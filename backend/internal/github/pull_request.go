@@ -241,6 +241,43 @@ func (a *API) BranchProtected(ctx context.Context, token, owner, repo, branch st
 	return found.GetProtected(), nil
 }
 
+// ContainsCommit reports whether the history of head has the commit.
+func (a *API) ContainsCommit(ctx context.Context, token, owner, repo, head, sha string) (bool, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return false, err
+	}
+	result, _, err := client.Repositories.CompareCommits(ctx, owner, repo, sha, head, &gh.ListOptions{PerPage: 1})
+	if err != nil {
+		if err = failure(err); errors.Is(err, apperr.ProviderNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	switch result.GetStatus() {
+	case "ahead", "identical":
+		return true, nil
+	case "behind", "diverged":
+		return false, nil
+	}
+	return false, apperr.ProviderUnavailable
+}
+
+// CommitExists reports whether GitHub still has a commit. It can remove one that no branch uses.
+func (a *API) CommitExists(ctx context.Context, token, owner, repo, sha string) (bool, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return false, err
+	}
+	if _, _, err = client.Git.GetCommit(ctx, owner, repo, sha); err != nil {
+		if err = failure(err); errors.Is(err, apperr.ProviderNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // DeleteBranchRef deletes a branch. GitHub cannot make this depend on the current head, so callers check it just before.
 func (a *API) DeleteBranchRef(ctx context.Context, token, owner, repo, branch string) error {
 	client, err := a.as(token)

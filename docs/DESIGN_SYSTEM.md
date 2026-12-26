@@ -80,6 +80,7 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 - Task cards show ID, title, task type, priority, branch state/name when relevant and assignees. Use a colored edge and readable text badge for classified tasks. Feature is green, Fix red, Hotfix orange, Refactor purple, Docs blue, Test yellow and Chore gray. Unclassified tasks use the neutral card surface.
 - Use compact priority bars, assignee avatars, status counts and a per-column Add task action. Use the validated default branch naming format and show suggested versus confirmed branch state. Comment counts belong to a future comments feature outside MVP scope.
 - A branch card that cannot be deleted because of a GitHub rule shows a Protected label with a lock, a disabled Delete branch button and the reason as text.
+- A deleted branch card offers Restore branch as a secondary action. Without a known last commit it shows the reason as text and no button.
 - Branch suggestions use an explicit pending or suggested label until creation is verified.
 - The Git Branch section presents base selection, proposed name, optional simple branch diagram, regenerate and create actions.
 - Board/List/Archived switch, filters and New task remain discoverable.

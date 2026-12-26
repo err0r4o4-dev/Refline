@@ -212,6 +212,16 @@ function browser() {
   const deleted=(await dev.request('POST',deletePath,200,{body:deleteBody,key:deleteKey})).result;
   assert.equal(deleted.action.status,'succeeded');assert.ok(deleted.branch.deleted_at);assert.equal(deleted.branch.html_url,null);
   assert.equal((await dev.request('POST',deletePath,200,{body:deleteBody,key:deleteKey})).result.action.id,deleted.action.id);
+  // The merge stays recorded when the branch comes back.
+  const restorePath=`/branches/${created.id}/restore`,restoreBody={head_sha:deleted.branch.restorable_sha},restoreKey=randomUUID();
+  assert.equal(restoreBody.head_sha,reviewed.head_sha);
+  await viewer.request('POST',restorePath,403,{body:restoreBody,key:randomUUID()});
+  assert.equal((await dev.request('POST',restorePath,409,{body:{head_sha:'f'.repeat(40)},key:randomUUID()})).result.code,'branch_changed');
+  const restored=(await dev.request('POST',restorePath,200,{body:restoreBody,key:restoreKey})).result;
+  assert.equal(restored.action.kind,'restore');assert.equal(restored.action.status,'succeeded');
+  assert.equal(restored.branch.deleted_at,null);assert.equal(restored.branch.restorable_sha,null);assert.equal(restored.branch.pull_request.state,'merged');
+  assert.equal((await dev.request('POST',restorePath,200,{body:restoreBody,key:restoreKey})).result.action.id,restored.action.id);
+  assert.equal((await dev.request('POST',restorePath,409,{body:restoreBody,key:randomUUID()})).result.code,'branch_not_deleted');
   await owner.request('DELETE',`${channels}/discord`,204);
   assert.deepEqual((await owner.request('GET',channels,200)).result.items,[]);
   assert.ok((await owner.request('GET',`${base}/branches?status=created`,200)).result.items.every(branch=>branch.task_archived===false));

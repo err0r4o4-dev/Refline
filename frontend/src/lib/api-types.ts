@@ -567,6 +567,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branch_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore a deleted branch on GitHub
+         * @description Explicit user action. Creates a branch that Refline deleted again, at restorable_sha, in the same task. Refused when the branch is not deleted (branch_not_deleted), its last commit is not certain (restore_unavailable) or differs from head_sha (branch_changed), GitHub has the branch at another commit (branch_exists), or another branch of the workspace uses the name (branch_reserved). When GitHub refuses, the action fails with error_code commit_unavailable, branch_exists, github_denied or github_rejected. After a lost answer, a branch that contains the commit counts as restored, and one without it gives restore_unconfirmed. A branch that is already back at the commit is recorded as restored. An uncertain provider result is persisted and never repeated automatically.
+         */
+        post: operations["restoreBranch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{workspace_id}/branches": {
         parameters: {
             query?: never;
@@ -1135,8 +1155,10 @@ export interface components {
             /** @description The open pull request of the branch, or else a merged one, or else the newest. */
             pull_request: components["schemas"]["PullRequest"] | null;
             deleted_at: string | null;
-            /** @description The task of the branch is archived, so the branch cannot be merged or deleted until the task is restored. */
+            /** @description The task of the branch is archived, so the branch cannot be merged, deleted or restored until the task is restored. */
             task_archived: boolean;
+            /** @description Commit at which a deleted branch can be restored. Null while the branch exists, or when its last commit is not certain. */
+            restorable_sha: string | null;
         };
         /** @description Last state that Refline recorded for the pull request of a branch. */
         PullRequest: {
@@ -1156,7 +1178,7 @@ export interface components {
              */
             id: string;
             /** @enum {string} */
-            kind: "open_pr" | "merge" | "delete";
+            kind: "open_pr" | "merge" | "delete" | "restore";
             /** @enum {string} */
             status: "pending" | "succeeded" | "failed" | "unknown";
             error_code: string | null;
@@ -1232,6 +1254,10 @@ export interface components {
             head_sha: string;
             /** @description Name of the branch, typed by the user to accept that commits are lost. */
             confirm_name?: string;
+        };
+        BranchRestore: {
+            /** @description The restorable_sha that the user saw. */
+            head_sha: string;
         };
         BranchActionResult: {
             action: components["schemas"]["BranchAction"];
@@ -2846,6 +2872,54 @@ export interface operations {
         };
         responses: {
             /** @description Confirmed deletion or confirmed failure, including a replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            /** @description Pending or uncertain external outcome */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    restoreBranch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable UUID for an intended operation. Replay with the same input resolves the stored operation. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                branch_id: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchRestore"];
+            };
+        };
+        responses: {
+            /** @description Confirmed restore or confirmed failure, including a replay */
             200: {
                 headers: {
                     [name: string]: unknown;

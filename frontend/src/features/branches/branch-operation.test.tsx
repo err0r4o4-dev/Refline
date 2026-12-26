@@ -4,7 +4,7 @@ import { afterEach,expect,it,vi } from 'vitest';
 import { BranchOperationCard,switchCommand,type BranchOperation } from './branch-operation';
 
 afterEach(cleanup);
-const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null,task_archived:false};
+const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null,restorable_sha:null,task_archived:false};
 
 it('shows repository context and checkout guidance for a confirmed creation',()=>{
   render(<BranchOperationCard branch={branch}/>);
@@ -87,6 +87,23 @@ it('marks a protected branch and explains why it cannot be deleted here',()=>{
 it('offers no deletion while the task is archived',()=>{
   render(<BranchOperationCard branch={{...branch,task_archived:true}} canWrite onDelete={vi.fn()}/>);
   expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
+});
+
+it('offers to restore a deleted branch only at a known commit and to people who can write',()=>{
+  const onRestore=vi.fn(),name={name:'Restore branch'},unknown=/last commit of this branch is not known/;
+  const gone={...branch,deleted_at:'2026-12-22T00:00:00Z',restorable_sha:'1'.repeat(40)};
+  const {rerender}=render(<BranchOperationCard branch={gone} canWrite onRestore={onRestore}/>);
+  fireEvent.click(screen.getByRole('button',name));
+  expect(onRestore).toHaveBeenCalledOnce();
+  expect(screen.queryByText(unknown)).toBeNull();
+  rerender(<BranchOperationCard branch={{...gone,restorable_sha:null}} canWrite onRestore={onRestore}/>);
+  expect(screen.queryByRole('button',name)).toBeNull();
+  expect(screen.getByText(unknown)).toBeTruthy();
+  for(const card of [<BranchOperationCard key="viewer" branch={gone} onRestore={onRestore}/>,<BranchOperationCard key="unknown" branch={{...gone,restorable_sha:null}} onRestore={onRestore}/>,<BranchOperationCard key="archived" branch={{...gone,task_archived:true}} canWrite onRestore={onRestore}/>,<BranchOperationCard key="present" branch={branch} canWrite onRestore={onRestore}/>]){
+    rerender(card);
+    expect(screen.queryByRole('button',name)).toBeNull();
+    expect(screen.queryByText(unknown)).toBeNull();
+  }
 });
 
 it('shows failures and the delete action in the danger tone',()=>{

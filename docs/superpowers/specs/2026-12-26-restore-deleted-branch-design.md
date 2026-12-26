@@ -1,6 +1,6 @@
 # Restore a deleted branch
 
-Status: draft, waiting for the user's approval. Nothing is implemented.
+Status: approved by the user on 2026-12-26, including the proposed items. Implemented on 2026-12-26 with fake providers only ([evidence](../../PHASE_10_REVIEW.md#restoring-a-deleted-branch-2026-12-26)). Not released.
 
 The user asked on 2026-12-26 whether a deleted branch can come back, and then asked for a separate design. Items marked **(proposed)** were decided by the author.
 
@@ -59,7 +59,7 @@ Further rules:
 
 - **Permissions.** The same as for a deletion: Owner, Admin or Member, with push access on GitHub, while the task is not archived. A person can restore a branch that someone else deleted **(proposed)**.
 - **Task status.** A restore never moves the task. An unmerged branch counts again when Refline decides whether all branches are merged **(proposed)**.
-- **Pull requests.** The branch keeps the ones it had. Refline ignores a pull request that was opened while the branch was deleted, because it belongs to another branch with that name **(proposed)**.
+- **Pull requests.** The branch keeps the ones it had. Refline ignores a pull request that was opened and ended while the branch was deleted, because it belongs to another branch with that name **(proposed)**.
 - **Activity.** `branch.restored` and `branch.restore_failed`.
 
 ## Design
@@ -70,7 +70,7 @@ Further rules:
 
 ### Service
 
-`MergeService.Restore` follows the order of a deletion: check access, replay, reconcile, read GitHub, recheck access, reserve, create once, record. An unknown result counts as restored only when GitHub has the branch at the expected commit.
+`MergeService.Restore` follows the order of a deletion: check access, replay, reconcile, read GitHub, recheck access, reserve, create once, record. An unknown result counts as restored only when the branch on GitHub is at the expected commit or has it in its history (the second case was approved by the user on 2026-12-26, after the independent review).
 
 GitHub answers a missing commit, an existing branch and a forbidden name with the same status, 422. After such an answer the server reads the branch and then the commit to name the reason.
 
@@ -78,8 +78,8 @@ GitHub answers a missing commit, an existing branch and a forbidden name with th
 
 Migration `00020`:
 
-- `branches.deleted_sha`, nullable. It is set only if the server read that commit on GitHub during the deletion, or the merge recorded it. `restorable_sha` comes from it.
-- `branches.restored_at` and `branches.last_deleted_at`, nullable, for the rule about pull requests.
+- `branches.deleted_sha`, nullable. It is set only if the server read that commit on GitHub during the deletion, or the merge recorded it, and only by the request that deleted the branch (changed after the independent review). `restorable_sha` comes from it.
+- `branches.restoring`. A running restore holds the name of the branch, so a creation cannot take it before GitHub answers. Added during implementation. The rule about pull requests reads the times of earlier deletions and restores from `branch_actions`, so it needs no columns.
 - `branch_actions.kind` also allows `restore`, which needs `expected_sha`.
 
 Existing merged deletions get `deleted_sha` from their pull request. Existing unmerged deletions stay without it, because their commit is not certain **(proposed)**. The down migration removes the `restore` actions and the new columns. Restored branches stay restored.

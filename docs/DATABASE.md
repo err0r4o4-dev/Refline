@@ -46,7 +46,7 @@ All entity `id` fields below are UUID v7 primary keys unless noted. Tenant table
 | tasks | id, workspace_id, repository_id, task_number bigint, title, description, status, priority, task_type, due_date, position, version, created_by, created_at, updated_at, archived_at | Unique (workspace_id, task_number); primary repo in workspace; version optimistic concurrency. Position is a bigint sort key scoped to board/status. Task type is constrained to the supported branch types and remains nullable for legacy tasks. |
 | task_assignees | workspace_id, task_id, user_id, assigned_at | Composite PK (task_id, user_id); same-workspace active membership required when assigning. |
 | branch_suggestions | id, workspace_id, task_id, repository_id, base_branch, branch_name, model, created_by, created_at | Validated suggested name; no raw AI response or credentials. Repository is in task workspace. |
-| branches | id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at | Unique (repository_id, branch_name) among branches that are not deleted; unique (workspace_id, idempotency_key); evidence of remote result and safe error code. |
+| branches | id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, deleted_at, deleted_sha, restoring, created_at, updated_at | Unique (repository_id, branch_name) among branches that are not deleted or that are being restored; unique (workspace_id, idempotency_key); evidence of remote result and safe error code. |
 | activity_logs | id, workspace_id, actor_id nullable, action, resource_type, resource_id, outcome, metadata jsonb, created_at | Append-only application records; actor may be null for verified system events; redacted allowlisted metadata. |
 | ai_requests | id, workspace_id, task_id, actor_id, model, quota_date, status, started_at, completed_at | Durable quota reservation and safe outcome (reserved, success, failed, unknown). Enforce workspace/day limits with a transaction-locked counter or equivalent atomic reservation. No prompt/credential storage. |
 | github_webhook_deliveries | id, delivery_id, event_type, status, received_at, processed_at | Unique delivery_id; persist verified event processing state to support replay protection. Provider delivery IDs are external strings. |
@@ -94,7 +94,7 @@ Use explicit check constraints or PostgreSQL enum types consistently. Invalid va
 | invitations | workspace_id, status, expires_at; github_user_id, status |
 | tasks | workspace_id, repository_id, status, position; workspace_id, updated_at; workspace_id, due_date |
 | task_assignees | user_id, workspace_id |
-| branches | repository_id, branch_name unique while not deleted; task_id, created_at; workspace_id, status, updated_at |
+| branches | repository_id, branch_name unique while not deleted or while being restored; task_id, created_at; workspace_id, status, updated_at |
 | activity_logs | workspace_id, created_at DESC, id DESC |
 
 Measure search before adding text search indexes. Start with bounded, parameterized title search appropriate to the MVP. Cursors must be deterministic and scoped to filters.
@@ -126,10 +126,21 @@ The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md)
 | 00016 | `pull_requests.merge_checks`, `merge_checks_at`, `merge_move_pending` | CI state of the merge commit, the time of its last read, and a marker that the merge has not been applied to the task. Only merged rows can have a state. Older merges stay empty and are not processed. |
 | 00017 | `branch_actions` | A `delete` action needs `expected_sha` but no pull request. A missing `pull_request_id` marks the deletion of an unmerged branch. |
 | 00018 | `branches` | (repository_id, branch_name) is unique only among branches that are not deleted. |
+| 00020 | `branches.deleted_sha` | Commit that a deleted branch had. Null when it is not certain, and always null while the branch exists. |
+| 00020 | `branches.restoring` | A restore is running and holds the name of the branch. |
+| 00020 | `branch_actions` | Also accepts `restore`, which needs `expected_sha`. |
 
 Migrations 00012 and 00015 only add objects. Rolling one back deletes the history stored in its tables. Migration 00016 changes no existing data. Rolling it back turns `merged` tasks into `in_progress` and deletes the stored CI states.
 
 Migrations 00017 and 00018 change no existing data. Rolling back 00017 deletes the actions of unmerged deletions, and the branches keep `deleted_at`. First resolve pending and unknown ones by opening their branches, because their evidence is deleted too. Rolling back 00018 stops with an error, without any change, once the name of a deleted branch was used again. Because 00018 is rolled back first, this also blocks 00017.
+
+Migration 00020 sets `deleted_sha` of existing merged deletions from their pull request. Existing unmerged deletions stay without it, because their commit can be older than the last one. Rolling it back deletes the `restore` actions and both columns, and restored branches stay restored. First resolve pending and unknown restores. Otherwise a branch that is back on GitHub stays marked as deleted. The card of a deleted branch has no view that does this, so list them and call `GET /branches/{branch_id}/merge` for each as a member who can read the repository, at least a minute after the attempt:
+
+```sql
+SELECT branch_id, status, attempted_at FROM branch_actions WHERE kind = 'restore' AND status IN ('pending', 'unknown');
+```
+
+Applying it again after a rollback does not bring the `restore` actions back. Refline can then adopt an old pull request of another branch that used the name while this one was deleted.
 
 ## Open decisions
 

@@ -191,7 +191,9 @@ func (s *MergeService) Delete(ctx context.Context, actor, id, key uuid.UUID, hea
 		result, _, err := s.replay(ctx, actor, b, key, hash)
 		return result, false, err
 	}
-	return s.conclude(ctx, actor, b, action, s.deleteRef(ctx, b, expected, moved))
+	o := s.deleteRef(ctx, b, expected, moved)
+	o.deletedSHA = expected
+	return s.conclude(ctx, actor, b, action, o)
 }
 
 // deleteRef reads the head again right before the deletion, because GitHub cannot delete a branch only if its head matches.

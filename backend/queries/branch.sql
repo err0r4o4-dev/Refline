@@ -23,7 +23,18 @@ WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) AND status IN 
 RETURNING *;
 
 -- name: MarkBranchDeleted :one
-UPDATE branches SET deleted_at = COALESCE(deleted_at, now()), updated_at = now()
+-- deleted_sha is null when the last commit is not certain.
+UPDATE branches SET deleted_at = COALESCE(deleted_at, now()), deleted_sha = sqlc.narg(deleted_sha), updated_at = now()
+WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) RETURNING *;
+
+-- name: ClaimBranchRestore :exec
+-- Holds the name of the branch. It violates branches_active_name_idx when another branch uses the name.
+UPDATE branches SET restoring = true, updated_at = now() WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id);
+
+-- name: FinishBranchRestore :one
+UPDATE branches SET restoring = false, updated_at = now(),
+    deleted_at = CASE WHEN sqlc.arg(restored)::bool THEN NULL ELSE deleted_at END,
+    deleted_sha = CASE WHEN sqlc.arg(restored)::bool THEN NULL ELSE deleted_sha END
 WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) RETURNING *;
 
 -- name: ObserveBranch :one

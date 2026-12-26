@@ -9,7 +9,7 @@ import { BranchesPanel } from './branches-panel';
 const head='1'.repeat(40);
 const repository={id:'repo',workspace_id:'space',owner_name:'acme',repo_name:'api',default_branch:'main',state:'active',html_url:'https://github.com/acme/api'} as Repository;
 const profile={user:{id:'user',username:'title'},csrf_token:'csrf'} as Profile;
-const base:BranchOperation={id:'free',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:null,error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,task_archived:false,
+const base:BranchOperation={id:'free',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:null,error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,restorable_sha:null,task_archived:false,
   pull_request:{number:7,state:'merged',head_sha:head,html_url:'https://github.com/acme/api/pull/7',merged_at:'2026-12-21T00:00:00Z',merged_by:'user'}};
 const locked:BranchOperation={...base,id:'locked',branch_name:'release/2'};
 let deleted:boolean;
@@ -19,14 +19,16 @@ const requests=(part:string)=>fetcher.mock.calls.filter(([url])=>String(url).inc
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.clearAllMocks();});
 
+const posted:string[]=[];
 async function openRefline(role:Workspace['role'],protection=()=>Response.json({items:[{name:'release/2',sha:head,protected:true,author:null}],next_cursor:null})) {
-  deleted=false;
+  deleted=false;posted.length=0;
   const page=(items:unknown[])=>Response.json({items,next_cursor:null});
   fetcher.mockImplementation(async(input,options)=>{
     const url=String(input).replace('/api/v1/','');
     if(options?.method==='POST'&&url==='branches/free/delete'){deleted=true;return Response.json({action:{id:'action',kind:'delete',status:'succeeded',error_code:null},branch:base});}
+    if(options?.method==='POST'&&url==='branches/free/restore'){deleted=false;posted.push(String(options.body));return Response.json({action:{id:'action',kind:'restore',status:'succeeded',error_code:null},branch:base});}
     if(url==='workspaces/space/repositories')return page([repository]);
-    if(url.startsWith('workspaces/space/branches'))return page([deleted?{...base,deleted_at:'2026-12-22T00:00:00Z'}:base,locked]);
+    if(url.startsWith('workspaces/space/branches'))return page([deleted?{...base,deleted_at:'2026-12-22T00:00:00Z',restorable_sha:head}:base,locked]);
     if(url.startsWith('repositories/repo/remote-branches?protected=true'))return protection();
     return page([]);
   });
@@ -38,7 +40,7 @@ async function openRefline(role:Workspace['role'],protection=()=>Response.json({
 const card=(name:string)=>within(screen.getByText(name).closest('article')!);
 const button=(name:string)=>card(name).getByRole<HTMLButtonElement>('button',{name:'Delete branch'});
 
-it('deletes a branch from its card and shows the result',async()=>{
+it('deletes a branch from its card, shows the result and restores it',async()=>{
   await openRefline('member');
   fireEvent.click(button('fix/024-login'));
   const dialog=within(screen.getByRole('dialog'));
@@ -49,6 +51,14 @@ it('deletes a branch from its card and shows the result',async()=>{
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(await card('fix/024-login').findByText('Deleted')).toBeTruthy();
   expect(card('fix/024-login').queryByRole('button',{name:'Delete branch'})).toBeNull();
+  fireEvent.click(card('fix/024-login').getByRole('button',{name:'Restore branch'}));
+  const restore=within(screen.getByRole('dialog'));
+  expect(posted).toEqual([]);
+  fireEvent.click(restore.getByRole('button',{name:'Restore branch'}));
+  expect(await restore.findByText('The branch was restored on GitHub.')).toBeTruthy();
+  expect(posted).toEqual([JSON.stringify({head_sha:head})]);
+  fireEvent.click(restore.getByRole('button',{name:'Done'}));
+  await waitFor(()=>expect(button('fix/024-login').disabled).toBe(false));
 });
 
 it('blocks the deletion of a branch that GitHub protects',async()=>{

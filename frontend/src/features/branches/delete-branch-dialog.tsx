@@ -118,7 +118,7 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
         :<p role={phase==='confirm'?undefined:'status'} ref={status} tabIndex={-1} className={phase==='confirm'?undefined:'merge-summary'} data-tone={phase==='deleted'?'success':undefined}>{message}</p>}
       {phase==='deleted'&&discards&&<p className="item-meta">{t('deleteBranch.lastCommit')} <code>{head}</code></p>}
       {phase==='confirm'&&<>
-        {!gone&&<p className="item-meta">{t(merged?'deleteBranch.restore':'deleteBranch.noRestore')}</p>}
+        {!gone&&<p className="item-meta">{t(merged?'deleteBranch.restore':'deleteBranch.tryRestore')}</p>}
         {!merged&&creator&&<p>{t('deleteBranch.creator',{name:creator})}</p>}
         {discards&&view?.changes&&<Changes changes={view.changes}/>}
         {discards&&<><label htmlFor="delete-branch-name">{t('deleteBranch.confirmName')}</label>

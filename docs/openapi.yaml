@@ -2506,6 +2506,83 @@
         }
       }
     },
+    "/branches/{branch_id}/restore": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "operationId": "restoreBranch",
+        "summary": "Restore a deleted branch on GitHub",
+        "description": "Explicit user action. Creates a branch that Refline deleted again, at restorable_sha, in the same task. Refused when the branch is not deleted (branch_not_deleted), its last commit is not certain (restore_unavailable) or differs from head_sha (branch_changed), GitHub has the branch at another commit (branch_exists), or another branch of the workspace uses the name (branch_reserved). When GitHub refuses, the action fails with error_code commit_unavailable, branch_exists, github_denied or github_rejected. After a lost answer, a branch that contains the commit counts as restored, and one without it gives restore_unconfirmed. A branch that is already back at the commit is recorded as restored. An uncertain provider result is persisted and never repeated automatically.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BranchId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchRestore"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed restore or confirmed failure, including a replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Pending or uncertain external outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/workspaces/{workspace_id}/branches": {
       "get": {
         "tags": [
@@ -4572,7 +4649,19 @@
           },
           "task_archived": {
             "type": "boolean",
-            "description": "The task of the branch is archived, so the branch cannot be merged or deleted until the task is restored."
+            "description": "The task of the branch is archived, so the branch cannot be merged, deleted or restored until the task is restored."
+          },
+          "restorable_sha": {
+            "description": "Commit at which a deleted branch can be restored. Null while the branch exists, or when its last commit is not certain.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4592,7 +4681,8 @@
           "updated_at",
           "pull_request",
           "deleted_at",
-          "task_archived"
+          "task_archived",
+          "restorable_sha"
         ]
       },
       "PullRequest": {
@@ -4667,7 +4757,8 @@
             "enum": [
               "open_pr",
               "merge",
-              "delete"
+              "delete",
+              "restore"
             ]
           },
           "status": {
@@ -4991,6 +5082,20 @@
           "confirm_name": {
             "type": "string",
             "description": "Name of the branch, typed by the user to accept that commits are lost."
+          }
+        },
+        "required": [
+          "head_sha"
+        ]
+      },
+      "BranchRestore": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "head_sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "The restorable_sha that the user saw."
           }
         },
         "required": [

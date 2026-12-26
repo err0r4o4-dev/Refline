@@ -55,6 +55,8 @@ type Branch struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	DeletedAt          pgtype.Timestamptz
+	DeletedSha         pgtype.Text
+	Restoring          bool
 }
 
 type BranchAction struct {

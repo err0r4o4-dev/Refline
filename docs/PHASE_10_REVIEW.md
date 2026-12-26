@@ -268,6 +268,50 @@ These runs also contained the newest-first order of tasks and branches, which wa
 - Not checked on the real GitHub: that rulesets, not only classic branch protection, set `protected`, and that a refused deletion answers 422.
 - No independent review was made. The change adds no permission and no new way to delete.
 
+## Restoring a deleted branch (2026-12-26)
+
+The user approved the [design](superpowers/specs/2026-12-26-restore-deleted-branch-design.md) on 2026-12-26. Tasks 1 to 4 of the [plan](superpowers/plans/2026-12-26-restore-deleted-branch.md) are implemented. GitHub was a fake in every check.
+
+- `POST /branches/{branch_id}/restore` creates the branch again at `restorable_sha`, in the same task. A restore is one durable action, like a deletion.
+- Migration 00020 stores the last commit of a deletion only when it is certain, and lets a running restore hold the name of the branch.
+- The branch card in the task and on the Branches page offers Restore branch, or says that the last commit is not known.
+- The deletion dialog now says that a restore can be tried.
+
+| Check | Result |
+| --- | --- |
+| `TestBranchRestoreDisposable`, `TestBranchRestoreMigrationDisposable` | Passed. Before the review, five rules were each broken once in a copy, and the tests failed every time |
+| Frontend lint, type check, 610 tests, build | Passed |
+| Go tests, vet (also with the `integration` tag), build, `sqlc diff` | Passed |
+| OpenAPI `validate`, `check-types` and contract tests | Passed |
+| `tests/foundation-smoke.ps1` | Passed on ports 3190, 8190 and 5493 |
+| `tests/domain-e2e.ps1` | Passed, 143 exchanges, 54 of 54 operations. It restores a branch from the page and checks the dialog at 1280, 390 and 360 pixels, in English and Thai and both themes, with keyboard and reduced motion |
+
+### Limits
+
+- A restored branch whose pull request was merged still counts as merged. Refline offers no new pull request for it.
+- Unmerged branches that were deleted before migration 00020 cannot be restored in Refline, because their last commit is not certain.
+- Not checked on the real GitHub: how it answers for a missing commit, a forbidden name and an existing branch.
+- A deletion whose answer was lost keeps no commit, so that branch cannot be restored in Refline.
+- After a lost answer, Refline can adopt a branch that someone else created from the same commit.
+- A push between the last read and the deletion on GitHub is missed, because GitHub has no conditional deletion. The saved commit is then one push behind.
+- A merged branch is restored at its merged commit. Commits pushed after the merge are not known if the branch was already gone.
+
+### Independent review of the restore (2026-12-26)
+
+The user authorized one read-only reviewer. It ran no tests and found nothing critical. Main confirmed the findings, with a failing test first for each code change marked "Fixed". The checks above ran on the fixed code. The fixes were not reviewed again.
+
+| Finding | Result |
+| --- | --- |
+| Important: a deletion confirmed later could save an old commit | Fixed. Only the request that deleted the branch saves the commit |
+| Important: an older API could leave an old commit behind | Fixed. The database allows a commit only on a deleted branch |
+| Important: a merge was lost if the branch was first restored on GitHub | Fixed for a pull request at the restored commit. One with another head is still ignored |
+| Important: a restore with a lost answer is recorded as failed once someone pushes | Fixed. The user decided on 2026-12-26 that a branch with the commit in its history counts as restored. A branch without it gives `restore_unconfirmed` |
+| Minor: a present branch was not read again after the reservation | Fixed |
+| Minor: a merge less than a minute before the restore was adopted from another branch | Fixed |
+| Minor: texts claimed more than is known, or hid an earlier failed creation | Reworded. A failed creation still holds its name, as before |
+| Minor: rollback steps for pending restores did not work, and effects of a rollback | Documented in [DATABASE](DATABASE.md) |
+| Minor: a push during a deletion, and commits after a merge | Documented as limits |
+
 ## Step 5: Discord and Slack notifications (2026-12-24)
 
 Owners and Admins can connect one Discord and one Slack incoming webhook under Settings, Notifications. The [plan](superpowers/plans/2026-12-24-phase-10-step-5-notifications.md) lists the decisions.

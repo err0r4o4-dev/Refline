@@ -51,7 +51,7 @@ var countedRoutes = []struct {
 	{120, []string{"GET /tasks/{task_id}/branches", "GET /branches/{branch_id}", "GET /workspaces/{workspace_id}/branches"}},
 	{30, []string{"POST /tasks/{task_id}/branches"}},
 	{120, []string{"GET /branches/{branch_id}/merge"}},
-	{30, []string{"POST /branches/{branch_id}/pull-request", "POST /branches/{branch_id}/merge", "POST /branches/{branch_id}/delete"}},
+	{30, []string{"POST /branches/{branch_id}/pull-request", "POST /branches/{branch_id}/merge", "POST /branches/{branch_id}/delete", "POST /branches/{branch_id}/restore"}},
 }
 
 // Every route behind the membership check must count a request before that check, which can call GitHub and fail.

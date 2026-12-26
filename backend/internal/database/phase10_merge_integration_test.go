@@ -225,6 +225,19 @@ func (p *fixturePullRequests) BranchInUse(context.Context, string, string, strin
 	return p.used, p.useErr
 }
 
+func (p *fixturePullRequests) ContainsCommit(_ context.Context, _, _, _, head, sha string) (bool, error) {
+	if head == sha || p.contained == nil {
+		return head == sha, nil
+	}
+	return p.contained()
+}
+
+func (p *fixturePullRequests) CommitExists(context.Context, string, string, string, string) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !p.missingCommit, nil
+}
+
 func (p *fixturePullRequests) BranchProtected(context.Context, string, string, string, string) (bool, error) {
 	p.lock.Lock()
 	defer p.lock.Unlock()

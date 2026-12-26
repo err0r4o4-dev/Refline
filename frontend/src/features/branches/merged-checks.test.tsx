@@ -8,7 +8,7 @@ import { BranchOperationCard,type BranchOperation } from './branch-operation';
 type Checks=components['schemas']['MergeChecks'];
 
 const mergedAt='2026-12-24T10:00:00Z',minute=60_000;
-const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'develop',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:mergedAt,updated_at:mergedAt,pull_request:{number:7,state:'merged',head_sha:'sha',html_url:'https://github.com/acme/api/pull/7',merged_at:mergedAt,merged_by:'user'},deleted_at:null,task_archived:false};
+const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'develop',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:mergedAt,updated_at:mergedAt,pull_request:{number:7,state:'merged',head_sha:'sha',html_url:'https://github.com/acme/api/pull/7',merged_at:mergedAt,merged_by:'user'},deleted_at:null,restorable_sha:null,task_archived:false};
 const ci=(state:Checks['state'],denied=false):Checks=>({state,denied,total:state==='none'||state==='unavailable'?0:1,items:state==='none'||state==='unavailable'?[]:[{name:'build',state,url:'https://github.com/acme/api/actions/runs/1',provider:'github_actions'}]});
 
 let replies:(Checks|null|Error|Response)[];

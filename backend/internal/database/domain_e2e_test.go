@@ -253,8 +253,8 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	}
 	refs.mu.Lock()
 	defer refs.mu.Unlock()
-	if refs.calls != 10 {
-		t.Fatalf("provider create calls = %d, want 10", refs.calls)
+	if refs.calls != 12 {
+		t.Fatalf("provider create calls = %d, want 12", refs.calls)
 	}
 	if pulls.creates != 2 || pulls.merges != 2 || pulls.deletes != 7 {
 		t.Fatalf("provider calls = %d pull requests created, %d merged, %d branches deleted, want 2, 2 and 7", pulls.creates, pulls.merges, pulls.deletes)
