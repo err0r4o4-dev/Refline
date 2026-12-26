@@ -352,8 +352,8 @@ func TestBranchDeletionDisposable(t *testing.T) {
 		f.exec(`INSERT INTO pull_requests(id,workspace_id,branch_id,repository_id,number,state,head_sha,provider_updated_at)
 			SELECT uuidv7(),workspace_id,id,repository_id,$2,'closed',$3,now() FROM branches WHERE id=$1`, id, f.pulls.next, headSHA)
 		setRef(id, refSHA)
-		// The dialog and the card must show the merge that the server decides by.
-		if view := f.view(t, id); view.Branch.PullRequest.State != "merged" || view.HeadSHA != headSHA || view.Changes != nil {
+		// The dialog and the card must show the merge that the server decides by, and the commits that it does not cover.
+		if view := f.view(t, id); view.Branch.PullRequest.State != "merged" || view.HeadSHA != headSHA || view.Changes == nil || view.Changes.TotalCommits != 1 {
 			t.Fatalf("view = %+v", view)
 		}
 		if single, err := f.creation.Get(f.ctx, f.viewer.id, id); err != nil || single.PullRequest.State != "merged" {
@@ -448,7 +448,7 @@ func TestBranchDeletionDisposable(t *testing.T) {
 				setRef(id, refSHA)
 				f.pulls.change(f.pulls.next, edit)
 				view, err := f.service.View(f.ctx, f.viewer.id, id, changes)
-				if err != nil || view.Branch.PullRequest.State != "merged" || view.HeadSHA != headSHA || view.Mergeability != "none" || view.Changes != nil {
+				if err != nil || view.Branch.PullRequest.State != "merged" || view.HeadSHA != headSHA || view.Mergeability != "none" || (view.Changes != nil) != changes {
 					t.Fatalf("%s with changes=%t = %+v, %v", name, changes, view, err)
 				}
 			}

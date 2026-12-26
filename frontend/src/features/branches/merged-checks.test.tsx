@@ -13,11 +13,12 @@ const ci=(state:Checks['state'],denied=false):Checks=>({state,denied,total:state
 
 let replies:(Checks|null|Error|Response)[];
 let current:BranchOperation;
+let unmerged:components['schemas']['MergeChanges']|null;
 const refreshed=vi.fn(async()=>[]);
 const fetcher=vi.fn<typeof fetch>();
 beforeEach(()=>{
   vi.useFakeTimers();vi.setSystemTime(Date.parse(mergedAt)+minute);
-  fetcher.mockReset();refreshed.mockClear();current=branch;
+  fetcher.mockReset();refreshed.mockClear();current=branch;unmerged=null;
   // The last reply repeats, so a test lists only the replies that differ.
   fetcher.mockImplementation(async input=>{
     if(input==='/api/v1/workspaces/github/installation-url')return Response.json({url:'https://github.com/apps/refline-test/installations/new'});
@@ -25,7 +26,7 @@ beforeEach(()=>{
     const reply=replies.length>1?replies.shift():replies[0];
     if(reply instanceof Error)throw reply;
     if(reply instanceof Response)return reply.clone();
-    return Response.json({branch:current,action:null,head_sha:'sha',mergeability:'none',methods:[],changes:null,checks:reply});
+    return Response.json({branch:current,action:null,head_sha:'sha',mergeability:'none',methods:[],changes:unmerged,checks:reply});
   });
   vi.stubGlobal('fetch',fetcher);
 });
@@ -149,4 +150,41 @@ it('stops for an idle user and continues with the next input',async()=>{
   fireEvent.pointerMove(window);
   await pass(10_050);
   expect(fetcher).toHaveBeenCalledTimes(count+1);
+});
+
+const newCommits=(count:number)=>({commits:[],files:[],total_commits:count,total_files:1,files_truncated:false});
+async function showCard(canWrite:boolean,onMerge=vi.fn()) {
+  replies=[ci('none')];vi.setSystemTime(Date.parse(mergedAt)+3*minute);
+  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><BranchOperationCard branch={branch} userId="user" canWrite={canWrite} onMerge={onMerge}/></QueryClientProvider>);
+  await pass(50);
+  return onMerge;
+}
+
+it('offers a new pull request when a merged branch has new commits',async()=>{
+  unmerged=newCommits(2);
+  const onMerge=await showCard(true);
+  expect(screen.getByText('2 new commits are not merged yet.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Open new pull request'}));
+  expect(onMerge).toHaveBeenCalledOnce();
+});
+
+it('shows new commits of a merged branch to a viewer without offering a pull request',async()=>{
+  unmerged=newCommits(1);
+  await showCard(false);
+  expect(screen.getByText('1 new commit is not merged yet.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Open new pull request'})).toBeNull();
+  expect(screen.getByRole('button',{name:'View changes'})).toBeTruthy();
+});
+
+it('offers no new pull request when everything is merged',async()=>{
+  await showCard(true);
+  expect(screen.getByText('This commit has no CI checks.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Open new pull request'})).toBeNull();
+});
+
+it('shows new commits when the merge commit is unknown',async()=>{
+  unmerged=newCommits(1);
+  await show(null);
+  expect(screen.getByText('1 new commit is not merged yet.')).toBeTruthy();
+  expect(screen.queryByText('CI on develop after the merge')).toBeNull();
 });

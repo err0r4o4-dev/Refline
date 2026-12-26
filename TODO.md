@@ -298,6 +298,9 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
   - [x] After a lost answer, a branch that has the restored commit in its history counts as restored (decided by the user on 2026-12-26)
   - [ ] Restore one merged and one unmerged branch live
   - [ ] Release in the order migration 00020, API, frontend
+- [ ] Merge a branch again after new commits (extends R13). See the [evidence](docs/PHASE_10_REVIEW.md#merging-a-branch-again-2026-12-26)
+  - [x] The card shows commits pushed after a merge, and the dialog opens and merges another pull request
+  - [ ] Merge one branch twice live
 - [ ] Support Markdown and checklists in the task description, with sanitized output to prevent XSS (extends R05)
 - [ ] Import GitHub Issues as tasks, limited to a one-way, one-time import of the issues a member selects. Link each task to its issue and prevent duplicates. Two-way sync is out of scope. Needs the GitHub App permission Issues read, approved by every installation owner
 

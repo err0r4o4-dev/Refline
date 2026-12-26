@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"refline/backend/internal/apperr"
+	"refline/backend/internal/auth"
 	"refline/backend/internal/database/sqlc"
 	"refline/backend/internal/notify"
 	"refline/backend/internal/repository"
@@ -32,9 +34,10 @@ type MergeView struct {
 	Action  *Action `json:"action"`
 	HeadSHA string  `json:"head_sha"`
 	// Mergeability is none, checking, clean, conflict, retargeted or base_missing.
-	Mergeability string              `json:"mergeability"`
-	Methods      []string            `json:"methods"`
-	Changes      *repository.Changes `json:"changes"`
+	Mergeability string   `json:"mergeability"`
+	Methods      []string `json:"methods"`
+	// Changes of a merged branch are the commits that were pushed since. It is nil without any.
+	Changes *repository.Changes `json:"changes"`
 	// Checks is the CI result of HeadSHA, or of the merge commit after a merge.
 	// It is nil without an open or merged pull request, or without changes.
 	Checks *repository.Checks `json:"checks"`
@@ -192,6 +195,64 @@ func (s *MergeService) checks(ctx context.Context, b *subject, sha string) *repo
 	return &checks
 }
 
+// unmerged returns the commits that a merged branch got after its merge, with the files that a new pull request would change.
+// The merge is true without an answer, so a failed read counts as none, unless the user has to react to it.
+func (s *MergeService) unmerged(ctx context.Context, b *subject, merged string) (*repository.Changes, error) {
+	ctx, cancel := context.WithTimeout(ctx, checksTimeout)
+	defer cancel()
+	changes, err := s.pushedSince(ctx, b, merged)
+	if errors.Is(err, apperr.ProviderRateLimited) || errors.Is(err, auth.ErrGitHubAuthorization) {
+		return nil, err
+	}
+	if err != nil {
+		if !errors.Is(err, apperr.ProviderNotFound) {
+			s.logger.Warn("new commits of a merged branch not read", "branch", b.row.ID)
+		}
+		return nil, nil
+	}
+	return changes, nil
+}
+
+// pushedSince lists the commits that neither the base nor the merged head has. After a squash or rebase the base lacks
+// the merged commits, and after a merge of the base into the branch the merged head lacks the commits of the base.
+func (s *MergeService) pushedSince(ctx context.Context, b *subject, merged string) (*repository.Changes, error) {
+	head, err := s.provider.BranchRef(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName)
+	if err != nil || head == merged {
+		return nil, err
+	}
+	var changes, since repository.Changes
+	var changesErr, sinceErr error
+	var group sync.WaitGroup
+	group.Go(func() {
+		changes, changesErr = s.provider.Compare(ctx, b.target.Token, b.owner(), b.repo(), b.row.BaseBranch, head)
+	})
+	group.Go(func() {
+		since, sinceErr = s.provider.Compare(ctx, b.target.Token, b.owner(), b.repo(), merged, head)
+	})
+	group.Wait()
+	if changesErr != nil {
+		return nil, changesErr
+	}
+	switch {
+	case errors.Is(sinceErr, apperr.ProviderNotFound):
+		// GitHub no longer has the merged head after a forced push, so every commit that the base lacks counts.
+	case sinceErr != nil:
+		return nil, sinceErr
+	case changes.TotalCommits == len(changes.Commits) && since.TotalCommits == len(since.Commits):
+		changes.Commits = slices.DeleteFunc(slices.Clone(changes.Commits), func(commit repository.Commit) bool {
+			return !slices.ContainsFunc(since.Commits, func(other repository.Commit) bool { return other.SHA == commit.SHA })
+		})
+		changes.TotalCommits = len(changes.Commits)
+	case since.TotalCommits < changes.TotalCommits:
+		// Long lists are incomplete, so the shorter one is the best estimate.
+		changes.Commits, changes.TotalCommits = since.Commits, since.TotalCommits
+	}
+	if changes.TotalCommits == 0 {
+		return nil, nil
+	}
+	return &changes, nil
+}
+
 // View returns what a merge would do. Without changes it only refreshes the pull request, which suits polling.
 func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bool) (MergeView, error) {
 	ctx = repository.WithLookupMemo(ctx)
@@ -267,8 +328,21 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 		}
 	case stored != nil && stored.State == "merged":
 		view.HeadSHA = stored.HeadSha
-		if changes && stored.MergeSha.Valid {
-			view.Checks = s.checks(ctx, b, stored.MergeSha.String)
+		if !changes {
+			break
+		}
+		var unmergedErr error
+		var group sync.WaitGroup
+		if stored.MergeSha.Valid {
+			group.Go(func() { view.Checks = s.checks(ctx, b, stored.MergeSha.String) })
+		}
+		// The name of a deleted branch can belong to a new branch.
+		if b.row.Status == "created" && !b.row.DeletedAt.Valid {
+			group.Go(func() { view.Changes, unmergedErr = s.unmerged(ctx, b, stored.HeadSha) })
+		}
+		group.Wait()
+		if unmergedErr != nil {
+			return MergeView{}, unmergedErr
 		}
 	case b.row.Status == "created" && !b.row.DeletedAt.Valid:
 		head, err := s.provider.BranchRef(ctx, token, owner, repo, b.row.BranchName)

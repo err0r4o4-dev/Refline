@@ -288,7 +288,7 @@ The user approved the [design](superpowers/specs/2026-12-26-restore-deleted-bran
 
 ### Limits
 
-- A restored branch whose pull request was merged still counts as merged. Refline offers no new pull request for it.
+- A restored branch whose pull request was merged still counts as merged. Refline offers a new pull request only after new commits ([details](#merging-a-branch-again-2026-12-26)).
 - Unmerged branches that were deleted before migration 00020 cannot be restored in Refline, because their last commit is not certain.
 - Not checked on the real GitHub: how it answers for a missing commit, a forbidden name and an existing branch.
 - A deletion whose answer was lost keeps no commit, so that branch cannot be restored in Refline.
@@ -311,6 +311,28 @@ The user authorized one read-only reviewer. It ran no tests and found nothing cr
 | Minor: texts claimed more than is known, or hid an earlier failed creation | Reworded. A failed creation still holds its name, as before |
 | Minor: rollback steps for pending restores did not work, and effects of a rollback | Documented in [DATABASE](DATABASE.md) |
 | Minor: a push during a deletion, and commits after a merge | Documented as limits |
+
+## Merging a branch again (2026-12-26)
+
+A merged branch can get new commits. The card in the task now shows how many are not merged. A member with push access can open another pull request from the card and merge it in the same dialog. A viewer sees the commits only. No migration, endpoint or field was added: `changes` in the merge view was always null after a merge, and now lists these commits.
+
+| Check | Result |
+| --- | --- |
+| Integration suites with disposable databases | All 56 tests passed, each on its own database. `tests/foundation-smoke.ps1` itself was not run |
+| `go test ./...`, `go vet` (also with the `integration` tag), `go build ./cmd/api` | Passed |
+| Frontend `lint`, `typecheck`, `test`, `build` | Passed, 616 tests |
+| OpenAPI `validate`, `check-types` and contract tests | Passed |
+| `tests/domain-e2e.ps1` | Passed, 143 exchanges, 54 of 54 operations. It merges a branch twice and checks the card at 1280, 390 and 360 pixels, in English and Thai and both themes, with keyboard and reduced motion |
+
+Two older assertions changed on purpose. They expected no commits in the view of a merged branch that had moved.
+
+### Limits
+
+- The card reads new commits when it loads and while it follows CI. A push after that shows after a reload.
+- The merge view of a merged branch needs one more GitHub request, and two more when the branch has moved.
+- After a squash or rebase, GitHub also lists the old commits in the new pull request, and they can cause conflicts.
+- A push alone does not move the task. A task in Merged can still move to Done until the new pull request is open, and a task in Done stays there.
+- Not checked on the real GitHub, and not reviewed independently.
 
 ## Step 5: Discord and Slack notifications (2026-12-24)
 

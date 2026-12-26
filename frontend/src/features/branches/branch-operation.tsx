@@ -78,7 +78,7 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
     {branch.status==='conflict'&&<p className="form-error">{t('branchOp.conflict')}</p>}
     {branch.status==='failed'&&<p className="form-error">{t('branchOp.failed')}</p>}
     {command&&<><p className="item-meta">{t('branchOp.runLocal')}</p><pre className="branch-command"><code>{command}</code></pre></>}
-    {merged&&userId&&<MergedChecks branch={branch} userId={userId}/>}
+    {merged&&userId&&<MergedChecks branch={branch} userId={userId} canWrite={canWrite} onMerge={onMerge}/>}
     {canDelete&&isProtected&&<p id={protectedNote} className="item-meta">{t('deleteBranch.protected')}</p>}
     {canRestore&&!branch.restorable_sha&&<p className="item-meta">{t('restoreBranch.unavailable')}</p>}
     <div className="branch-operation-actions">

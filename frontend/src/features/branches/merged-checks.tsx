@@ -2,6 +2,7 @@
 
 import { useQuery,useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { Icon } from '@/components/icon';
 import { LoadingState } from '@/components/loading-state';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
@@ -15,8 +16,9 @@ import { CheckResults } from './check-results';
 
 const interval=10_000,startLimit=2*60_000,unreadableLimit=30*60_000;
 
-// CI of the merge commit on the base branch. It starts after the merge, so an early empty result is not final.
-export function MergedChecks({branch,userId}:{branch:BranchOperation;userId:string}) {
+// CI of the merge commit on the base branch, and commits that were pushed after the merge.
+// CI starts after the merge, so an early empty result is not final.
+export function MergedChecks({branch,userId,canWrite=false,onMerge}:{branch:BranchOperation;userId:string;canWrite?:boolean;onMerge?:()=>void}) {
   const t=useT();
   const present=useActive();
   const client=useQueryClient();
@@ -24,12 +26,12 @@ export function MergedChecks({branch,userId}:{branch:BranchOperation;userId:stri
   const query=useQuery({
     queryKey:['merged-checks',userId,branch.id,number],
     queryFn:async()=>{
-      const {branch:{pull_request:pull},checks}=await api<components['schemas']['MergeView']>(`branches/${branch.id}/merge`);
+      const {branch:{pull_request:pull},checks,changes}=await api<components['schemas']['MergeView']>(`branches/${branch.id}/merge`);
       // Reading can discover a newer pull request, and then the result belongs to that one.
-      if(pull?.state!=='merged'||pull.number!==number)return {checks:null,waiting:false,following:false,replaced:true};
+      if(pull?.state!=='merged'||pull.number!==number)return {checks:null,unmerged:0,waiting:false,following:false,replaced:true};
       const age=mergedAt?Date.now()-Date.parse(mergedAt):Infinity;
       const waiting=checks?.state==='none'&&age<startLimit;
-      return {checks,waiting,following:waiting||checks?.state==='running'||(checks?.state==='unavailable'&&!checks.denied&&age<unreadableLimit)};
+      return {checks,unmerged:changes?.total_commits??0,waiting,following:waiting||checks?.state==='running'||(checks?.state==='unavailable'&&!checks.denied&&age<unreadableLimit)};
     },
     retry:false,
     // The interval pauses in a hidden tab and for an idle user, and continues after a failure.
@@ -38,10 +40,14 @@ export function MergedChecks({branch,userId}:{branch:BranchOperation;userId:stri
   const {data,error}=query;
   const replaced=data&&'replaced' in data;
   useEffect(()=>{if(replaced)void client.invalidateQueries({queryKey:['branch-operations',userId]});},[replaced,client,userId]);
-  if(data&&!data.checks&&!error)return null;
-  const checks=data?.checks;
+  const checks=data?.checks,unmerged=data?.unmerged??0;
+  if(data&&!checks&&!unmerged&&!error)return null;
   return <div className="merged-checks">
-    <p className="item-meta">{t('merge.ci.merged',{base:branch.base_branch})}</p>
+    {!!unmerged&&<div className="unmerged-commits">
+      <p role="status"><Icon name="info"/><span>{t(unmerged===1?'branchOp.newCommits.one':'branchOp.newCommits.many',{count:unmerged})}</span></p>
+      {onMerge&&<button type="button" className={canWrite?'primary-button':'secondary-button'} onClick={onMerge}><Icon name="branch"/>{t(canWrite?'branchOp.openAgain':'branchOp.viewChanges')}</button>}
+    </div>}
+    {(!data||checks)&&<p className="item-meta">{t('merge.ci.merged',{base:branch.base_branch})}</p>}
     {query.isPending&&<LoadingState inline label={t('common.loading')}/>}
     {data?.waiting?<p role="status" className="merge-checks-summary"><span className="button-spinner" aria-hidden="true"/>{t('merge.ci.waiting')}</p>:checks&&<CheckResults checks={checks} merged/>}
     <RequestError error={error&&explain(error)} onRetry={()=>void query.refetch()}/>

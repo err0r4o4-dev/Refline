@@ -175,6 +175,27 @@ it('offers to delete a merged branch only to writers and only once',async()=>{
   expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
 });
 
+it('opens another pull request for new commits of a merged branch',async()=>{
+  const again:View={...open,branch:{...branch,pull_request:merged},mergeability:'none',methods:[]};
+  await show(again);
+  expect(screen.getByText('The previous pull request was merged, but this branch has new commits. You can open a new one into main.')).toBeTruthy();
+  expect(screen.getByText('<b>Add</b> login')).toBeTruthy();
+  // The work is not finished, and the server would refuse the deletion.
+  expect(screen.queryByRole('button',{name:'Move task to Done'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
+  const second={...pull,number:8};
+  posts=[{status:201,body:result('open_pr','succeeded',second)}];views=[{body:{...open,branch:{...branch,pull_request:second}}}];
+  await click('Open pull request');
+  expect(calls('POST')[0][0]).toBe('/api/v1/branches/branch/pull-request');
+  expect(button('Merge into main').disabled).toBe(false);
+});
+
+it('does not offer another pull request to a viewer',async()=>{
+  await show({...open,branch:{...branch,pull_request:merged},mergeability:'none',methods:[]},{canWrite:false});
+  expect(screen.getByText('<b>Add</b> login')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Open pull request'})).toBeNull();
+});
+
 it('does not offer Done for a finished task',async()=>{
   await show({...open,branch:{...branch,pull_request:merged},mergeability:'none',methods:[],changes:null},{task:{...task,status:'done'}});
   expect(screen.getByText('Merged into main.')).toBeTruthy();

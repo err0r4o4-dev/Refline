@@ -60,6 +60,7 @@ type fixturePullRequests struct {
 	mergedReads  int
 	protected    bool  // A GitHub rule covers the branch.
 	protectedErr error // Refuse to read that rule.
+	compare      func(base string) (repository.Changes, error)
 }
 
 func (p *fixturePullRequests) add(head, base string) *repository.PullRequest {
@@ -191,9 +192,12 @@ func (p *fixturePullRequests) MergePullRequest(_ context.Context, _, _, _ string
 	return mergeSHA, nil
 }
 
-func (p *fixturePullRequests) Compare(context.Context, string, string, string, string, string) (repository.Changes, error) {
+func (p *fixturePullRequests) Compare(_ context.Context, _, _, _, base, _ string) (repository.Changes, error) {
 	p.lock.Lock()
 	defer p.lock.Unlock()
+	if p.compare != nil && base != "" {
+		return p.compare(base)
+	}
 	if p.missingBase {
 		return repository.Changes{}, apperr.ProviderNotFound
 	}
@@ -314,7 +318,7 @@ func (f *mergeFixture) branch(t *testing.T) uuid.UUID {
 	p.ahead, p.mergeable, p.methods, p.creates, p.merges, p.loseResponse, p.reject, p.denied, p.onMerge, p.beforeRead = 1, &clean, []string{"merge", "squash"}, 0, 0, false, nil, nil, nil, nil
 	p.missingBase, p.deletes, p.used, p.useErr, p.onUse, p.onDelete = false, 0, false, nil, nil, nil
 	p.latestErr, p.slowLatest, p.mergedReads = nil, false, 0
-	p.protected, p.protectedErr = false, nil
+	p.protected, p.protectedErr, p.compare = false, nil, nil
 	p.checks, p.checkedSHAs, p.slowChecks = repository.Checks{State: "passed", Total: 1, Items: []repository.Check{{Name: "build", State: "passed"}}}, nil, false
 	p.lock.Unlock()
 	f.tasks++
@@ -862,6 +866,129 @@ func TestMergeServiceDisposable(t *testing.T) {
 		if _, err := f.service.View(f.ctx, f.viewer.id, id, true); !errors.Is(err, apperr.ProviderUnavailable) {
 			t.Fatal(err)
 		}
+	})
+
+	const nextSHA, otherSHA = "3333333333333333333333333333333333333333", "4444444444444444444444444444444444444444"
+	listed := func(shas ...string) repository.Changes {
+		changes := repository.Changes{Commits: []repository.Commit{}, Files: []repository.ChangedFile{{Path: "login.go", Status: "modified"}}, TotalCommits: len(shas), TotalFiles: 1}
+		for _, sha := range shas {
+			changes.Commits = append(changes.Commits, repository.Commit{SHA: sha, Title: "Work", Author: "owner"})
+		}
+		return changes
+	}
+	// pushed merges a branch and then moves it on GitHub. The comparisons are with the base and with the merged head.
+	pushed := func(t *testing.T, withBase, withMerged repository.Changes) (uuid.UUID, string) {
+		t.Helper()
+		id := f.branch(t)
+		name := f.open(t, id).Branch.BranchName
+		if result, err := f.merge(id); err != nil || result.Action.Status != "succeeded" {
+			t.Fatalf("merge = %+v, %v", result, err)
+		}
+		f.pulls.mu.Lock()
+		f.pulls.refs["acme/api/"+name] = nextSHA
+		f.pulls.mu.Unlock()
+		f.pulls.compare = func(base string) (repository.Changes, error) {
+			if base == headSHA {
+				return withMerged, nil
+			}
+			return withBase, nil
+		}
+		return id, name
+	}
+	shas := func(changes *repository.Changes) string {
+		if changes == nil {
+			return "none"
+		}
+		found := []string{fmt.Sprint(changes.TotalCommits)}
+		for _, commit := range changes.Commits {
+			found = append(found, commit.SHA[:1])
+		}
+		return strings.Join(found, " ")
+	}
+
+	t.Run("a merged branch with new commits is merged again", func(t *testing.T) {
+		// After a squash the base lacks the merged commits too, but they are not new.
+		id, _ := pushed(t, listed(headSHA, nextSHA), listed(nextSHA))
+		view := f.view(t, id)
+		if shas(view.Changes) != "1 3" || len(view.Changes.Files) != 1 || view.Branch.PullRequest.State != "merged" || view.Mergeability != "none" || view.HeadSHA != headSHA || view.Checks == nil {
+			t.Fatalf("view = %+v, commits %s", view, shas(view.Changes))
+		}
+		if quick, err := f.service.View(f.ctx, f.viewer.id, id, false); err != nil || quick.Changes != nil {
+			t.Fatal("polling must not read commits", err)
+		}
+		first := view.Branch.PullRequest.Number
+		second := f.open(t, id).Branch.PullRequest.Number
+		if second == first {
+			t.Fatal("the merged pull request was used again")
+		}
+		f.pulls.change(second, func(pull *repository.PullRequest) { pull.HeadSHA = nextSHA })
+		if view := f.view(t, id); view.Mergeability != "clean" || view.HeadSHA != nextSHA || view.Branch.PullRequest.Number != second {
+			t.Fatalf("second view = %+v", view)
+		}
+		result, _, err := f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "merge", nextSHA)
+		if err != nil || result.Action.Status != "succeeded" || result.Branch.PullRequest.Number != second || result.Branch.PullRequest.State != "merged" {
+			t.Fatalf("second merge = %+v, %v", result, err)
+		}
+		if view := f.view(t, id); view.Changes != nil || view.HeadSHA != nextSHA {
+			t.Fatalf("after the second merge = %+v", view)
+		}
+		if f.events(id, "branch.pr_opened") != 2 || f.events(id, "branch.merged") != 2 {
+			t.Fatal("expected activity for both pull requests")
+		}
+	})
+
+	t.Run("counts only commits that were never merged", func(t *testing.T) {
+		long := listed(headSHA)
+		long.TotalCommits = 150
+		for _, test := range []struct {
+			name                 string
+			withBase, withMerged repository.Changes
+			want                 string
+		}{
+			{"the base was merged into the branch", listed(nextSHA), listed(otherSHA, nextSHA), "1 3"},
+			{"the branch was moved to the base", listed(), listed(otherSHA), "none"},
+			{"the branch was moved back", listed(headSHA), listed(), "none"},
+			{"a list is incomplete", long, listed(otherSHA, nextSHA), "2 4 3"},
+		} {
+			id, _ := pushed(t, test.withBase, test.withMerged)
+			if got := shas(f.view(t, id).Changes); got != test.want {
+				t.Errorf("%s = %s, want %s", test.name, got, test.want)
+			}
+		}
+	})
+
+	t.Run("a merge stays visible when new commits cannot be read", func(t *testing.T) {
+		id, name := pushed(t, listed(nextSHA), listed(nextSHA))
+		visible := func(reason, want string) {
+			t.Helper()
+			view := f.view(t, id)
+			if view.Branch.PullRequest.State != "merged" || view.Checks == nil || shas(view.Changes) != want {
+				t.Fatalf("%s = %+v, commits %s", reason, view, shas(view.Changes))
+			}
+		}
+		// GitHub can have removed the merged head after a forced push.
+		f.pulls.compare = func(base string) (repository.Changes, error) {
+			if base == headSHA {
+				return repository.Changes{}, apperr.ProviderNotFound
+			}
+			return listed(nextSHA), nil
+		}
+		visible("unknown merged head", "1 3")
+		for _, fault := range []error{apperr.ProviderNotFound, apperr.ProviderUnavailable, apperr.ProviderDenied, apperr.ProviderRejected} {
+			f.pulls.compare = func(string) (repository.Changes, error) { return repository.Changes{}, fault }
+			visible(fault.Error(), "none")
+		}
+		// The client has to react to these.
+		for _, fault := range []error{apperr.ProviderRateLimited, auth.ErrGitHubAuthorization} {
+			f.pulls.compare = func(string) (repository.Changes, error) { return repository.Changes{}, fault }
+			if _, err := f.service.View(f.ctx, f.viewer.id, id, true); !errors.Is(err, fault) {
+				t.Fatalf("view = %v, want %v", err, fault)
+			}
+		}
+		f.pulls.mu.Lock()
+		delete(f.pulls.refs, "acme/api/"+name)
+		f.pulls.mu.Unlock()
+		visible("deleted on GitHub", "none")
 	})
 
 	t.Run("HTTP", func(t *testing.T) {
