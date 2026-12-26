@@ -73,12 +73,13 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 - Show the repository select on task pages and Branches only. The topbar button switches between light and dark; Settings offers Light, Dark and System.
 - Group My tasks into Overdue, Today, Upcoming, No due date and Completed. Show counts that cover only loaded pages with a plus sign.
 - Do not show controls or figures that the API cannot back.
-- Keep the topbar above both the board and the detail panel. Place repository context at the left and global task search and theme controls at the right. Put Board/List/Archived, Filter and Sort above the four status columns. The Archived view has no Sort, because the task archived last comes first.
+- Keep the topbar above both the board and the detail panel. Place repository context at the left and global task search and theme controls at the right. Put Board/List/Archived, Filter and Sort above the four status columns. The board and its list start with the newest task first, and My Tasks starts with the due date. The Archived view has no Sort, because the task archived last comes first.
 - A card in Merged shows the CI state of the merge commit as text with an icon. Running CI has a spinner and no button. Every other state has a Move to Done button, and running or failed CI asks for confirmation first.
 - Show the selected task and its detail panel alongside the board when viewport width permits. Put task properties first, followed by a dotted branch diagram, base branch and branch-name previews, and the primary branch creation action.
 - Keep selected task clearly outlined with the brand accent.
 - Task cards show ID, title, task type, priority, branch state/name when relevant and assignees. Use a colored edge and readable text badge for classified tasks. Feature is green, Fix red, Hotfix orange, Refactor purple, Docs blue, Test yellow and Chore gray. Unclassified tasks use the neutral card surface.
 - Use compact priority bars, assignee avatars, status counts and a per-column Add task action. Use the validated default branch naming format and show suggested versus confirmed branch state. Comment counts belong to a future comments feature outside MVP scope.
+- A branch card that cannot be deleted because of a GitHub rule shows a Protected label with a lock, a disabled Delete branch button and the reason as text.
 - Branch suggestions use an explicit pending or suggested label until creation is verified.
 - The Git Branch section presents base selection, proposed name, optional simple branch diagram, regenerate and create actions.
 - Board/List/Archived switch, filters and New task remain discoverable.

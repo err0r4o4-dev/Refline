@@ -87,6 +87,8 @@ type Operation struct {
 	// PullRequest is the open pull request of the branch, or else a merged one, or else the newest.
 	PullRequest *PullRequestView `json:"pull_request"`
 	DeletedAt   *time.Time       `json:"deleted_at"`
+	// TaskArchived means that the branch cannot be changed here until its task is restored.
+	TaskArchived bool `json:"task_archived"`
 }
 
 func nullableText(value string) pgtype.Text { return pgtype.Text{String: value, Valid: value != ""} }
@@ -96,8 +98,8 @@ func textPointer(value pgtype.Text) *string {
 	}
 	return &value.String
 }
-func branchView(row sqlc.Branch, owner, repo string, pulls map[uuid.UUID]sqlc.PullRequest) Operation {
-	item := Operation{ID: row.ID, WorkspaceID: row.WorkspaceID, TaskID: row.TaskID, RepositoryID: row.RepositoryID, BaseBranch: row.BaseBranch, BaseSHA: &row.BaseSha, BranchName: row.BranchName, Status: row.Status, RemoteSHA: textPointer(row.RemoteSha), ErrorCode: textPointer(row.ErrorCode), CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
+func branchView(row sqlc.Branch, archived bool, owner, repo string, pulls map[uuid.UUID]sqlc.PullRequest) Operation {
+	item := Operation{ID: row.ID, WorkspaceID: row.WorkspaceID, TaskID: row.TaskID, RepositoryID: row.RepositoryID, BaseBranch: row.BaseBranch, BaseSHA: &row.BaseSha, BranchName: row.BranchName, Status: row.Status, RemoteSHA: textPointer(row.RemoteSha), ErrorCode: textPointer(row.ErrorCode), CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(), TaskArchived: archived}
 	if row.Status == "created" && !row.DeletedAt.Valid {
 		parts := strings.Split(row.BranchName, "/")
 		for i := range parts {
@@ -261,7 +263,7 @@ func (s *CreationService) Create(ctx context.Context, actor, taskID, key uuid.UU
 	if err = s.checkReadContext(finishCtx, actor, row, proofs); err != nil {
 		return Operation{}, true, err
 	}
-	return branchView(finished, remote.Owner, remote.Name, nil), true, nil
+	return branchView(finished, row.ArchivedAt.Valid, remote.Owner, remote.Name, nil), true, nil
 }
 
 func (s *CreationService) reserve(ctx context.Context, actor uuid.UUID, task sqlc.Task, proofs map[uuid.UUID]repository.Proof, key uuid.UUID, input CreateInput, hash []byte, sha string) (sqlc.Branch, bool, error) {

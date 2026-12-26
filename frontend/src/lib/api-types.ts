@@ -469,7 +469,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List task-linked branch operations */
+        /**
+         * List task-linked branch operations
+         * @description Branches are listed newest first.
+         */
         get: operations["listTaskBranches"];
         put?: never;
         /**
@@ -555,7 +558,7 @@ export interface paths {
         put?: never;
         /**
          * Delete a branch on GitHub
-         * @description Explicit user action. When commits would be lost, or cannot be counted, confirm_name is required (unmerged_commits). Refused when the head differs from head_sha (branch_changed), when a merged branch has commits that were not merged (branch_has_new_commits), the branch is the default branch (default_branch) or an open pull request uses it (branch_in_use). A branch that is already gone is recorded as deleted. An uncertain provider result is persisted and never repeated automatically.
+         * @description Explicit user action. When commits would be lost, or cannot be counted, confirm_name is required (unmerged_commits). Refused when the head differs from head_sha (branch_changed), when a merged branch has commits that were not merged (branch_has_new_commits), the branch is the default branch (default_branch) or an open pull request uses it (branch_in_use). When GitHub refuses because of a rule for the branch, the action fails with error_code branch_protected. A branch that is already gone is recorded as deleted. An uncertain provider result is persisted and never repeated automatically.
          */
         post: operations["deleteBranch"];
         delete?: never;
@@ -571,7 +574,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List authorized branch operations */
+        /**
+         * List authorized branch operations
+         * @description Branches are listed newest first.
+         */
         get: operations["listWorkspaceBranches"];
         put?: never;
         post?: never;
@@ -1129,6 +1135,8 @@ export interface components {
             /** @description The open pull request of the branch, or else a merged one, or else the newest. */
             pull_request: components["schemas"]["PullRequest"] | null;
             deleted_at: string | null;
+            /** @description The task of the branch is archived, so the branch cannot be merged or deleted until the task is restored. */
+            task_archived: boolean;
         };
         /** @description Last state that Refline recorded for the pull request of a branch. */
         PullRequest: {
@@ -2244,6 +2252,8 @@ export interface operations {
                 limit?: components["parameters"]["PageLimit"];
                 cursor?: components["parameters"]["PageCursor"];
                 q?: string;
+                /** @description List only branches that a GitHub rule protects. The rule can still allow a deletion. The author is null in this list. */
+                protected?: "true";
             };
             header?: never;
             path: {

@@ -49,7 +49,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   const overlay=useSyncExternalStore(subscribeDetail,mobileDetail,serverDetail);
   const client=useQueryClient();
   const [view,setView]=useState<View>(mine?'list':'board');
-  const [sort,setSort]=useState<Sort>(mine?'due_date':'position');
+  const [sort,setSort]=useState<Sort>(mine?'due_date':'newest');
   const [mobileStatus,setMobileStatus]=useState<Status>('todo');
   const [filtersOpen,setFiltersOpen]=useState(false);
   const [editor,setEditor]=useState<Editor|null>(null);

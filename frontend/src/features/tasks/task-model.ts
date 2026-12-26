@@ -44,14 +44,15 @@ export function taskChanges(task:Task,input:TaskFormInput):TaskUpdate {
   return update;
 }
 
-export const sortNames={position:'Board order',priority:'Priority',due_date:'Due date',title:'Title'} as const;
+export const sortNames={newest:'Newest',position:'Board order',priority:'Priority',due_date:'Due date',title:'Title'} as const;
 export type Sort=keyof typeof sortNames;
-export const sortKeys={position:'sort.position',priority:'sort.priority',due_date:'sort.due_date',title:'sort.title'} as const satisfies Record<Sort,MessageKey>;
+export const sortKeys={newest:'sort.newest',position:'sort.position',priority:'sort.priority',due_date:'sort.due_date',title:'sort.title'} as const satisfies Record<Sort,MessageKey>;
 
-// Orders loaded tasks only. Ties and the default keep the board position.
+// Orders loaded tasks only. Ties keep the board position. IDs are UUID v7, so they follow creation time like the order of the API.
 export function sortTasks(tasks:Task[],sort:Sort):Task[] {
   return [...tasks].sort((a,b)=>{
     let difference=0;
+    if(sort==='newest')difference=b.id<a.id?-1:b.id>a.id?1:0;
     if(sort==='priority')difference=priorities.indexOf(a.priority)-priorities.indexOf(b.priority);
     if(sort==='title')difference=a.title.localeCompare(b.title);
     if(sort==='due_date'&&a.due_date!==b.due_date)difference=!a.due_date?1:!b.due_date?-1:a.due_date.localeCompare(b.due_date);

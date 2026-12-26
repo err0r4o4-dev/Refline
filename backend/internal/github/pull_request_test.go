@@ -335,6 +335,31 @@ func TestDeleteBranchRef(t *testing.T) {
 	}
 }
 
+func TestBranchProtected(t *testing.T) {
+	for body, want := range map[string]bool{`{"name":"feature/x","protected":true}`: true, `{"name":"feature/x","protected":false}`: false} {
+		got, err := reply(t, "GET", "/repos/acme/api/branches/feature/x", 200, body, nil).BranchProtected(context.Background(), "token", "acme", "api", "feature/x")
+		if err != nil || got != want {
+			t.Fatalf("%s = %t, %v", body, got, err)
+		}
+	}
+	if _, err := reply(t, "GET", "/repos/acme/api/branches/feature/x", 404, "", nil).BranchProtected(context.Background(), "token", "acme", "api", "feature/x"); err == nil {
+		t.Fatal("an unreadable branch was reported as not protected")
+	}
+}
+
+func TestBranchesAsksOnlyForProtected(t *testing.T) {
+	for protected, want := range map[bool]string{true: "true", false: ""} {
+		branches, _, err := reply(t, "GET", "/repos/acme/api/branches", 200, `[{"name":"main","protected":true,"commit":{"sha":"a1"}}]`, func(r *http.Request) {
+			if got := r.URL.Query().Get("protected"); got != want {
+				t.Errorf("protected = %q, want %q", got, want)
+			}
+		}).Branches(context.Background(), "token", "acme", "api", 1, protected)
+		if err != nil || len(branches) != 1 || !branches[0].Protected {
+			t.Fatalf("branches = %+v, %v", branches, err)
+		}
+	}
+}
+
 func TestBranchInUse(t *testing.T) {
 	fork := pullJSON(`{"head":{"ref":"feature/x","sha":"` + headSHA + `","repo":{"id":202}}}`)
 	for name, test := range map[string]struct {

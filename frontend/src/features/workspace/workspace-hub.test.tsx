@@ -29,7 +29,7 @@ let branchPaths:string[];
 let settings:unknown[];
 let operationQueries:string[];
 let push:ReturnType<typeof vi.fn>;
-const operation={workspace_id:id,repository_id:repository.id,base_branch:'main',base_sha:'sha',remote_sha:'sha',html_url:null,error_code:null,created_by:profile.user.id,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null};
+const operation={workspace_id:id,repository_id:repository.id,base_branch:'main',base_sha:'sha',remote_sha:'sha',html_url:null,error_code:null,created_by:profile.user.id,created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,task_archived:false};
 function mount(section:Section='board',role='owner',taskId?:string,repoItems:unknown[]=[repository,{...repository,id:'repo-2',repo_name:'paused',state:'unavailable'}],githubManaged=false,reconnectCandidates:unknown[]=[]){
   patches=[];creates=[];taskQueries=[];branchPaths=[];settings=[];operationQueries=[];
   const page=(items:unknown[])=>Response.json({items,next_cursor:null});
@@ -231,7 +231,9 @@ it('filters by the connected repository and sorts the cards',async()=>{
   expect(taskQueries.every(query=>new URLSearchParams(query).has('repository_id'))).toBe(true);
   await waitFor(()=>expect(taskQueries.at(-1)).toContain(`repository_id=${repository.id}`));
   const titles=()=>screen.getAllByRole('button',{name:/^Open REF-/}).map(button=>button.textContent);
-  await waitFor(()=>expect(titles()).toEqual(['First task','Second task']));
+  await waitFor(()=>expect(titles()).toEqual(['Second task','First task']));
+  fireEvent.change(screen.getByRole('combobox',{name:'Sort tasks'}),{target:{value:'position'}});
+  expect(titles()).toEqual(['First task','Second task']);
   fireEvent.change(screen.getByRole('combobox',{name:'Sort tasks'}),{target:{value:'priority'}});
   expect(titles()).toEqual(['Second task','First task']);
 });

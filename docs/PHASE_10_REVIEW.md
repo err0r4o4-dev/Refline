@@ -243,6 +243,31 @@ The checks passed again on 2026-12-26 with these fixes: 585 frontend tests, all 
 - Apply migrations 00017 and 00018 before deploying the backend. Without 00017, the deletion of an unmerged branch fails.
 - Delete one empty and one unmerged branch live.
 
+## Deletion from the Branches page (2026-12-26)
+
+The tab "Created from Refline" offers the same deletion dialog as the task. The rules and permissions of a deletion did not change. GitHub was a fake in every check.
+
+- `GET /repositories/{repository_id}/remote-branches?protected=true` lists only branches that a GitHub rule protects. The page reads it in one extra request, only for people who can delete, and blocks Delete branch for these names.
+- `Branch.task_archived` tells the page to hide Delete branch. The server already refused that deletion.
+- If GitHub refuses a deletion with 422 and the branch is protected, the action fails with `branch_protected` instead of `github_rejected`.
+
+| Check | Result |
+| --- | --- |
+| Frontend lint, type check, tests, build | Passed |
+| Go tests, vet (also with the `integration` tag), build, `sqlc diff` | Passed |
+| OpenAPI `validate`, `check-types` and contract tests | Passed |
+| `tests/foundation-smoke.ps1` | Passed on ports 3190, 8190 and 5493 |
+| `tests/domain-e2e.ps1` | Passed, 138 exchanges, 53 of 53 operations. It deletes from the page and checks a protected branch at 1280, 390 and 360 pixels, in English and Thai and both themes, with keyboard and reduced motion |
+
+These runs also contained the newest-first order of tasks and branches, which was developed at the same time.
+
+### Limits
+
+- A protection rule can allow deletions. Refline blocks the button anyway and points to GitHub. In the task, the button stays available and GitHub decides.
+- The page reads at most 100 protected branches. For any others, GitHub refuses the deletion.
+- Not checked on the real GitHub: that rulesets, not only classic branch protection, set `protected`, and that a refused deletion answers 422.
+- No independent review was made. The change adds no permission and no new way to delete.
+
 ## Step 5: Discord and Slack notifications (2026-12-24)
 
 Owners and Admins can connect one Discord and one Slack incoming webhook under Settings, Notifications. The [plan](superpowers/plans/2026-12-24-phase-10-step-5-notifications.md) lists the decisions.

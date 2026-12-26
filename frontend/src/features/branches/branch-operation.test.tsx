@@ -4,7 +4,7 @@ import { afterEach,expect,it,vi } from 'vitest';
 import { BranchOperationCard,switchCommand,type BranchOperation } from './branch-operation';
 
 afterEach(cleanup);
-const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null};
+const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null,task_archived:false};
 
 it('shows repository context and checkout guidance for a confirmed creation',()=>{
   render(<BranchOperationCard branch={branch}/>);
@@ -65,6 +65,28 @@ it('offers deletion to writers unless a pull request is open and marks a deleted
   expect(screen.queryByText('Created')).toBeNull();
   expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
   expect(screen.queryByRole('link',{name:'Open on GitHub'})).toBeNull();
+});
+
+it('marks a protected branch and explains why it cannot be deleted here',()=>{
+  const onDelete=vi.fn();
+  const {rerender}=render(<BranchOperationCard branch={branch} canWrite isProtected onDelete={onDelete}/>);
+  const button=screen.getByRole<HTMLButtonElement>('button',{name:'Delete branch'});
+  expect(screen.getByText('Protected')).toBeTruthy();
+  expect(button.disabled).toBe(true);
+  expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toContain('protected on GitHub');
+  fireEvent.click(button);
+  expect(onDelete).not.toHaveBeenCalled();
+  // Without a deletion there is nothing to explain.
+  rerender(<BranchOperationCard branch={branch} isProtected onDelete={onDelete}/>);
+  expect(screen.getByText('Protected')).toBeTruthy();
+  expect(screen.queryByText(/protected on GitHub/)).toBeNull();
+  rerender(<BranchOperationCard branch={{...branch,deleted_at:'2026-12-22T00:00:00Z'}} canWrite isProtected onDelete={onDelete}/>);
+  expect(screen.queryByText('Protected')).toBeNull();
+});
+
+it('offers no deletion while the task is archived',()=>{
+  render(<BranchOperationCard branch={{...branch,task_archived:true}} canWrite onDelete={vi.fn()}/>);
+  expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
 });
 
 it('shows failures and the delete action in the danger tone',()=>{

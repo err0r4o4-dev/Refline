@@ -284,6 +284,13 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
   - [x] Independent review (2026-12-25, reading only): approved with follow-ups, no critical finding. The two important findings and the differences between the Go and TypeScript destination rules are fixed with tests. The fixes were not reviewed again
   - [ ] Decide on the open low findings: a task saved into another repository can add `repository` to the URL of the page opened meanwhile (legacy workspaces), and the browser scenario does not cover Back between two repositories
   - [ ] Release in the order migration 00019, API, frontend
+- [ ] Delete a branch from the Branches page and mark protected branches (extends R16). See the [evidence](docs/PHASE_10_REVIEW.md#deletion-from-the-branches-page-2026-12-26)
+  - [x] The tab Created from Refline offers Delete branch to Owners, Admins and Members, but not for a protected branch or an archived task
+  - [x] A deletion that a GitHub rule refuses says so, also in the task
+  - [ ] Check a protected branch and a ruleset on the real GitHub
+  - [ ] Release the API before the frontend
+- [ ] Restore a deleted branch (extends R16). See the [design](docs/superpowers/specs/2026-12-26-restore-deleted-branch-design.md)
+  - [ ] Approve the design, including its proposed items
 - [ ] Support Markdown and checklists in the task description, with sanitized output to prevent XSS (extends R05)
 - [ ] Import GitHub Issues as tasks, limited to a one-way, one-time import of the issues a member selects. Link each task to its issue and prevent duplicates. Two-way sync is out of scope. Needs the GitHub App permission Issues read, approved by every installation owner
 

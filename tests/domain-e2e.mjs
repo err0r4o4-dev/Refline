@@ -100,6 +100,8 @@ function browser() {
   await owner.request('GET',repoPath,200);
   const branches=(await owner.request('GET',`${repoPath}/remote-branches`,200)).result;
   assert.ok(branches.items.some(branch=>branch.name==='main'));
+  const guarded=(await owner.request('GET',`${repoPath}/remote-branches?protected=true`,200)).result;
+  assert.ok(guarded.items.length>0&&guarded.items.every(branch=>branch.protected));
   await dev.request('POST',`${base}/github-management`,403,{body:{apply:false}});
   await owner.request('POST',`${base}/members/sync`,200);
   await owner.request('POST',`${base}/github-management`,409,{body:{apply:false}});
@@ -212,7 +214,7 @@ function browser() {
   assert.equal((await dev.request('POST',deletePath,200,{body:deleteBody,key:deleteKey})).result.action.id,deleted.action.id);
   await owner.request('DELETE',`${channels}/discord`,204);
   assert.deepEqual((await owner.request('GET',channels,200)).result.items,[]);
-  await owner.request('GET',`${base}/branches?status=created`,200);
+  assert.ok((await owner.request('GET',`${base}/branches?status=created`,200)).result.items.every(branch=>branch.task_archived===false));
   await owner.request('GET',`${base}/activity?resource_type=branch`,200);
   // A second workspace is returned to manual membership so the browser can opt it into GitHub management.
   const optIn=(await owner.request('POST','/workspaces',201,{body:{name:'Opt-in fixture',slug:'opt-in-fixture',github_repo_id:secondCandidate.github_repo_id,github_installation_id:secondCandidate.github_installation_id}})).result;

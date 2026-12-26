@@ -327,6 +327,59 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor(`!${openDialog}&&(${card})?.innerText.includes('Deleted')&&!(${target})`);
     await shot('delete-branch-card');
   }
+  // The Branches page deletes too, but not a branch that a GitHub rule protects.
+  async function branchesPage(title) {
+    const ahead=async value=>assert.equal((await fetch(`${fixtureOrigin}/ahead?value=${value}`,{method:'POST',signal:AbortSignal.timeout(5000)})).status,204);
+    const created=await evaluate(`(async()=>{
+      const read=async path=>(await fetch('/api/v1/'+path)).json();
+      const {csrf_token}=await read('me');
+      const task=(await read('workspaces/${workspaceId}/tasks')).items.find(item=>item.title===${JSON.stringify(title)});
+      const codes=[];
+      for(const branch_name of ['fix/005-page','fix/006-guarded'])codes.push((await fetch('/api/v1/tasks/'+task.id+'/branches',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf_token,'Idempotency-Key':crypto.randomUUID()},body:JSON.stringify({repository_id:task.repository_id,base_branch:'main',branch_name})})).status);
+      return codes.join();
+    })()`);
+    assert.equal(created,'201,201');
+    const cardOf=name=>`[...document.querySelectorAll('.branch-operation')].find(item=>item.innerText.includes('${name}'))`;
+    const targetOf=name=>`[...(${cardOf(name)})?.querySelectorAll('button')??[]].find(item=>['Delete branch','ลบ branch'].includes(item.textContent.trim()))`;
+    const guarded=targetOf('fix/006-guarded'),target=targetOf('fix/005-page');
+    const openPage=async()=>{
+      await navigate(`${workspace}/branches`);
+      await waitFor("!!document.querySelector('#branches-tab-refline')");
+      await evaluate("document.querySelector('#branches-tab-refline').click();true");
+      await waitFor(`!!(${target})&&(${guarded})?.disabled`);
+    };
+    for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
+      await size(width,height,mobile);await setLocale(locale);
+      await openPage();
+      assert.ok(await evaluate(`(${cardOf('fix/006-guarded')}).innerText.includes('Protected')&&!!document.getElementById((${guarded}).getAttribute('aria-describedby'))?.innerText&&!(${target}).disabled`),`${name} ${locale}: only the protected branch is blocked, with a reason`);
+      await evaluate(`(${cardOf('fix/006-guarded')}).scrollIntoView({block:'start'});true`);
+      for(const theme of ['light','dark']) {
+        await setTheme(theme);await delay(250);
+        assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: branches page overflows`);
+        await shot(`branches-page-${name}-${locale}-${theme}`);
+      }
+    }
+    await size(1280,800,false);await setLocale('en');await ahead(0);
+    await openPage();
+    await checkMotion(`(${target}).click()`,'.merge-dialog');
+    const before=deletePosts.length;
+    await evaluate(`(${target}).focus();true`);
+    await press('Enter',13,'\r');
+    await dialogSays('All its commits are already in main.');
+    await press('Escape',27);
+    await waitFor(`!${openDialog}`);
+    assert.ok(await evaluate(`document.activeElement===${target}`),'focus must return to the delete button');
+    assert.equal(deletePosts.length,before,'Opening the dialog must not delete');
+    await evaluate(`(${target}).click();true`);
+    await dialogSays('All its commits are already in main.');
+    await evaluate(`(()=>{const target=${openDialog}.querySelector('.danger-button');target.click();target.click();return true})()`);
+    await dialogSays('The branch was deleted on GitHub.');
+    assert.equal(deletePosts.length,before+1,'Double click must submit exactly one deletion');
+    await click('Done');
+    await waitFor(`!${openDialog}&&(${cardOf('fix/005-page')})?.innerText.includes('Deleted')&&!(${target})`);
+    await shot('branches-page-deleted');
+    await ahead(1);
+  }
   // A branch with unmerged commits needs its typed name. An empty one does not.
   async function discardBranches(title) {
     const ahead=async value=>assert.equal((await fetch(`${fixtureOrigin}/ahead?value=${value}`,{method:'POST',signal:AbortSignal.timeout(5000)})).status,204);
@@ -707,6 +760,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await mergeBranch('Browser domain updated');
     await deleteBranch('Browser domain updated');
     await discardBranches('Browser domain updated');
+    await branchesPage('Browser domain updated');
     await notificationSettings();
     await login('viewer');
     await navigate(`${workspace}/board`);
@@ -721,7 +775,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor(`!(${titleButton('Browser domain updated')})`);
     await restoreArchived('Browser domain updated');
     if(optInWorkspaceId) await optInGitHubManagement();
-    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive/restore, AI suggestion, reviewed branch, pull request, conflict, merge, branch deletion with and without unmerged commits, notification settings, duplicate click, uncertain result and viewer denial');
+    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive/restore, AI suggestion, reviewed branch, pull request, conflict, merge, branch deletion with and without unmerged commits, deletion from the Branches page and a protected branch, notification settings, duplicate click, uncertain result and viewer denial');
   } finally {
     try {await send('Browser.close');} finally {socket.close();}
   }

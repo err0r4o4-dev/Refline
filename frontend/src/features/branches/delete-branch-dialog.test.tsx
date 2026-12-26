@@ -12,7 +12,7 @@ type MergeView=components['schemas']['MergeView'];
 type Reply={status?:number;body:unknown}|Error;
 
 const head='1'.repeat(40);
-const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,
+const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,task_archived:false,
   pull_request:{number:7,state:'merged',head_sha:head,html_url:'https://github.com/acme/api/pull/7',merged_at:'2026-12-21T00:00:00Z',merged_by:'user'}};
 const result=(status:Result['action']['status'],error_code:string|null=null):Reply=>({body:{action:{id:'action',kind:'delete',status,error_code},branch} satisfies Result});
 let posts:Reply[],views:Reply[];
@@ -59,6 +59,13 @@ it('deletes the merged head once after a double click and keeps focus inside',as
   expect(document.activeElement).toBe(screen.getByRole('status'));
   expect(callbacks.onChanged).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
+});
+
+it('explains that a GitHub rule kept the branch',async()=>{
+  posts=[result('failed','branch_protected')];
+  await click('Delete branch');
+  expect(screen.getByRole('alert').textContent).toContain('protected on GitHub');
+  expect(screen.getByRole('button',{name:'Delete branch'})).toBeTruthy();
 });
 
 it('repeats an unconfirmed deletion with the same key and never calls it deleted',async()=>{

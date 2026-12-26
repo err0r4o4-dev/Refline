@@ -278,7 +278,7 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 	if err != nil {
 		return MergeView{}, err
 	}
-	view.Branch = branchView(b.row, owner, repo, pulls)
+	view.Branch = branchView(b.row, b.task.ArchivedAt.Valid, owner, repo, pulls)
 	action, err := s.q.LatestBranchAction(ctx, sqlc.LatestBranchActionParams{WorkspaceID: b.row.WorkspaceID, BranchID: b.row.ID})
 	if err == nil {
 		latest := actionView(action)

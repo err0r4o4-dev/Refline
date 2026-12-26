@@ -70,6 +70,47 @@ it('keeps the details closed when the click ends a text selection',async()=>{
   expect(detail()).toBeNull();
 });
 
+describe('order',()=>{
+  const older={...task,id:'019b0000-0000-7000-8000-000000000000',position:'1024'} as Task;
+  const newer={...task,id:'019c0000-0000-7000-8000-000000000000',display_id:'REF-002',title:'Test-2',position:'2048'} as Task;
+  const titles=()=>screen.getAllByRole('button',{name:/^Open REF/}).map(button=>button.textContent);
+  const sort=()=>screen.getByRole<HTMLSelectElement>('combobox',{name:'Sort tasks'});
+  const changes=()=>vi.mocked(fetch).mock.calls.filter(([,options])=>options?.method==='PATCH').map(([,options])=>JSON.parse(String(options?.body)));
+  const dropNewerOnOlder=()=>{
+    const card=(name:string)=>screen.getByRole('button',{name}).closest('.task-card')!;
+    fireEvent.dragStart(card('Open REF-002 Test-2'),{dataTransfer:{setData:vi.fn()}});
+    fireEvent.drop(card('Open REF-001 Test-1'));
+  };
+  beforeEach(()=>{
+    vi.mocked(fetch).mockImplementation(async(url,options)=>options?.method==='PATCH'?Response.json({...newer,version:2}):Response.json({items:/workspaces\/workspace\/tasks\?/.test(String(url))?[older,newer]:[],next_cursor:null}));
+  });
+
+  it('shows the newest task first on the board and in its list',async()=>{
+    await open(false);
+    expect(sort().value).toBe('newest');
+    expect(titles()).toEqual(['Test-2','Test-1']);
+    fireEvent.click(screen.getByRole('button',{name:'List'}));
+    expect(titles()).toEqual(['Test-2','Test-1']);
+  });
+
+  it('keeps My Tasks sorted by due date',async()=>{
+    await open(true);
+    expect(sort().value).toBe('due_date');
+  });
+
+  it('changes the position of a card within its column only in board order',async()=>{
+    await open(false);
+    dropNewerOnOlder();
+    // A request starts after the event, so wait before deciding that none was sent.
+    await act(async()=>{await new Promise(done=>setTimeout(done,20));});
+    expect(changes()).toEqual([]);
+    fireEvent.change(sort(),{target:{value:'position'}});
+    expect(titles()).toEqual(['Test-1','Test-2']);
+    dropNewerOnOlder();
+    await waitFor(()=>expect(changes()).toEqual([{version:1,status:'todo',before_task_id:older.id}]));
+  });
+});
+
 describe('refresh',()=>{
   type Answer={status?:number;body?:unknown};
   const page=(items:Task[],next_cursor:string|null=null,incomplete=false):Answer=>({body:{items,next_cursor,incomplete}});

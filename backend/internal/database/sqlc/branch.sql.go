@@ -225,14 +225,14 @@ func (q *Queries) GetBranchByKey(ctx context.Context, arg GetBranchByKeyParams) 
 }
 
 const listBranchOperations = `-- name: ListBranchOperations :many
-SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at FROM branches b JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id
+SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at, (t.archived_at IS NOT NULL)::bool AS task_archived FROM branches b JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id
 WHERE b.workspace_id = $1
 AND ($2::uuid IS NULL OR b.task_id = $2::uuid)
 AND ($3::uuid IS NULL OR b.repository_id = $3::uuid)
 AND ($4::text IS NULL OR b.status = $4::text)
 AND b.repository_id = ANY($5::uuid[]) AND t.repository_id = ANY($5::uuid[])
-AND ($6::uuid IS NULL OR b.id > $6::uuid)
-ORDER BY b.id LIMIT $7
+AND ($6::uuid IS NULL OR b.id < $6::uuid)
+ORDER BY b.id DESC LIMIT $7
 `
 
 type ListBranchOperationsParams struct {
@@ -245,7 +245,13 @@ type ListBranchOperationsParams struct {
 	PageLimit    int32
 }
 
-func (q *Queries) ListBranchOperations(ctx context.Context, arg ListBranchOperationsParams) ([]Branch, error) {
+type ListBranchOperationsRow struct {
+	Branch       Branch
+	TaskArchived bool
+}
+
+// Newest first: UUID v7 identifiers follow creation time.
+func (q *Queries) ListBranchOperations(ctx context.Context, arg ListBranchOperationsParams) ([]ListBranchOperationsRow, error) {
 	rows, err := q.db.Query(ctx, listBranchOperations,
 		arg.WorkspaceID,
 		arg.TaskID,
@@ -259,27 +265,28 @@ func (q *Queries) ListBranchOperations(ctx context.Context, arg ListBranchOperat
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Branch
+	var items []ListBranchOperationsRow
 	for rows.Next() {
-		var i Branch
+		var i ListBranchOperationsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.TaskID,
-			&i.RepositoryID,
-			&i.BaseBranch,
-			&i.BaseSha,
-			&i.BranchName,
-			&i.IdempotencyKey,
-			&i.RequestFingerprint,
-			&i.Status,
-			&i.CreatedBy,
-			&i.AttemptedAt,
-			&i.RemoteSha,
-			&i.ErrorCode,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.DeletedAt,
+			&i.Branch.ID,
+			&i.Branch.WorkspaceID,
+			&i.Branch.TaskID,
+			&i.Branch.RepositoryID,
+			&i.Branch.BaseBranch,
+			&i.Branch.BaseSha,
+			&i.Branch.BranchName,
+			&i.Branch.IdempotencyKey,
+			&i.Branch.RequestFingerprint,
+			&i.Branch.Status,
+			&i.Branch.CreatedBy,
+			&i.Branch.AttemptedAt,
+			&i.Branch.RemoteSha,
+			&i.Branch.ErrorCode,
+			&i.Branch.CreatedAt,
+			&i.Branch.UpdatedAt,
+			&i.Branch.DeletedAt,
+			&i.TaskArchived,
 		); err != nil {
 			return nil, err
 		}

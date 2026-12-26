@@ -228,6 +228,19 @@ func (a *API) BranchInUse(ctx context.Context, token, owner, repo, branch string
 	return target || source, sourceErr
 }
 
+// BranchProtected reports whether a GitHub rule covers the branch. The rule can still allow a deletion.
+func (a *API) BranchProtected(ctx context.Context, token, owner, repo, branch string) (bool, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return false, err
+	}
+	found, _, err := client.Repositories.GetBranch(ctx, owner, repo, branch, 0)
+	if err != nil {
+		return false, failure(err)
+	}
+	return found.GetProtected(), nil
+}
+
 // DeleteBranchRef deletes a branch. GitHub cannot make this depend on the current head, so callers check it just before.
 func (a *API) DeleteBranchRef(ctx context.Context, token, owner, repo, branch string) error {
 	client, err := a.as(token)

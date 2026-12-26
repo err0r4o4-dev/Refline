@@ -54,6 +54,7 @@ type PullRequestProvider interface {
 	MergeMethods(ctx context.Context, token, owner, repo string) ([]string, error)
 	Checks(ctx context.Context, token, owner, repo, sha string) repository.Checks
 	BranchInUse(ctx context.Context, token, owner, repo, branch string) (bool, error)
+	BranchProtected(ctx context.Context, token, owner, repo, branch string) (bool, error)
 	DeleteBranchRef(ctx context.Context, token, owner, repo, branch string) error
 }
 
@@ -330,7 +331,7 @@ func (s *MergeService) result(ctx context.Context, actor uuid.UUID, b *subject, 
 	if err != nil {
 		return ActionResult{}, err
 	}
-	return ActionResult{Action: actionView(action), Branch: branchView(b.row, b.owner(), b.repo(), pulls)}, nil
+	return ActionResult{Action: actionView(action), Branch: branchView(b.row, b.task.ArchivedAt.Valid, b.owner(), b.repo(), pulls)}, nil
 }
 
 type attempt struct {

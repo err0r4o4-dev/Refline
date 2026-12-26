@@ -110,10 +110,10 @@ func (s *Service) branchesHTTP(_ http.ResponseWriter, r *http.Request, actor, id
 	limit, err := middleware.PageLimit(r)
 	query := r.URL.Query()
 	search := query.Get("q")
-	if err != nil || !utf8.ValidString(search) || utf8.RuneCountInString(search) > 160 || (query.Has("q") && search == "") {
+	if err != nil || !utf8.ValidString(search) || utf8.RuneCountInString(search) > 160 || (query.Has("q") && search == "") || (query.Has("protected") && query.Get("protected") != "true") {
 		return 0, nil, apperr.ErrInvalid
 	}
-	page, err := s.Branches(r.Context(), actor, id, limit, query.Get("cursor"), search)
+	page, err := s.Branches(r.Context(), actor, id, limit, query.Get("cursor"), search, query.Has("protected"))
 	return 200, page, err
 }
 

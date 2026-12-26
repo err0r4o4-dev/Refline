@@ -538,6 +538,56 @@ func TestBranchDeletionDisposable(t *testing.T) {
 		}
 	})
 
+	t.Run("a refused deletion names the protection of the branch", func(t *testing.T) {
+		for name, test := range map[string]struct {
+			reject    error
+			protected bool
+			unread    error
+			want      string
+		}{
+			"protected":             {apperr.ProviderRejected, true, nil, "failed:branch_protected"},
+			"not protected":         {apperr.ProviderRejected, false, nil, "failed:github_rejected"},
+			"unreadable protection": {apperr.ProviderRejected, true, apperr.ProviderUnavailable, "failed:github_rejected"},
+			"missing permission":    {apperr.ProviderDenied, true, nil, "failed:github_denied"},
+		} {
+			id := merged(t)
+			f.pulls.reject, f.pulls.protected, f.pulls.protectedErr = test.reject, test.protected, test.unread
+			if result, err := remove(id); err != nil || errorCode(result) != test.want || result.Branch.DeletedAt != nil || !exists(id) {
+				t.Fatalf("%s = %+v, %v", name, result, err)
+			}
+		}
+		// A rule can allow deletions, so only GitHub's refusal counts.
+		id := merged(t)
+		f.pulls.protected = true
+		if result, err := remove(id); err != nil || result.Action.Status != "succeeded" {
+			t.Fatalf("allowed by the rule = %+v, %v", result, err)
+		}
+	})
+
+	t.Run("a branch says whether its task is archived", func(t *testing.T) {
+		id := merged(t)
+		check := func(want bool) {
+			t.Helper()
+			single, err := f.creation.Get(f.ctx, f.member.id, id)
+			if err != nil || single.TaskArchived != want {
+				t.Fatalf("branch = %+v, %v", single, err)
+			}
+			page, err := f.creation.ListTask(f.ctx, f.member.id, single.TaskID, 10, optionalID(uuid.Nil))
+			if err != nil || len(page.Items) != 1 || page.Items[0].TaskArchived != want {
+				t.Fatalf("list = %+v, %v", page, err)
+			}
+			if view := f.view(t, id); view.Branch.TaskArchived != want {
+				t.Fatalf("view = %+v", view)
+			}
+		}
+		check(false)
+		f.exec("UPDATE tasks SET archived_at=now() WHERE id=(SELECT task_id FROM branches WHERE id=$1)", id)
+		check(true)
+		if _, err := remove(id); err == nil || !exists(id) {
+			t.Fatal("a branch of an archived task was deleted")
+		}
+	})
+
 	t.Run("a lost response is confirmed by reading GitHub", func(t *testing.T) {
 		id := merged(t)
 		f.pulls.loseResponse = true

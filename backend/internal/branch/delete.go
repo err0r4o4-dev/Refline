@@ -216,5 +216,11 @@ func (s *MergeService) deleteRef(ctx context.Context, b *subject, expected strin
 			return outcome{status: "succeeded"}
 		}
 	}
+	if errors.Is(err, apperr.ProviderRejected) {
+		// GitHub gives no stable reason, so an unreadable rule keeps the general answer.
+		if protected, err := s.provider.BranchProtected(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName); err == nil && protected {
+			result.code = "branch_protected"
+		}
+	}
 	return result
 }
