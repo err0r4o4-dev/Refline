@@ -23,14 +23,27 @@ The role matrix and GitHub access requirements are defined in [Security](SECURIT
 | R02 | Workspace and onboarding | Owner can create a workspace via a modal and delete it from the workspace card details after confirmation. Deletion archives the workspace and retains tasks and activity history. A user can participate in multiple workspaces. |
 | R03 | Repository connection | Creating a workspace permanently associates one public or private GitHub repository. Authorized Owner/Admin may reconnect an existing association through the GitHub App. Additional repository connections are rejected. Existing multi-repository workspaces retain their associations and history until their owners decide how to reorganize them. |
 | R04 | Invitations and members | Owner/Admin selects GitHub username, read (pull) or write (push) access per repository and a separate workspace role. Refline tracks pending, accepted, expired and revoked invitations. Acceptance verifies the authenticated GitHub identity and necessary access. |
-| R05 | Task CRUD | Authorized members create and edit title, description, status, priority, assignees and due date within the workspace repository. Existing multi-repository workspaces retain task repository moves between their existing associations. Archive is the MVP deletion behavior. |
-| R06 | Task views | Kanban and list display consistent task state. Search, filters, drag/drop and a status control support navigation and updates. |
+| R05 | Task CRUD | Authorized members create and edit title, description, status, priority, assignees and due date within the workspace repository. Existing multi-repository workspaces retain task repository moves between their existing associations. Archive is the MVP deletion behavior. The board has an Archived view with the same search and filters. A person who can archive a task can also restore it to the end of its old column. |
+| R06 | Task views | Kanban and list display consistent task state and show the newest task first by default. The saved board order is a sort option and is needed to drag a card within its column. Search, filters, drag/drop and a status control support navigation and updates. The URL keeps the search and filters, so a filtered view survives a reload and can be shared with people who have access. Sign-in returns to a linked board or My Tasks page. |
 | R07 | Branch suggestions | 9Router generates proposed branch names from task details, type and naming convention. User can regenerate or edit a proposal and enter a branch name manually. |
 | R08 | Branch creation | User chooses an authorized base branch in the workspace repository, reviews the name and explicitly creates it. Backend handles duplicates, access denied and uncertain outcomes. Multiple branches may link to one task. Legacy multi-repository workspaces retain their existing repository choices. |
 | R09 | Branch navigation | Branch history and GitHub links display relevant created branches. Created branches offer a copyable switch command for the selected repository. |
 | R10 | Activity | Workspace users see authorized task, membership, repository and branch events. Failed or pending external operations remain identifiable. |
 | R11 | Themes and responsive UX | Light, Dark and System themes apply to all surfaces. Input actions open modals; desktop task details use the reference right panel. |
 | R12 | Settings | Authorized users manage workspace details and allowed naming convention. Personal profile can change theme preference. |
+
+### Phase 10 requirements
+
+Approved on 2026-12-23 and not implemented yet. See the [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md).
+
+| ID | Requirement | Acceptance criteria |
+| --- | --- | --- |
+| R13 | Merge | A member with push access opens a pull request for a branch created by Refline, reviews its commits, files and conflicts, chooses an allowed merge method and confirms the merge. Refline reports a merge only after GitHub confirms it, then moves the task to Merged (R18). |
+| R14 | CI results | The merge dialog shows failed, running, passed, missing or unavailable checks. A failure warns without blocking, unless GitHub blocks the merge. After a merge, the task's branch card shows CI of the merge commit on the base branch. |
+| R15 | Merges outside Refline | A pull request merged on GitHub for a tracked branch updates its status in Refline. |
+| R16 | Branch deletion and restore | An Owner, Admin or Member with push access can delete a branch that Refline created. A merged branch, or an unmerged one without commits of its own, needs one confirmation. If commits would be lost, or cannot be counted because the base branch is gone, the dialog shows them and the user types the branch name. A branch that is already gone on GitHub is recorded as deleted. Deletion is refused if the branch changed since the user saw it, has commits added after its merge, is the default branch or is used by an open pull request. The task and the Branches page both offer the deletion. The Branches page marks a branch that GitHub protects and offers no deletion for it. A deletion never moves the task. The name of a deleted branch can be used again. The same people can restore a branch that Refline deleted, in the same task and at the commit it had. Refline never restores another commit and never overwrites a branch on GitHub. A restore is refused if another branch uses the name, and it fails if GitHub no longer has the commit. If the last commit is not certain, the card says so and offers no restore. A restore never moves the task. |
+| R17 | Notifications | Owner/Admin can send selected events to one Discord and one Slack channel. All events are off by default, and a delivery failure never affects a merge. |
+| R18 | Merged status | When all branches of a task are merged, the task moves to Merged. It moves to Done by itself when all CI of the merge commits passes, also while nobody has Refline open. With failed, missing or unreadable CI it stays in Merged, and a person who can edit the task can move it to Done. A move while CI runs or has failed asks for confirmation. |
 
 ## Tasks
 
@@ -40,7 +53,7 @@ The role matrix and GitHub access requirements are defined in [Security](SECURIT
 | display_id | Workspace-visible key, e.g. REF-024 |
 | title | Required, 1–160 characters |
 | description | Optional, maximum 6,000 characters |
-| status | todo, in_progress, done |
+| status | todo, in_progress, merged, done |
 | priority | urgent, high, medium, low |
 | task_type | Required for new tasks, one of feature, fix, hotfix, refactor, docs, test or chore. Existing tasks can remain unclassified until edited. |
 | assignee_ids | Zero or more eligible workspace members |
@@ -81,7 +94,7 @@ The MVP supports a workspace-level naming template with a validated limited plac
 | Overview | Task summaries and recent activity |
 | My tasks | Assigned tasks in the workspace repository; legacy workspaces may select among existing associations |
 | Project board | Kanban and list, filter, search, task detail |
-| Branches | Created and pending branch operations |
+| Branches | Branches on GitHub, and branch operations created from Refline with their task and status |
 | Members | Membership, invitations, roles |
 | Activity | Workspace activity feed |
 | Settings | Workspace naming, status and reconnection of the bound repository under Integrations, and profile theme |
@@ -92,7 +105,7 @@ Popup forms are the standard for all create/edit actions. Use centered dialogs o
 
 ## Excluded from MVP
 
-AI code generation, commit message generation, automated commit, push commands, automated push, pull request management and AI code review are outside the agreed scope. Realtime collaboration, comments, sprint management, calendar and analytics are future candidates.
+AI code generation, commit message generation, automated commit, push commands, automated push, pull request review and AI code review are outside the agreed scope. Opening and merging pull requests for branches created by Refline was added in Phase 10. Automatic merging, merge queues and resolving conflicts inside Refline remain excluded. Realtime collaboration, comments, sprint management, calendar and analytics are future candidates.
 
 ## MVP release acceptance
 

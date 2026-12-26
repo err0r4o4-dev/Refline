@@ -30,7 +30,7 @@ type Token struct {
 	RefreshExpiresAt time.Time
 }
 
-// TokenCipher encrypts tokens at rest and binds each ciphertext to its user and kind.
+// TokenCipher encrypts secrets at rest and binds each ciphertext to its owner, such as a user, and kind.
 type TokenCipher struct{ aead cipher.AEAD }
 
 func NewTokenCipher(key []byte) (*TokenCipher, error) {
@@ -64,6 +64,14 @@ func (c *TokenCipher) open(user uuid.UUID, kind string, sealed []byte) (string, 
 		return "", errors.New("invalid sealed token")
 	}
 	return string(value), nil
+}
+
+// Seal encrypts a secret that belongs to another record. The kind must not be used for anything else.
+func (c *TokenCipher) Seal(owner uuid.UUID, kind, value string) []byte { return c.seal(owner, kind, value) }
+
+// Open decrypts what Seal returned for the same owner and kind.
+func (c *TokenCipher) Open(owner uuid.UUID, kind string, sealed []byte) (string, error) {
+	return c.open(owner, kind, sealed)
 }
 
 func timestamp(value time.Time) pgtype.Timestamptz {
@@ -104,6 +112,11 @@ func (s *Service) GitHubToken(ctx context.Context, user uuid.UUID) (string, erro
 	if token, ok, err := s.usableToken(row); ok || err != nil {
 		return token, err
 	}
+	unlock, err := s.refreshes.Lock(ctx, user)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	return s.refreshToken(ctx, user)
 }
 

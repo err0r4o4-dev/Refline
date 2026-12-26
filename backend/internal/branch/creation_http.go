@@ -17,13 +17,9 @@ import (
 
 func (s *CreationService) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
 	reads, writes := &middleware.UserLimit{Max: 120}, &middleware.UserLimit{Max: 30}
-	handle := func(parameter string, limit *middleware.UserLimit, fn func(http.ResponseWriter, *http.Request, uuid.UUID, uuid.UUID) (int, any, error)) http.HandlerFunc {
+	handle := func(parameter string, fn func(http.ResponseWriter, *http.Request, uuid.UUID, uuid.UUID) (int, any, error)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			actor := auth.ProfileFromContext(r.Context()).User.ID
-			if !limit.Allow(actor) {
-				middleware.Error(w, 429, "rate_limited", "Try again later")
-				return
-			}
 			if r.Method == http.MethodPost {
 				if err := s.sharedLimit.Check(r.Context(), "branch_create", actor, 30); err != nil {
 					if errors.Is(err, middleware.ErrRateLimited) {
@@ -48,11 +44,11 @@ func (s *CreationService) Register(r chi.Router, authenticate func(http.Handler)
 		}
 	}
 	r.Group(func(p chi.Router) {
-		p.Use(middleware.Timeout(11*time.Second), authenticate)
-		p.Post("/api/v1/tasks/{task_id}/branches", handle("task_id", writes, s.createHTTP))
-		p.Get("/api/v1/tasks/{task_id}/branches", handle("task_id", reads, s.taskHTTP))
-		p.Get("/api/v1/branches/{branch_id}", handle("branch_id", reads, s.getHTTP))
-		p.Get("/api/v1/workspaces/{workspace_id}/branches", handle("workspace_id", reads, s.listHTTP))
+		p.Use(middleware.Timeout(11*time.Second), middleware.CountUser(reads, writes), authenticate)
+		p.Post("/api/v1/tasks/{task_id}/branches", handle("task_id", s.createHTTP))
+		p.Get("/api/v1/tasks/{task_id}/branches", handle("task_id", s.taskHTTP))
+		p.Get("/api/v1/branches/{branch_id}", handle("branch_id", s.getHTTP))
+		p.Get("/api/v1/workspaces/{workspace_id}/branches", handle("workspace_id", s.listHTTP))
 	})
 }
 
@@ -95,10 +91,9 @@ func decodeCreate(w http.ResponseWriter, r *http.Request) (CreateInput, error) {
 }
 
 func (s *CreationService) createHTTP(w http.ResponseWriter, r *http.Request, actor, task uuid.UUID) (int, any, error) {
-	header := r.Header.Get("Idempotency-Key")
-	key, err := uuid.Parse(header)
-	if err != nil || key == uuid.Nil || key.String() != header {
-		return 0, nil, apperr.ErrInvalid
+	key, err := idempotencyKey(r)
+	if err != nil {
+		return 0, nil, err
 	}
 	input, err := decodeCreate(w, r)
 	if err != nil {

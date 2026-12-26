@@ -211,8 +211,9 @@ func TestTaskManagementDisposable(t *testing.T) {
 		t.Fatal("missing task cursor")
 	}
 	owner.call("GET", base+"/tasks?status=done&cursor="+*page.NextCursor, "", 400)
-	before := page.Items[0]
-	after := page.Items[1]
+	// Tasks are listed newest first, so moving the newest before the older one changes its position.
+	before := page.Items[1]
+	after := page.Items[0]
 	reordered := decode[task.Task](t, owner.call("PATCH", "tasks/"+after.ID.String(), fmt.Sprintf(`{"version":%d,"before_task_id":"%s"}`, after.Version, before.ID), 200))
 	if reordered.Position == after.Position {
 		t.Fatal("reorder did not update position")
@@ -255,6 +256,12 @@ func TestTaskManagementDisposable(t *testing.T) {
 	testTaskLocks(f, owner, member, space.ID, repo.ID, destination.ID)
 	testListProofs(f, owner, space.ID, repo.ID)
 	testHiddenSearch(f, owner, member, space.ID, destination.ID)
+	// These two suites use their own request counters, because the ones above come close to the limit of a minute.
+	counted := health.NewRouter(pool, logger)
+	task.NewService(pool, repositories, logger).Register(counted, handler.Require)
+	fresh := func(c client) client { c.router = counted; return c }
+	testArchivedTasks(f, fresh(owner), fresh(viewer), fresh(member), space.ID, repo.ID, destination.ID)
+	testRestore(f, fresh(owner), fresh(viewer), fresh(member), fresh(outside), space.ID, repo.ID, destination.ID)
 	testInactiveRepository(f, owner, member, space.ID, repo.ID, destination.ID)
 	// An operation already reserved before archival can finish, but its outcome stays private.
 	archiveSpace := decode[workspace.Workspace](t, outside.call("POST", "workspaces", `{"name":"Archive in-flight","slug":"archive-in-flight"}`, 201))
@@ -439,6 +446,14 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 		return decode[task.Task](f.t, owner.call("POST", base+"/tasks", body, 201))
 	}
 	moving, staying := create("Inactive-case moving"), create("Inactive-case staying")
+	stored := create("Stored-case")
+	storedPath := "tasks/" + stored.ID.String()
+	owner.call("DELETE", storedPath+"?version=1", "", 204)
+	stored = decode[task.Task](f.t, owner.call("GET", storedPath, "", 200))
+	restore := func(want int) []byte {
+		f.t.Helper()
+		return owner.call("POST", storedPath+"/restore", fmt.Sprintf(`{"version":%d}`, stored.Version), want)
+	}
 	if moving.RepositoryState != "active" {
 		f.t.Fatalf("new task repository state %q", moving.RepositoryState)
 	}
@@ -463,6 +478,12 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 		}
 		if got := code(f.t, owner.call("DELETE", fmt.Sprintf("%s?version=%d", path, moving.Version), "", 409)); got != "repository_unavailable" {
 			f.t.Fatalf("inactive archive code %q", got)
+		}
+		if page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"/tasks?archived=true&q=stored-case", "", 200)); len(page.Items) != 1 || page.Items[0].RepositoryState != state {
+			f.t.Fatalf("archived tasks of an inactive repository: %+v", page.Items)
+		}
+		if got := code(f.t, restore(409)); got != "repository_unavailable" {
+			f.t.Fatalf("inactive restore code %q", got)
 		}
 		member.call("GET", path, "", 404)
 		if page := decode[repository.Page[task.Task]](f.t, member.call("GET", base+"/tasks?q=inactive-case", "", 200)); len(page.Items) != 0 {
@@ -494,6 +515,9 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 
 	// A state change during a list is a conflict, not a silently shorter page.
 	owner.call("POST", base+"/repositories", `{"github_repo_id":"102","github_installation_id":"11"}`, 201)
+	stored = decode[task.Task](f.t, restore(200))
+	owner.call("DELETE", fmt.Sprintf("%s?version=%d", storedPath, stored.Version), "", 204)
+	stored = decode[task.Task](f.t, owner.call("GET", storedPath, "", 200))
 	f.github.set(func() {
 		f.github.onScan = func() { f.exec("UPDATE repositories SET state='disconnected' WHERE id=$1", inactive) }
 	})
@@ -555,7 +579,7 @@ func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
 	}
 	defer f.github.set(func() { f.github.scanFault = nil })
 
-	// The whole board spans three repositories in two installations.
+	// The whole board spans three repositories in two installations. The newest task comes first.
 	f.github.set(func() { f.github.listed, f.github.scanned, f.github.looked = 0, 0, 0 })
 	owner.call("GET", base+"/tasks", "", 200)
 	f.github.set(func() {
@@ -563,7 +587,7 @@ func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
 			f.t.Errorf("list used %d installation, %d scan and %d repository calls", f.github.listed, f.github.scanned, f.github.looked)
 		}
 	})
-	list(false, first, second.ID)
+	list(false, second.ID, first)
 	for _, err := range []error{apperr.ProviderUnavailable, apperr.ProviderRateLimited} {
 		fault(err, 12)
 		list(true, first)
@@ -575,7 +599,7 @@ func testListProofs(f fixture04, owner client, space, first uuid.UUID) {
 	fault(apperr.ProviderUnavailable, 11, 12)
 	owner.call("GET", base+"/tasks", "", 502)
 	fault(nil)
-	list(false, first, second.ID)
+	list(false, second.ID, first)
 }
 
 // A filter that matches only a task in an unreadable repository must look the
@@ -608,5 +632,193 @@ func testHiddenSearch(f fixture04, owner, member client, space, hidden uuid.UUID
 		if match, none := search("?q=zebra&priority=urgent"), search("?q=zebra&priority=low"); match != none {
 			f.t.Fatalf("filter reveals a hidden task: %s, want %s", match, none)
 		}
+	}
+}
+
+// testArchivedTasks checks the archived list: its order, its pages and the repositories that stay hidden.
+func testArchivedTasks(f fixture04, owner, viewer, member client, space, repo, hidden uuid.UUID) {
+	f.t.Helper()
+	base := "workspaces/" + space.String() + "/tasks"
+	archive := func(repository uuid.UUID, title, fields string) uuid.UUID {
+		f.t.Helper()
+		item := decode[task.Task](f.t, owner.call("POST", base, fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Archive-case %s"%s}`, repository, title, fields), 201))
+		owner.call("DELETE", fmt.Sprintf("tasks/%s?version=%d", item.ID, item.Version), "", 204)
+		return item.ID
+	}
+	oldest := archive(repo, "oldest", `,"status":"done"`)
+	newest := archive(repo, "newest", `,"priority":"urgent"`)
+	low := archive(repo, "low", fmt.Sprintf(`,"assignee_ids":["%s"]`, member.id))
+	high := archive(repo, "high", "")
+	secret := archive(hidden, "secret", "")
+	for id, at := range map[uuid.UUID]string{oldest: "2026-01-01T00:00:00.000001Z", low: "2026-01-02T00:00:00.123456Z", high: "2026-01-02T00:00:00.123456Z", secret: "2026-01-03T00:00:00Z", newest: "2026-01-04T00:00:00Z"} {
+		f.exec("UPDATE tasks SET archived_at=$2::text::timestamptz WHERE id=$1", id, at)
+	}
+	list := func(c client, query string, want ...uuid.UUID) {
+		f.t.Helper()
+		page := decode[repository.Page[task.Task]](f.t, c.call("GET", base+"?q=archive-case"+query, "", 200))
+		got := []uuid.UUID{}
+		for _, item := range page.Items {
+			got = append(got, item.ID)
+			if item.ArchivedAt == nil {
+				f.t.Fatalf("active task %s in the archived list", item.DisplayID)
+			}
+		}
+		if !slices.Equal(got, want) {
+			f.t.Fatalf("list %q = %v, want %v", query, got, want)
+		}
+	}
+	list(owner, "&archived=true", newest, secret, high, low, oldest)
+	list(owner, "&archived=true&status=done", oldest)
+	list(owner, "&archived=true&priority=urgent", newest)
+	list(owner, "&archived=true&assignee_id="+member.id.String(), low)
+	list(owner, "&archived=true&repository_id="+hidden.String(), secret)
+	for _, query := range []string{"", "&archived=false"} {
+		if page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"?q=archive-case"+query, "", 200)); len(page.Items) != 0 {
+			f.t.Fatalf("archived task in the active list %q", query)
+		}
+	}
+	// Every page holds one task, so equal archive times are also split across pages.
+	for _, reader := range []struct {
+		client client
+		want   []uuid.UUID
+	}{{owner, []uuid.UUID{newest, secret, high, low, oldest}}, {member, []uuid.UUID{newest, high, low, oldest}}, {viewer, []uuid.UUID{newest, high, low, oldest}}} {
+		got, cursor := []uuid.UUID{}, ""
+		for range len(reader.want) {
+			body := reader.client.call("GET", base+"?q=archive-case&archived=true&limit=1"+cursor, "", 200)
+			if reader.client.id != owner.id && strings.Contains(string(body), secret.String()) {
+				f.t.Fatal("archived list revealed a hidden task")
+			}
+			page := decode[repository.Page[task.Task]](f.t, body)
+			for _, item := range page.Items {
+				got = append(got, item.ID)
+			}
+			if page.NextCursor == nil {
+				break
+			}
+			cursor = "&cursor=" + url.QueryEscape(*page.NextCursor)
+		}
+		if !slices.Equal(got, reader.want) {
+			f.t.Fatalf("archived pages = %v, want %v", got, reader.want)
+		}
+	}
+}
+
+// testRestore checks who can restore a task, what a refused restore leaves behind and what a restored task keeps.
+func testRestore(f fixture04, owner, viewer, member, outside client, space, repo, hidden uuid.UUID) {
+	f.t.Helper()
+	base := "workspaces/" + space.String() + "/tasks"
+	create := func(repository uuid.UUID, fields string) task.Task {
+		f.t.Helper()
+		return decode[task.Task](f.t, owner.call("POST", base, fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Restore-case"%s}`, repository, fields), 201))
+	}
+	archive := func(item task.Task) task.Task {
+		f.t.Helper()
+		path := "tasks/" + item.ID.String()
+		owner.call("DELETE", fmt.Sprintf("%s?version=%d", path, item.Version), "", 204)
+		return decode[task.Task](f.t, owner.call("GET", path, "", 200))
+	}
+	restore := func(item task.Task) (string, string) {
+		return "tasks/" + item.ID.String() + "/restore", fmt.Sprintf(`{"version":%d}`, item.Version)
+	}
+	events := func() int { return f.count("SELECT count(*) FROM activity_logs WHERE action='task.restored'") }
+
+	active := create(repo, "")
+	secret := archive(create(hidden, ""))
+	item := create(repo, fmt.Sprintf(`,"status":"in_progress","priority":"high","due_date":"2026-12-31","assignee_ids":["%s","%s"]`, viewer.id, member.id))
+	f.exec("INSERT INTO branches(id,workspace_id,task_id,repository_id,created_by,base_branch,base_sha,branch_name,status,error_code,idempotency_key,request_fingerprint) VALUES(uuidv7(),$1,$2,$3,$4,'main',repeat('a',40),'fix/restore-case','failed','fixture',uuidv7(),decode(repeat('00',32),'hex'))", space, item.ID, repo, owner.id)
+	stored := archive(item)
+	path, body := restore(stored)
+	refuse := func(c client, path, body string, want int, wantCode string, headers ...string) {
+		f.t.Helper()
+		if got := code(f.t, c.call("POST", path, body, want, headers...)); wantCode != "" && got != wantCode {
+			f.t.Fatalf("restore %s code %q, want %q", body, got, wantCode)
+		}
+	}
+	refuse(viewer, path, body, 403, "")
+	// With membership managed by GitHub, a member also needs push access, as for every other task change.
+	f.exec("INSERT INTO github_managed_workspaces (workspace_id) VALUES ($1)", space)
+	f.github.set(func() { f.github.repos[101].access[3] = repository.Pull })
+	refuse(member, path, body, 403, "")
+	f.github.set(func() { f.github.repos[101].access[3] = repository.Push })
+	refuse(outside, path, body, 404, "")
+	secretPath, secretBody := restore(secret)
+	refuse(member, secretPath, secretBody, 404, "")
+	refuse(owner, path, body, 403, "", "X-CSRF-Token", "")
+	refuse(owner, path, body, 403, "", "Origin", "https://attacker.invalid")
+	for _, invalid := range []string{`{}`, `{"version":0}`, `{"version":null}`, fmt.Sprintf(`{"version":%d,"status":"done"}`, stored.Version)} {
+		refuse(owner, path, invalid, 400, "")
+	}
+	refuse(owner, path, `{"version":1}`, 409, "version_conflict")
+	activePath, activeBody := restore(active)
+	refuse(owner, activePath, activeBody, 409, "version_conflict")
+	for _, before := range []task.Task{active, stored, secret} {
+		if got := decode[task.Task](f.t, owner.call("GET", "tasks/"+before.ID.String(), "", 200)); got.Version != before.Version || (got.ArchivedAt == nil) != (before.ArchivedAt == nil) {
+			f.t.Fatalf("refused restore changed %s", before.DisplayID)
+		}
+	}
+	if events() != 0 {
+		f.t.Fatal("refused restore was recorded")
+	}
+
+	// The column continued without the task, and one assignee left the workspace.
+	last := create(repo, `,"status":"in_progress"`)
+	f.exec("UPDATE workspace_members SET removed_at=now() WHERE workspace_id=$1 AND user_id=$2", space, viewer.id)
+	restored := decode[task.Task](f.t, member.call("POST", path, body, 200))
+	f.exec("DELETE FROM github_managed_workspaces WHERE workspace_id=$1", space)
+	f.exec("UPDATE workspace_members SET removed_at=NULL WHERE workspace_id=$1 AND user_id=$2", space, viewer.id)
+	if restored.ArchivedAt != nil || restored.Version != stored.Version+1 || restored.Status != "in_progress" || restored.TaskNumber != item.TaskNumber || restored.Priority != "high" ||
+		restored.DueDate == nil || *restored.DueDate != "2026-12-31" || !slices.Equal(restored.AssigneeIDs, item.AssigneeIDs) || restored.RepositoryState != "active" {
+		f.t.Fatalf("restored task %+v, before archiving %+v", restored, item)
+	}
+	if f.count("SELECT count(*) FROM tasks a JOIN tasks b ON b.id=$2 WHERE a.id=$1 AND a.position > b.position", item.ID, last.ID) != 1 {
+		f.t.Fatal("restored task is not at the end of its column")
+	}
+	if f.count("SELECT count(*) FROM branches WHERE task_id=$1 AND branch_name='fix/restore-case'", item.ID) != 1 {
+		f.t.Fatal("restore lost a branch")
+	}
+	if events() != 1 || f.count("SELECT count(*) FROM activity_logs WHERE action='task.restored' AND resource_id=$1 AND actor_id=$2 AND repository_id=$3 AND outcome='success'", item.ID, member.id, repo) != 1 {
+		f.t.Fatal("restore was not recorded once")
+	}
+	listed := func(query string) bool {
+		f.t.Helper()
+		page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"?q=restore-case"+query, "", 200))
+		return slices.ContainsFunc(page.Items, func(row task.Task) bool { return row.ID == item.ID })
+	}
+	if !listed("") || listed("&archived=true") {
+		f.t.Fatal("restored task is in the wrong list")
+	}
+	edited := decode[task.Task](f.t, owner.call("PATCH", "tasks/"+item.ID.String(), fmt.Sprintf(`{"version":%d,"title":"Restore-case edited"}`, restored.Version), 200))
+
+	// Two people restore the task at the same time. Both have read it as archived when the held lock is released.
+	path, body = restore(archive(edited))
+	tx, err := f.pool.Begin(f.ctx)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(f.ctx, "SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", space); err != nil {
+		f.t.Fatal(err)
+	}
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for _, c := range []client{owner, member} {
+		go func() { results <- c.send("POST", path, body) }()
+	}
+	waiting := func() int {
+		return f.count("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'")
+	}
+	for deadline := time.Now().Add(5 * time.Second); waiting() < 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			f.t.Fatal("the restores did not overlap")
+		}
+	}
+	if err := tx.Commit(f.ctx); err != nil {
+		f.t.Fatal(err)
+	}
+	first, second := <-results, <-results
+	if first.Code == 409 {
+		first, second = second, first
+	}
+	if first.Code != 200 || second.Code != 409 || code(f.t, second.Body.Bytes()) != "version_conflict" || events() != 2 {
+		f.t.Fatalf("concurrent restores = %d and %d with %d events", first.Code, second.Code, events())
 	}
 }

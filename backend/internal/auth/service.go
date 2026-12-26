@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"refline/backend/internal/database/sqlc"
+	"refline/backend/internal/keylock"
 )
 
 var (
@@ -56,12 +57,13 @@ type Profile struct {
 }
 
 type Service struct {
-	pool     *pgxpool.Pool
-	queries  *sqlc.Queries
-	provider OAuthProvider
-	secret   []byte
-	origin   string
-	cipher   *TokenCipher
+	pool      *pgxpool.Pool
+	queries   *sqlc.Queries
+	provider  OAuthProvider
+	secret    []byte
+	origin    string
+	cipher    *TokenCipher
+	refreshes keylock.Lock // one renewal per user at a time, so waiting requests hold no connection
 }
 
 func NewService(pool *pgxpool.Pool, provider OAuthProvider, secret []byte, origin string, cipher *TokenCipher) *Service {

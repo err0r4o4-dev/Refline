@@ -2,10 +2,9 @@ package github
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -17,10 +16,13 @@ import (
 )
 
 // API calls GitHub with user access tokens. It holds no credentials of its own.
-type API struct{ client *http.Client }
+type API struct {
+	client *http.Client
+	limits *cooldown
+}
 
 func NewAPI() *API {
-	return &API{client: &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+	return &API{limits: newCooldown(), client: &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		// GitHub redirects renamed repositories on the same host. The token must never follow a redirect elsewhere.
 		if len(via) >= 3 || r.URL.Scheme != "https" || r.URL.Host != "api.github.com" {
 			return errors.New("provider redirect rejected")
@@ -30,7 +32,9 @@ func NewAPI() *API {
 }
 
 func (a *API) as(token string) (*gh.Client, error) {
-	client, err := gh.NewClient(gh.WithHTTPClient(a.client), gh.WithAuthToken(token))
+	limited := *a.client
+	limited.Transport = limitTransport{base: a.client.Transport, limits: a.limits, key: sha256.Sum256([]byte(token))}
+	client, err := gh.NewClient(gh.WithHTTPClient(&limited), gh.WithAuthToken(token))
 	if err != nil {
 		return nil, apperr.ProviderUnavailable
 	}
@@ -44,7 +48,7 @@ func failure(err error) error {
 	}
 	var primary *gh.RateLimitError
 	var secondary *gh.AbuseRateLimitError
-	if errors.As(err, &primary) || errors.As(err, &secondary) {
+	if errors.Is(err, apperr.ProviderRateLimited) || errors.As(err, &primary) || errors.As(err, &secondary) {
 		return apperr.ProviderRateLimited
 	}
 	var response *gh.ErrorResponse
@@ -75,13 +79,6 @@ func (a *API) Installations(ctx context.Context, token string) ([]int64, error) 
 	for {
 		installations, response, err := client.Apps.ListUserInstallations(ctx, options)
 		if err != nil {
-			// TEMPORARY DEBUG: remove after diagnosing github_discovery_denied.
-			var dbg *gh.ErrorResponse
-			if errors.As(err, &dbg) && dbg.Response != nil {
-				slog.Error("DEBUG github installations failed", "status", dbg.Response.StatusCode, "github_message", dbg.Message, "request_id", dbg.Response.Header.Get("X-GitHub-Request-Id"), "accepted_permissions", dbg.Response.Header.Get("X-Accepted-GitHub-Permissions"))
-			} else {
-				slog.Error("DEBUG github installations failed", "error_type", fmt.Sprintf("%T", err))
-			}
 			return nil, failure(err)
 		}
 		for _, installation := range installations {
@@ -143,12 +140,16 @@ func (a *API) Repository(ctx context.Context, token, owner, name string) (reposi
 	return remote(item), nil
 }
 
-func (a *API) Branches(ctx context.Context, token, owner, name string, page int) ([]repository.RemoteBranch, bool, error) {
+func (a *API) Branches(ctx context.Context, token, owner, name string, page int, protected bool) ([]repository.RemoteBranch, bool, error) {
 	client, err := a.as(token)
 	if err != nil {
 		return nil, false, err
 	}
-	list, response, err := client.Repositories.ListBranches(ctx, owner, name, &gh.BranchListOptions{ListOptions: gh.ListOptions{PerPage: repository.PageSize, Page: page}})
+	options := &gh.BranchListOptions{ListOptions: gh.ListOptions{PerPage: repository.PageSize, Page: page}}
+	if protected {
+		options.Protected = &protected
+	}
+	list, response, err := client.Repositories.ListBranches(ctx, owner, name, options)
 	if err != nil {
 		return nil, false, failure(err)
 	}

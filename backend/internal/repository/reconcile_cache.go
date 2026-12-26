@@ -54,7 +54,7 @@ func (f *freshness) due(actor uuid.UUID, workspaces []workspaceEpoch) []workspac
 	now := f.now()
 	due := make([]workspaceEpoch, 0, len(workspaces))
 	for _, item := range workspaces {
-		if seen, ok := f.seen[freshKey{actor, item.ID}]; !ok || seen.epoch != item.Epoch || now.Sub(seen.at) >= f.ttl || seen.at.After(now) {
+		if seen, ok := f.seen[freshKey{actor, item.ID}]; !ok || seen.epoch != item.Epoch || outlived(seen.at, now, f.ttl) {
 			due = append(due, item)
 		}
 	}
@@ -85,7 +85,7 @@ func (f *freshness) mark(actor, workspace uuid.UUID, generation uint64, epoch in
 	if len(f.seen) >= maxFreshEntries {
 		now := f.now()
 		for key, seen := range f.seen {
-			if now.Sub(seen.at) >= f.ttl {
+			if outlived(seen.at, now, f.ttl) {
 				delete(f.seen, key)
 			}
 		}

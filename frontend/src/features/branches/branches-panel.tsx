@@ -1,21 +1,28 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Icon } from '@/components/icon';
 import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { SearchField } from '@/components/search-field';
+import { Tabs } from '@/components/tabs';
 import type { components } from '@/lib/api-types';
 import { useDebounced } from '@/lib/use-debounced';
 import { useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
 import type { PanelProps,Repository } from '../auth/api';
+import { BranchOperations,type BranchOperation } from './branch-operation';
+import { DeleteBranchDialog } from './delete-branch-dialog';
+import { RestoreBranchDialog } from './restore-branch-dialog';
 
 type RemoteBranch=components['schemas']['RemoteBranch'];
 
-export function BranchesPanel({workspaceId,profile,repository}:PanelProps&{repository?:Repository}) {
+export function BranchesPanel(props:PanelProps&{repository?:Repository}) {
+  const {workspaceId,profile,repository}=props;
   const t=useT();
+  const [tab,setTab]=useState<'github'|'refline'>('github');
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
   const selected=repository?.state==='active'?repository:undefined;
   return <section aria-labelledby="branches-title">
@@ -23,9 +30,30 @@ export function BranchesPanel({workspaceId,profile,repository}:PanelProps&{repos
     {repositories.isPending&&<LoadingState inline label={t('workspace.loadingRepositories')}/>}
     <RequestError error={repositories.error} onRetry={()=>repositories.refetch()}/>
     {repositories.isSuccess&&!selected&&!repositories.hasNextPage&&<div className="workspace-state"><h2>{repository?t('repo.unavailable'):t('branches.noRepositories')}</h2><p>{t('branches.connectHint')}</p></div>}
-    {selected&&<BranchList key={selected.id} repository={selected} userId={profile.user.id}/>}
+    {selected&&<Tabs name="branches" label={t('nav.branches')} tabs={[{id:'github',label:t('branches.tab.github'),icon:'github'},{id:'refline',label:t('branches.tab.refline'),icon:'branch'}]} value={tab} onChange={setTab}>
+      {tab==='github'?<BranchList key={selected.id} repository={selected} userId={profile.user.id}/>
+        :<ReflineBranches key={selected.id} {...props} repository={selected}/>}
+    </Tabs>}
     {!selected&&<LoadMore query={repositories}/>}
   </section>;
+}
+
+function ReflineBranches({workspaceId,profile,onProfile,role,repository}:PanelProps&{repository:Repository}) {
+  const t=useT();
+  const client=useQueryClient();
+  const [deleting,setDeleting]=useState<{branch:BranchOperation;creator?:string}|null>(null);
+  const [restoring,setRestoring]=useState<BranchOperation|null>(null);
+  const user=profile.user.id,writable=role!=='viewer';
+  // A hint only: without an answer, or beyond this page, GitHub itself refuses and the dialog explains it.
+  const guarded=usePages<RemoteBranch>(['remote-branches',user,repository.id,{protected:true}],`repositories/${repository.id}/remote-branches?protected=true&limit=100`,writable);
+  async function refresh(){
+    await Promise.all([['branch-operations',user,workspaceId],['activity',user,workspaceId],['remote-branches',user,repository.id]].map(queryKey=>client.invalidateQueries({queryKey})));
+  }
+  return <>
+    <BranchOperations path={`workspaces/${workspaceId}/branches?repository_id=${encodeURIComponent(repository.id)}`} queryKey={['branch-operations',user,workspaceId,'workspace',repository.id]} workspaceId={workspaceId} userId={user} repositories={[repository]} emptyMessage={t('branches.refline.none')} taskHref={task=>`/workspaces/${workspaceId}/board?task=${encodeURIComponent(task)}`} canWrite={writable} protectedNames={guarded.items.map(item=>item.name)} onDelete={(branch,creator)=>setDeleting({branch,creator})} onRestore={setRestoring}/>
+    {deleting&&<DeleteBranchDialog branch={deleting.branch} creator={deleting.creator} profile={profile} onProfile={onProfile} onChanged={refresh} onDismiss={()=>setDeleting(null)}/>}
+    {restoring&&<RestoreBranchDialog branch={restoring} profile={profile} onProfile={onProfile} onChanged={refresh} onDismiss={()=>setRestoring(null)}/>}
+  </>;
 }
 
 function BranchList({repository,userId}:{repository:Repository;userId:string}) {

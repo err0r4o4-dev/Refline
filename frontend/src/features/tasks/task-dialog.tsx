@@ -1,9 +1,11 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useEffect,useEffectEvent } from 'react';
 import { Controller,useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Dialog } from '@/components/dialog';
+import { DiscardGuard,useDiscardGuard } from '@/components/discard-guard';
 import { LoadingState } from '@/components/loading-state';
 import { RequestError } from '@/components/request-error';
 import { LoadMore } from '@/components/load-more';
@@ -16,14 +18,19 @@ const schema=z.object({repository_id:z.string(),title:z.string().trim().min(1,'v
 type Values=z.infer<typeof schema>;
 export type Options<T>={items:T[];isPending:boolean;error:Error|null;refetch:()=>unknown;hasNextPage:boolean;isFetchingNextPage:boolean;fetchNextPage:()=>unknown};
 
+const taskValues=(task:Task):Values=>({repository_id:task.repository_id,title:task.title,description:task.description,status:task.status,priority:task.priority,task_type:task.task_type??'',assignee_ids:task.assignee_ids,due_date:task.due_date??''});
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 
 export function TaskDialog({task,currentUserId,initialStatus,initialRepository,repositories,members,busy,error,onDismiss,onSave}:{task?:Task;currentUserId:string;initialStatus?:Task['status'];initialRepository?:string;repositories:Options<Repository>;members:Options<Member>;busy:boolean;error:Error|null;onDismiss:()=>void;onSave:(data:TaskFormInput)=>void}) {
   const t=useT();
-  const form=useForm<Values>({resolver:zodResolver(schema.refine(values=>!!task&&!task.task_type||!!values.task_type,{path:['task_type'],message:'validation.taskType'})),defaultValues:{repository_id:task?.repository_id??initialRepository??'',title:task?.title??'',description:task?.description??'',status:task?.status??initialStatus??'todo',priority:task?.priority??'medium',task_type:task?.task_type??'',assignee_ids:task?.assignee_ids??[currentUserId],due_date:task?task.due_date??'':today()}});
-  const errors=form.formState.errors;
-  const selectedRepo=task && !repositories.items.some(repo=>repo.id===task.repository_id)?task.repository_id:null;
-  return <Dialog title={task?t('task.edit',{id:task.display_id}):t('task.new')} className="task-dialog" busy={busy} onDismiss={onDismiss}>
+  const form=useForm<Values>({resolver:zodResolver(schema.refine(values=>!!task&&!task.task_type||!!values.task_type,{path:['task_type'],message:'validation.taskType'})),defaultValues:task?taskValues(task):{repository_id:initialRepository??'',title:'',description:'',status:initialStatus??'todo',priority:'medium',task_type:'',assignee_ids:[currentUserId],due_date:today()}});
+  // Reading dirtyFields makes the form track them, which keepDirtyValues needs.
+  const {errors,isDirty,dirtyFields}=form.formState;
+  const rebase=useEffectEvent(()=>{if(task&&dirtyFields)form.reset(taskValues(task),{keepDirtyValues:true});});
+  // After a conflict, only the fields that the user changed keep their values.
+  useEffect(()=>rebase(),[task?.version]);
+  const guard=useDiscardGuard(isDirty,onDismiss);
+  return <Dialog title={task?t('task.edit',{id:task.display_id}):t('task.new')} className="task-dialog" busy={busy} onDismiss={guard.dismiss}>
     <form onSubmit={form.handleSubmit(({task_type,...values})=>{const repository_id=values.repository_id||repositories.items.find(repo=>repo.state==='active')?.id;if(!repository_id){form.setError('repository_id',{message:'task.noActiveRepository'});return;}onSave({...values,repository_id,...(task_type?{task_type}:{}),due_date:values.due_date||null});})}>
       <fieldset disabled={busy} className="task-form-fields">
         <label htmlFor="task-title">{t('task.title')}</label><input id="task-title" autoFocus maxLength={160} {...form.register('title')} aria-invalid={!!errors.title}/>{errors.title&&<p className="form-error" role="alert">{msg(t,errors.title.message)}</p>}
@@ -38,7 +45,7 @@ export function TaskDialog({task,currentUserId,initialStatus,initialRepository,r
         </div>
       </fieldset>
       <RequestError error={error}/>
-      <div className="dialog-actions"><button type="button" className="secondary-button" disabled={busy} onClick={onDismiss}>{t('common.cancel')}</button><button type="submit" className="primary-button" disabled={busy}>{busy?t('common.saving'):task?t('common.save'):t('task.create')}</button></div>
+      <DiscardGuard guard={guard}><button type="button" className="secondary-button" disabled={busy} onClick={guard.dismiss}>{t('common.cancel')}</button><button type="submit" className="primary-button" disabled={busy}>{busy?t('common.saving'):task?t('common.save'):t('task.create')}</button></DiscardGuard>
     </form>
   </Dialog>;
 }

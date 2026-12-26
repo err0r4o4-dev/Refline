@@ -1,7 +1,10 @@
 package config
 
 import (
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"net"
 	"net/url"
@@ -116,14 +119,33 @@ func LoadAuth(lookup func(string) (string, bool), origin string) (AuthConfig, er
 }
 
 // GitHubAppConfig holds settings for the GitHub App integration. Its user access tokens use the client ID
-// and secret in AuthConfig, so the App private key is not needed.
+// and secret in AuthConfig. The optional App private key lets signed webhooks read CI while no user is present.
 type GitHubAppConfig struct {
 	Slug          string
 	WebhookSecret []byte
 	TokenKey      []byte
+	AppID         int64
+	PrivateKey    *rsa.PrivateKey
 }
 
 var appSlug = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+// parseAppKey accepts the PEM file from GitHub, also with its line breaks written as \n.
+func parseAppKey(value string) *rsa.PrivateKey {
+	block, _ := pem.Decode([]byte(strings.ReplaceAll(value, `\n`, "\n")))
+	if block == nil {
+		return nil
+	}
+	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+	if err != nil {
+		parsed, _ := x509.ParsePKCS8PrivateKey(block.Bytes)
+		key, _ = parsed.(*rsa.PrivateKey)
+	}
+	if key == nil || key.N.BitLen() < 2048 {
+		return nil
+	}
+	return key
+}
 
 func LoadGitHubApp(lookup func(string) (string, bool)) (GitHubAppConfig, error) {
 	var cfg GitHubAppConfig
@@ -145,6 +167,17 @@ func LoadGitHubApp(lookup func(string) (string, bool)) (GitHubAppConfig, error) 
 		invalid = append(invalid, "TOKEN_ENCRYPTION_KEY")
 	} else {
 		cfg.TokenKey = key
+	}
+	if value, _ = lookup("GITHUB_APP_PRIVATE_KEY"); value != "" {
+		if cfg.PrivateKey = parseAppKey(value); cfg.PrivateKey == nil {
+			invalid = append(invalid, "GITHUB_APP_PRIVATE_KEY")
+		}
+		id, _ := lookup("GITHUB_APP_ID")
+		if number, err := strconv.ParseInt(id, 10, 64); err != nil || number < 1 {
+			invalid = append(invalid, "GITHUB_APP_ID")
+		} else {
+			cfg.AppID = number
+		}
 	}
 	if len(invalid) > 0 {
 		return GitHubAppConfig{}, fmt.Errorf("missing or invalid configuration: %s", strings.Join(invalid, ", "))

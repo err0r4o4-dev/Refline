@@ -24,8 +24,13 @@ type fixtureBranchRefs struct {
 	calls        int
 	loseResponse bool
 	reject       bool
-	onLookup     func()
-	onCreate     func()
+	limited      bool
+	forbidden    bool // A rule refuses the name.
+	// missingCommit refuses a new branch, because GitHub no longer has its commit.
+	missingCommit bool
+	contained     func() (bool, error) // Whether a branch that moved still has the restored commit. Nil means no.
+	onLookup      func()
+	onCreate      func()
 }
 
 func (p *fixtureBranchRefs) BranchRef(_ context.Context, _, owner, repo, name string) (string, error) {
@@ -46,6 +51,12 @@ func (p *fixtureBranchRefs) BranchRef(_ context.Context, _, owner, repo, name st
 	return sha, nil
 }
 
+func (p *fixtureBranchRefs) Limited(string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.limited
+}
+
 func (p *fixtureBranchRefs) CreateBranchRef(_ context.Context, _, owner, repo, name, sha string) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -59,7 +70,7 @@ func (p *fixtureBranchRefs) CreateBranchRef(_ context.Context, _, owner, repo, n
 		return "", apperr.ProviderDenied
 	}
 	key := owner + "/" + repo + "/" + name
-	if p.refs[key] != "" {
+	if p.refs[key] != "" || p.missingCommit || p.forbidden {
 		return "", apperr.ProviderRejected
 	}
 	p.refs[key] = sha
@@ -102,7 +113,15 @@ func testBranchCreation(f fixture04, service *branch.CreationService, refs *fixt
 	if refs.calls != 0 || f.count("SELECT count(*) FROM branches") != 0 {
 		f.t.Fatal("denied branch request left an attempt")
 	}
+	accessCalls := func() (total int) {
+		f.github.set(func() { total = f.github.listed + f.github.scanned + f.github.looked })
+		return total
+	}
+	before := accessCalls()
 	created := decode[branch.Operation](f.t, member.call("POST", path, body, 201, "Idempotency-Key", key))
+	if calls := accessCalls() - before; calls != 6 {
+		f.t.Fatalf("branch creation made %d access calls, want one lookup and one recheck of 3 calls each", calls)
+	}
 	if created.Status != "created" || created.RemoteSHA == nil || *created.RemoteSHA != refSHA || created.HTMLURL == nil {
 		f.t.Fatal("created branch missing confirmed evidence")
 	}
@@ -174,6 +193,20 @@ func testBranchCreation(f fixture04, service *branch.CreationService, refs *fixt
 	if conflict.Status != "conflict" || conflict.HTMLURL != nil || refs.calls != 3 {
 		f.t.Fatal("pre-existing ref incorrectly created")
 	}
+	// A limit that starts after the last access check must not use up the name.
+	setLimited := func(limited bool) {
+		refs.mu.Lock()
+		defer refs.mu.Unlock()
+		refs.limited = limited
+	}
+	setLimited(true)
+	attempts, calls := f.count("SELECT count(*) FROM branches"), refs.calls
+	limitedBody := makeInput(repo, "fix/001-limited", "main")
+	owner.call("POST", path, limitedBody, 429, "Idempotency-Key", uuid.NewString())
+	if f.count("SELECT count(*) FROM branches") != attempts || refs.calls != calls {
+		f.t.Fatal("a limited request left an attempt")
+	}
+	setLimited(false)
 	refs.reject = true
 	failedKey := uuid.NewString()
 	failedBody := makeInput(repo, "fix/001-rejected", "main")

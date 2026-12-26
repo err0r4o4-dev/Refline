@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { AvatarGroup,tone } from '@/components/avatar';
 import { Icon } from '@/components/icon';
+import { LinkPending } from '@/components/link-pending';
 import { useLocale,useT } from '@/lib/i18n/provider';
 import type { Translate } from '@/lib/i18n/locale';
 import { usePages } from '@/lib/use-pages';
@@ -26,7 +27,7 @@ export function FeaturedWorkspace({workspace,userId,openedAt}:{workspace:Workspa
       {openedAt&&<p><Icon name="clock"/>{t('workspaces.lastOpened',{time:timeAgo(openedAt,undefined,locale)})}</p>}
       <div className="feature-title"><h2>{workspace.name}</h2><span className="chip" data-tone="accent">{t(roleKeys[workspace.role])}</span></div>
       <p>{facts.join(' · ')}</p>
-      <Link className="primary-button" href={`/workspaces/${workspace.id}/overview`}>{t('workspaces.open')}<Icon name="arrowRight"/></Link>
+      <Link className="primary-button" href={`/workspaces/${workspace.id}/overview`}>{t('workspaces.open')}<span className="link-arrow"><Icon name="arrowRight"/><LinkPending/></span></Link>
     </div>
     <svg className="feature-art" viewBox="0 0 460 110" aria-hidden="true">
       <path d="M8 78H452"/><path className="feature-branch" d="M130 78C175 78 165 30 210 30H290C335 30 325 78 370 78"/>
@@ -40,7 +41,7 @@ export function WorkspaceCard({workspace,userId,onDetails}:{workspace:Workspace;
   const members=useMembers(userId,workspace.id);
   return <article className="workspace-card">
     <span className="workspace-tile" data-tone={tone(workspace.id)} aria-hidden="true"><Icon name="box"/></span>
-    <div><h3><Link aria-label={t('workspaces.openNamed',{name:workspace.name})} href={`/workspaces/${workspace.id}/overview`}>{workspace.name}</Link></h3><p>{t(roleKeys[workspace.role])} · {workspace.task_prefix}</p></div>
+    <div><h3><Link aria-label={t('workspaces.openNamed',{name:workspace.name})} href={`/workspaces/${workspace.id}/overview`}>{workspace.name}<LinkPending/></Link></h3><p>{t(roleKeys[workspace.role])} · {workspace.task_prefix}</p></div>
     <button type="button" className="icon-button" title={t('workspaces.details.view')} aria-label={t('workspaces.details.viewNamed',{name:workspace.name})} onClick={event=>onDetails(event.currentTarget)}><Icon name="more"/></button>
     <div className="workspace-card-footer">{members.items.length>0&&<AvatarGroup people={members.items.map(item=>({id:item.user.id,name:item.user.username,imageUrl:item.user.avatar_url}))} max={3} label={t('workspaces.membersOf',{name:workspace.name})}/>}<Icon name="arrowRight"/></div>
   </article>;

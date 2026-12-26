@@ -41,6 +41,9 @@
       "name": "Branches"
     },
     {
+      "name": "Notifications"
+    },
+    {
       "name": "Activity"
     },
     {
@@ -123,9 +126,9 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 500
+              "maxLength": 2048
             },
-            "description": "Allowed relative return path."
+            "description": "Page to open after sign-in: /workspaces, or /workspaces/{workspace_id}/board or /workspaces/{workspace_id}/my-tasks with the optional parameters repository, task, q, status, priority and, on the board, assignee. Any other value ends at /login with oauth_expired."
           }
         ],
         "responses": {
@@ -185,7 +188,7 @@
         ],
         "responses": {
           "302": {
-            "description": "Redirect browser to /workspaces on success, or to /login with a fixed error code of oauth_denied, oauth_expired or oauth_failed. Failures never return provider or internal details.",
+            "description": "Redirect browser to the return_to page of the sign-in, or /workspaces by default, on success, or to /login with a fixed error code of oauth_denied, oauth_expired or oauth_failed. Failures never return provider or internal details.",
             "headers": {
               "Location": {
                 "required": true,
@@ -1417,6 +1420,18 @@
               "minLength": 1,
               "maxLength": 160
             }
+          },
+          {
+            "name": "protected",
+            "in": "query",
+            "required": false,
+            "description": "List only branches that a GitHub rule protects. The rule can still allow a deletion. The author is null in this list.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
           }
         ],
         "responses": {
@@ -1457,6 +1472,57 @@
         }
       }
     },
+    "/workspaces/{workspace_id}/merge-checks": {
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "operationId": "checkMergedTasks",
+        "summary": "Check CI of merged tasks",
+        "description": "Reads due CI results of merge commits with the caller's GitHub access and moves the tasks that are finished. Reads at most five commits per request, and each commit at most every 25 seconds. Needs a role that can change tasks. Repositories without push access are skipped.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeCheckRun"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/workspaces/{workspace_id}/tasks": {
       "get": {
         "tags": [
@@ -1464,6 +1530,7 @@
         ],
         "operationId": "listTasks",
         "summary": "List accessible tasks with filters",
+        "description": "Tasks are listed newest first. With archived=true, only archived tasks are listed, the last archived first.",
         "parameters": [
           {
             "$ref": "#/components/parameters/WorkspaceId"
@@ -1493,6 +1560,7 @@
               "enum": [
                 "todo",
                 "in_progress",
+                "merged",
                 "done"
               ]
             }
@@ -1539,6 +1607,16 @@
               "type": "boolean",
               "default": false
             }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Lists archived tasks instead of active ones."
           }
         ],
         "responses": {
@@ -1808,6 +1886,70 @@
         }
       }
     },
+    "/tasks/{task_id}/restore": {
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "operationId": "restoreTask",
+        "summary": "Return an archived task to the board",
+        "description": "The task returns to the end of the column it had. It needs the same access as archiving. Returns 409 version_conflict if the task changed or is not archived, and 409 repository_unavailable while its repository is not active.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskRestore"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/tasks/{task_id}/branch-suggestions": {
       "post": {
         "tags": [
@@ -1879,6 +2021,7 @@
         ],
         "operationId": "listTaskBranches",
         "summary": "List task-linked branch operations",
+        "description": "Branches are listed newest first.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TaskId"
@@ -2063,6 +2206,383 @@
         }
       }
     },
+    "/branches/{branch_id}/merge": {
+      "get": {
+        "tags": [
+          "Branches"
+        ],
+        "operationId": "getBranchMerge",
+        "summary": "Show what a merge would do",
+        "description": "Refreshes the pull request from GitHub and settles an earlier attempt without a confirmed result.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BranchId"
+          },
+          {
+            "name": "changes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true
+            },
+            "description": "Set false to refresh only the state, for polling."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "operationId": "mergeBranch",
+        "summary": "Merge the pull request of a branch",
+        "description": "Explicit user action. Merges only the reviewed head. An uncertain provider result is persisted and never repeated automatically.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BranchId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchMerge"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed merge or confirmed failure, including a replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Pending or uncertain external outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/branches/{branch_id}/pull-request": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "operationId": "openPullRequest",
+        "summary": "Open a pull request into the base branch",
+        "description": "Explicit user action. Adopts a pull request that is already open for the same branch and base.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BranchId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PullRequestCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Replay or confirmed failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Confirmed open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Pending or uncertain external outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/branches/{branch_id}/delete": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "operationId": "deleteBranch",
+        "summary": "Delete a branch on GitHub",
+        "description": "Explicit user action. When commits would be lost, or cannot be counted, confirm_name is required (unmerged_commits). Refused when the head differs from head_sha (branch_changed), when a merged branch has commits that were not merged (branch_has_new_commits), the branch is the default branch (default_branch) or an open pull request uses it (branch_in_use). When GitHub refuses because of a rule for the branch, the action fails with error_code branch_protected. A branch that is already gone is recorded as deleted. An uncertain provider result is persisted and never repeated automatically.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BranchId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchDelete"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed deletion or confirmed failure, including a replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Pending or uncertain external outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/branches/{branch_id}/restore": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "operationId": "restoreBranch",
+        "summary": "Restore a deleted branch on GitHub",
+        "description": "Explicit user action. Creates a branch that Refline deleted again, at restorable_sha, in the same task. Refused when the branch is not deleted (branch_not_deleted), its last commit is not certain (restore_unavailable) or differs from head_sha (branch_changed), GitHub has the branch at another commit (branch_exists), or another branch of the workspace uses the name (branch_reserved). When GitHub refuses, the action fails with error_code commit_unavailable, branch_exists, github_denied or github_rejected. After a lost answer, a branch that contains the commit counts as restored, and one without it gives restore_unconfirmed. A branch that is already back at the commit is recorded as restored. An uncertain provider result is persisted and never repeated automatically.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BranchId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchRestore"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed restore or confirmed failure, including a replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Pending or uncertain external outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchActionResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/workspaces/{workspace_id}/branches": {
       "get": {
         "tags": [
@@ -2070,6 +2590,7 @@
         ],
         "operationId": "listWorkspaceBranches",
         "summary": "List authorized branch operations",
+        "description": "Branches are listed newest first.",
         "parameters": [
           {
             "$ref": "#/components/parameters/WorkspaceId"
@@ -2603,6 +3124,229 @@
                     "pending_invitations",
                     "sent_invitations"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/workspaces/{workspace_id}/notifications": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "listNotificationChannels",
+        "summary": "List notification channels",
+        "description": "Owner and Admin only. The webhook URL is never returned.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannelList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/workspaces/{workspace_id}/notifications/{provider}": {
+      "put": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "saveNotificationChannel",
+        "summary": "Add or change a notification channel",
+        "description": "Owner and Admin only. Without a url the saved one is kept, so the first request must contain it. The URL is stored encrypted.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/NotificationProvider"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationChannelSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannel"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "removeNotificationChannel",
+        "summary": "Remove a notification channel",
+        "description": "Owner and Admin only. Also removes its waiting messages.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/NotificationProvider"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/workspaces/{workspace_id}/notifications/{provider}/test": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "operationId": "testNotificationChannel",
+        "summary": "Send a test message",
+        "description": "Owner and Admin only. At most 5 per workspace and minute.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WorkspaceId"
+          },
+          {
+            "$ref": "#/components/parameters/NotificationProvider"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationTest"
                 }
               }
             }
@@ -3373,6 +4117,7 @@
             "enum": [
               "todo",
               "in_progress",
+              "merged",
               "done"
             ]
           },
@@ -3431,6 +4176,21 @@
                 "type": "null"
               }
             ]
+          },
+          "merge_checks": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "waiting",
+              "failed",
+              "passed",
+              "none",
+              "unavailable",
+              null
+            ],
+            "description": "CI of the merged work in the task's repository. The state that needs attention comes first when several branches were merged. Null without a merge that Refline follows."
           }
         },
         "required": [
@@ -3451,7 +4211,21 @@
           "version",
           "created_at",
           "updated_at",
-          "archived_at"
+          "archived_at",
+          "merge_checks"
+        ]
+      },
+      "MergeCheckRun": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "type": "boolean",
+            "description": "Whether a task moved or a CI state changed."
+          }
+        },
+        "required": [
+          "changed"
         ]
       },
       "TaskCreate": {
@@ -3481,6 +4255,7 @@
             "enum": [
               "todo",
               "in_progress",
+              "merged",
               "done"
             ],
             "default": "todo"
@@ -3525,6 +4300,20 @@
           "title"
         ]
       },
+      "TaskRestore": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Current task version."
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
       "TaskUpdate": {
         "type": "object",
         "additionalProperties": false,
@@ -3551,6 +4340,7 @@
             "enum": [
               "todo",
               "in_progress",
+              "merged",
               "done"
             ]
           },
@@ -3834,6 +4624,44 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "pull_request": {
+            "description": "The open pull request of the branch, or else a merged one, or else the newest.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PullRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "task_archived": {
+            "type": "boolean",
+            "description": "The task of the branch is archived, so the branch cannot be merged, deleted or restored until the task is restored."
+          },
+          "restorable_sha": {
+            "description": "Commit at which a deleted branch can be restored. Null while the branch exists, or when its last commit is not certain.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3850,7 +4678,444 @@
           "error_code",
           "created_by",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "pull_request",
+          "deleted_at",
+          "task_archived",
+          "restorable_sha"
+        ]
+      },
+      "PullRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Last state that Refline recorded for the pull request of a branch.",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "merged",
+              "closed"
+            ]
+          },
+          "head_sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "html_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "merged_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "merged_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "Workspace member who merged it. Null when unknown or not a member."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "number",
+          "state",
+          "head_sha",
+          "html_url",
+          "merged_at",
+          "merged_by"
+        ]
+      },
+      "BranchAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Internal UUID v7."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "open_pr",
+              "merge",
+              "delete",
+              "restore"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "succeeded",
+              "failed",
+              "unknown"
+            ]
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "error_code"
+        ]
+      },
+      "MergeChanges": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Commits and files that a merge adds to the base branch. Lists are bounded; the totals are not.",
+        "properties": {
+          "commits": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sha": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{40}$"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sha",
+                "title",
+                "author"
+              ]
+            }
+          },
+          "files": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "status": {
+                  "type": "string"
+                },
+                "additions": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "deletions": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "path",
+                "status",
+                "additions",
+                "deletions"
+              ]
+            }
+          },
+          "total_commits": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_files": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "files_truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "commits",
+          "files",
+          "total_commits",
+          "total_files",
+          "files_truncated"
+        ]
+      },
+      "MergeCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "running",
+              "passed"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^https://"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "github_actions",
+              "vercel",
+              null
+            ],
+            "description": "Known source of the check, used to show its logo. Null for any other source."
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "url",
+          "provider"
+        ]
+      },
+      "MergeChecks": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Check runs and commit statuses of the head commit. They inform the user and never prevent a merge by themselves.",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "failed",
+              "running",
+              "passed",
+              "none",
+              "unavailable"
+            ],
+            "description": "none: no checks were reported. unavailable: GitHub could not be read completely, and no failed or running check is known."
+          },
+          "denied": {
+            "type": "boolean",
+            "description": "GitHub refused to show some results. The GitHub App may need the Checks and Commit statuses read permissions."
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/MergeCheck"
+            }
+          }
+        },
+        "required": [
+          "state",
+          "denied",
+          "total",
+          "items"
+        ]
+      },
+      "MergeView": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "$ref": "#/components/schemas/Branch"
+          },
+          "action": {
+            "description": "Latest pull request attempt on the branch.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BranchAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "head_sha": {
+            "type": "string",
+            "pattern": "^(?:[0-9a-f]{40})?$",
+            "description": "Head to send when merging. Empty when the branch no longer exists on GitHub."
+          },
+          "mergeability": {
+            "type": "string",
+            "enum": [
+              "none",
+              "checking",
+              "clean",
+              "conflict",
+              "retargeted",
+              "base_missing"
+            ],
+            "description": "none: no open pull request. checking: GitHub has not finished the calculation. retargeted: the pull request is open but no longer targets the recorded base. base_missing: the recorded base branch does not exist."
+          },
+          "methods": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "enum": [
+                "merge",
+                "squash",
+                "rebase"
+              ]
+            },
+            "description": "Methods the repository allows. Empty without an open pull request."
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergeChanges"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checks": {
+            "description": "CI result of head_sha, or of the merge commit on the base branch after a merge. Null without an open or merged pull request, when the merge commit is unknown, and when changes=false.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergeChecks"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "branch",
+          "action",
+          "head_sha",
+          "mergeability",
+          "methods",
+          "changes",
+          "checks"
+        ]
+      },
+      "PullRequestCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "BranchMerge": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "merge",
+              "squash",
+              "rebase"
+            ]
+          },
+          "head_sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "Head that the user reviewed. The merge is refused if the branch has moved."
+          }
+        },
+        "required": [
+          "method",
+          "head_sha"
+        ]
+      },
+      "BranchDelete": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "head_sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "Head that the user saw. The deletion is refused if the branch has moved."
+          },
+          "confirm_name": {
+            "type": "string",
+            "description": "Name of the branch, typed by the user to accept that commits are lost."
+          }
+        },
+        "required": [
+          "head_sha"
+        ]
+      },
+      "BranchRestore": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "head_sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "The restorable_sha that the user saw."
+          }
+        },
+        "required": [
+          "head_sha"
+        ]
+      },
+      "BranchActionResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/BranchAction"
+          },
+          "branch": {
+            "$ref": "#/components/schemas/Branch"
+          }
+        },
+        "required": [
+          "action",
+          "branch"
         ]
       },
       "Activity": {
@@ -3940,6 +5205,10 @@
             "items": {
               "$ref": "#/components/schemas/Workspace"
             }
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "Present and true when GitHub could not confirm access to some of the user's workspaces. They are left out of the list until a later request can verify them."
           },
           "next_cursor": {
             "anyOf": [
@@ -4187,6 +5456,134 @@
           "items",
           "next_cursor"
         ]
+      },
+      "NotificationProvider": {
+        "type": "string",
+        "enum": [
+          "discord",
+          "slack"
+        ]
+      },
+      "NotificationEvent": {
+        "type": "string",
+        "enum": [
+          "merged",
+          "conflict",
+          "ci_failed"
+        ]
+      },
+      "NotificationChannel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "$ref": "#/components/schemas/NotificationProvider"
+          },
+          "events": {
+            "type": "array",
+            "maxItems": 3,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/NotificationEvent"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "disabled_reason": {
+            "description": "Why Refline turned the channel off: the provider denied the URL, the webhook is gone, or the stored URL cannot be read.",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "denied",
+                  "gone",
+                  "unreadable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url_saved_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "provider",
+          "events",
+          "enabled",
+          "disabled_reason",
+          "url_saved_at"
+        ]
+      },
+      "NotificationChannelList": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/NotificationChannel"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "NotificationChannelSave": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "writeOnly": true,
+            "description": "Incoming webhook URL of discord.com or hooks.slack.com. Never returned."
+          },
+          "events": {
+            "type": "array",
+            "maxItems": 3,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/components/schemas/NotificationEvent"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "events",
+          "enabled"
+        ]
+      },
+      "NotificationTest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "failed",
+              "disabled"
+            ],
+            "description": "disabled means that the URL no longer works and Refline turned the channel off."
+          },
+          "channel": {
+            "$ref": "#/components/schemas/NotificationChannel"
+          }
+        },
+        "required": [
+          "result",
+          "channel"
+        ]
       }
     },
     "responses": {
@@ -4372,6 +5769,14 @@
           "type": "string",
           "format": "uuid",
           "description": "Internal UUID v7."
+        }
+      },
+      "NotificationProvider": {
+        "name": "provider",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/NotificationProvider"
         }
       }
     }

@@ -30,6 +30,10 @@ WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) AND version = 
 UPDATE tasks SET archived_at = now(), updated_at = now(), version = version + 1
 WHERE workspace_id = $1 AND id = $2 AND version = $3 AND archived_at IS NULL RETURNING *;
 
+-- name: RestoreTask :one
+UPDATE tasks SET archived_at = NULL, position = sqlc.arg(position), updated_at = now(), version = version + 1
+WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) AND version = sqlc.arg(expected_version) AND archived_at IS NOT NULL RETURNING *;
+
 -- name: ListColumnTasks :many
 SELECT id, position FROM tasks WHERE workspace_id = $1 AND repository_id = $2 AND status = $3 AND archived_at IS NULL
 ORDER BY position, id;
@@ -52,17 +56,34 @@ SELECT m.workspace_id, sqlc.arg(task_id), m.user_id FROM workspace_members m
 WHERE m.workspace_id = sqlc.arg(workspace_id) AND m.user_id = sqlc.arg(user_id) AND m.removed_at IS NULL;
 
 -- name: ListTasks :many
+-- Newest first: UUID v7 identifiers follow creation time.
 SELECT t.* FROM tasks t WHERE t.workspace_id = sqlc.arg(workspace_id) AND t.archived_at IS NULL
 AND t.repository_id = ANY(sqlc.arg(readable_repository_ids)::uuid[])
-AND (sqlc.narg(after_id)::uuid IS NULL OR t.id > sqlc.narg(after_id)::uuid)
+AND (sqlc.narg(after_id)::uuid IS NULL OR t.id < sqlc.narg(after_id)::uuid)
 AND (sqlc.narg(repository_id)::uuid IS NULL OR t.repository_id = sqlc.narg(repository_id)::uuid)
 AND (sqlc.narg(status)::text IS NULL OR t.status = sqlc.narg(status)::text)
 AND (sqlc.narg(priority)::text IS NULL OR t.priority = sqlc.narg(priority)::text)
 AND (sqlc.narg(search)::text IS NULL OR strpos(lower(t.title), lower(sqlc.narg(search)::text)) > 0)
 AND (sqlc.narg(assignee_id)::uuid IS NULL OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.workspace_id = t.workspace_id AND a.task_id = t.id AND a.user_id = sqlc.narg(assignee_id)::uuid))
-ORDER BY t.id LIMIT sqlc.arg(page_limit);
+ORDER BY t.id DESC LIMIT sqlc.arg(page_limit);
+
+-- name: ListArchivedTasks :many
+-- Last archived first. The ID separates tasks with the same archive time.
+SELECT t.* FROM tasks t WHERE t.workspace_id = sqlc.arg(workspace_id) AND t.archived_at IS NOT NULL
+AND t.repository_id = ANY(sqlc.arg(readable_repository_ids)::uuid[])
+AND (sqlc.narg(after_id)::uuid IS NULL OR (t.archived_at, t.id) < (sqlc.narg(after_archived)::timestamptz, sqlc.narg(after_id)::uuid))
+AND (sqlc.narg(repository_id)::uuid IS NULL OR t.repository_id = sqlc.narg(repository_id)::uuid)
+AND (sqlc.narg(status)::text IS NULL OR t.status = sqlc.narg(status)::text)
+AND (sqlc.narg(priority)::text IS NULL OR t.priority = sqlc.narg(priority)::text)
+AND (sqlc.narg(search)::text IS NULL OR strpos(lower(t.title), lower(sqlc.narg(search)::text)) > 0)
+AND (sqlc.narg(assignee_id)::uuid IS NULL OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.workspace_id = t.workspace_id AND a.task_id = t.id AND a.user_id = sqlc.narg(assignee_id)::uuid))
+ORDER BY t.archived_at DESC, t.id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: ListWorkspaceRepositoryIDs :many
 SELECT id FROM repositories WHERE workspace_id = sqlc.arg(workspace_id)
 AND (sqlc.narg(repository_id)::uuid IS NULL OR id = sqlc.narg(repository_id)::uuid)
 ORDER BY id;
+
+-- name: MoveTaskStatus :one
+UPDATE tasks SET status = $3, position = $4, version = version + 1, updated_at = now()
+WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL RETURNING *;

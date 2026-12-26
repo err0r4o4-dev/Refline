@@ -60,12 +60,12 @@ func TestWorkspaceValidation(t *testing.T) {
 			t.Errorf("invalid workspace accepted: %+v", value)
 		}
 	}
-	for _, value := range []string{"{type}/{task_number}-{slug}", "{task_number}/{slug}", "team/{type}/{task_number}_{slug}", "ref{task_number}-{slug}", "{task_number}-{type}-{slug}"} {
+	for _, value := range []string{DefaultTemplate, "{type}/{slug}", "{type}/{task_number}-{slug}", "{task_number}/{slug}", "team/{type}/{task_number}_{slug}", "ref{task_number}-{slug}", "{task_number}-{type}-{slug}"} {
 		if err := validateTemplate(value); err != nil {
 			t.Errorf("valid template rejected: %q", value)
 		}
 	}
-	for _, value := range []string{"{slug}", "{type}/{slug}/{slug}", "{task_number}/../{slug}", "{unknown}/{task_number}-{slug}", "{task_number}{slug}", "{type}{task_number}-{slug}", "{task_number}x{slug}", "{task_number}-{slug}-", "{type}-/{task_number}-{slug}", "refs/heads/{task_number}-{slug}", "refs/{task_number}-{slug}", strings.Repeat("a", 65) + "/{task_number}-{slug}"} {
+	for _, value := range []string{"{slug}", "{type}/{task_number}", "{type}{slug}", "{type}/{task_number}-{task_number}-{slug}", "{type}/{slug}/{slug}", "{task_number}/../{slug}", "{unknown}/{task_number}-{slug}", "{task_number}{slug}", "{type}{task_number}-{slug}", "{task_number}x{slug}", "{task_number}-{slug}-", "{type}-/{task_number}-{slug}", "refs/heads/{task_number}-{slug}", "refs/{task_number}-{slug}", strings.Repeat("a", 65) + "/{task_number}-{slug}"} {
 		if err := validateTemplate(value); err == nil {
 			t.Errorf("invalid template accepted: %q", value)
 		}

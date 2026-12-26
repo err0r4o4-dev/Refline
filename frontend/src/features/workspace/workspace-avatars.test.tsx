@@ -7,7 +7,7 @@ import type { Section } from './sections';
 import { WorkspaceCard } from './workspace-cards';
 import { WorkspaceHub } from './workspace-hub';
 
-vi.mock('next/navigation',()=>({useRouter:()=>({replace:vi.fn(),refresh:vi.fn()})}));
+vi.mock('next/navigation',()=>({useSearchParams:()=>new URLSearchParams(),useRouter:()=>({replace:vi.fn(),refresh:vi.fn()})}));
 vi.mock('next-themes',()=>({useTheme:()=>({setTheme:vi.fn()})}));
 
 const avatarUrl='https://avatars.githubusercontent.com/u/123?v=4';

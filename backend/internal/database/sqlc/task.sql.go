@@ -205,6 +205,80 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 	return i, err
 }
 
+const listArchivedTasks = `-- name: ListArchivedTasks :many
+SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type FROM tasks t WHERE t.workspace_id = $1 AND t.archived_at IS NOT NULL
+AND t.repository_id = ANY($2::uuid[])
+AND ($3::uuid IS NULL OR (t.archived_at, t.id) < ($4::timestamptz, $3::uuid))
+AND ($5::uuid IS NULL OR t.repository_id = $5::uuid)
+AND ($6::text IS NULL OR t.status = $6::text)
+AND ($7::text IS NULL OR t.priority = $7::text)
+AND ($8::text IS NULL OR strpos(lower(t.title), lower($8::text)) > 0)
+AND ($9::uuid IS NULL OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.workspace_id = t.workspace_id AND a.task_id = t.id AND a.user_id = $9::uuid))
+ORDER BY t.archived_at DESC, t.id DESC LIMIT $10
+`
+
+type ListArchivedTasksParams struct {
+	WorkspaceID           uuid.UUID
+	ReadableRepositoryIds []uuid.UUID
+	AfterID               pgtype.UUID
+	AfterArchived         pgtype.Timestamptz
+	RepositoryID          pgtype.UUID
+	Status                pgtype.Text
+	Priority              pgtype.Text
+	Search                pgtype.Text
+	AssigneeID            pgtype.UUID
+	PageLimit             int32
+}
+
+// Last archived first. The ID separates tasks with the same archive time.
+func (q *Queries) ListArchivedTasks(ctx context.Context, arg ListArchivedTasksParams) ([]Task, error) {
+	rows, err := q.db.Query(ctx, listArchivedTasks,
+		arg.WorkspaceID,
+		arg.ReadableRepositoryIds,
+		arg.AfterID,
+		arg.AfterArchived,
+		arg.RepositoryID,
+		arg.Status,
+		arg.Priority,
+		arg.Search,
+		arg.AssigneeID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Task
+	for rows.Next() {
+		var i Task
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.RepositoryID,
+			&i.TaskNumber,
+			&i.Title,
+			&i.Description,
+			&i.Status,
+			&i.Priority,
+			&i.DueDate,
+			&i.Position,
+			&i.Version,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ArchivedAt,
+			&i.TaskType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAssigneesOfTasks = `-- name: ListAssigneesOfTasks :many
 SELECT task_id, user_id FROM task_assignees WHERE workspace_id = $1 AND task_id = ANY($2::uuid[]) ORDER BY user_id
 `
@@ -307,13 +381,13 @@ func (q *Queries) ListTaskAssignees(ctx context.Context, arg ListTaskAssigneesPa
 const listTasks = `-- name: ListTasks :many
 SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type FROM tasks t WHERE t.workspace_id = $1 AND t.archived_at IS NULL
 AND t.repository_id = ANY($2::uuid[])
-AND ($3::uuid IS NULL OR t.id > $3::uuid)
+AND ($3::uuid IS NULL OR t.id < $3::uuid)
 AND ($4::uuid IS NULL OR t.repository_id = $4::uuid)
 AND ($5::text IS NULL OR t.status = $5::text)
 AND ($6::text IS NULL OR t.priority = $6::text)
 AND ($7::text IS NULL OR strpos(lower(t.title), lower($7::text)) > 0)
 AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.workspace_id = t.workspace_id AND a.task_id = t.id AND a.user_id = $8::uuid))
-ORDER BY t.id LIMIT $9
+ORDER BY t.id DESC LIMIT $9
 `
 
 type ListTasksParams struct {
@@ -328,6 +402,7 @@ type ListTasksParams struct {
 	PageLimit             int32
 }
 
+// Newest first: UUID v7 identifiers follow creation time.
 func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, error) {
 	rows, err := q.db.Query(ctx, listTasks,
 		arg.WorkspaceID,
@@ -430,6 +505,47 @@ func (q *Queries) LockTaskRepository(ctx context.Context, arg LockTaskRepository
 	return i, err
 }
 
+const moveTaskStatus = `-- name: MoveTaskStatus :one
+UPDATE tasks SET status = $3, position = $4, version = version + 1, updated_at = now()
+WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
+`
+
+type MoveTaskStatusParams struct {
+	WorkspaceID uuid.UUID
+	ID          uuid.UUID
+	Status      string
+	Position    int64
+}
+
+func (q *Queries) MoveTaskStatus(ctx context.Context, arg MoveTaskStatusParams) (Task, error) {
+	row := q.db.QueryRow(ctx, moveTaskStatus,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.Status,
+		arg.Position,
+	)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.RepositoryID,
+		&i.TaskNumber,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.Priority,
+		&i.DueDate,
+		&i.Position,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.TaskType,
+	)
+	return i, err
+}
+
 const removeTaskAssigneesExcept = `-- name: RemoveTaskAssigneesExcept :exec
 DELETE FROM task_assignees WHERE workspace_id = $1 AND task_id = $2 AND user_id <> ALL($3::uuid[])
 `
@@ -443,6 +559,47 @@ type RemoveTaskAssigneesExceptParams struct {
 func (q *Queries) RemoveTaskAssigneesExcept(ctx context.Context, arg RemoveTaskAssigneesExceptParams) error {
 	_, err := q.db.Exec(ctx, removeTaskAssigneesExcept, arg.WorkspaceID, arg.TaskID, arg.KeepIds)
 	return err
+}
+
+const restoreTask = `-- name: RestoreTask :one
+UPDATE tasks SET archived_at = NULL, position = $1, updated_at = now(), version = version + 1
+WHERE workspace_id = $2 AND id = $3 AND version = $4 AND archived_at IS NOT NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
+`
+
+type RestoreTaskParams struct {
+	Position        int64
+	WorkspaceID     uuid.UUID
+	ID              uuid.UUID
+	ExpectedVersion int64
+}
+
+func (q *Queries) RestoreTask(ctx context.Context, arg RestoreTaskParams) (Task, error) {
+	row := q.db.QueryRow(ctx, restoreTask,
+		arg.Position,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.ExpectedVersion,
+	)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.RepositoryID,
+		&i.TaskNumber,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.Priority,
+		&i.DueDate,
+		&i.Position,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.TaskType,
+	)
+	return i, err
 }
 
 const setTaskPosition = `-- name: SetTaskPosition :exec

@@ -3,6 +3,7 @@
 package database
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -36,11 +37,12 @@ import (
 )
 
 type fakeRepo struct {
-	owner, name  string
-	organization bool
-	installation int64
-	access       map[int64]repository.Permission
-	invitations  map[int64]int64 // invitation ID to user
+	owner, name   string
+	defaultBranch string // main when empty
+	organization  bool
+	installation  int64
+	access        map[int64]repository.Permission
+	invitations   map[int64]int64 // invitation ID to user
 }
 
 // fakeGitHub evaluates every call as the token's user, like user access tokens do.
@@ -65,6 +67,7 @@ type fakeGitHub struct {
 	looked       int // Repository calls
 	onPermission func()
 	refresh      func() (auth.Token, error)
+	guarded      []string // Names besides main that a GitHub rule protects. Set before the first request.
 }
 
 func (f *fakeGitHub) AuthorizeURL(state, _ string) string {
@@ -129,7 +132,7 @@ func (f *fakeGitHub) Installations(_ context.Context, token string) ([]int64, er
 }
 
 func (f *fakeGitHub) remote(id int64, repo *fakeRepo, user int64) repository.Remote {
-	return repository.Remote{ID: id, Owner: repo.owner, Name: repo.name, DefaultBranch: "main", Organization: repo.organization, Permission: repo.access[user]}
+	return repository.Remote{ID: id, Owner: repo.owner, Name: repo.name, DefaultBranch: cmp.Or(repo.defaultBranch, "main"), Organization: repo.organization, Permission: repo.access[user]}
 }
 
 func (f *fakeGitHub) InstallationRepositories(_ context.Context, token string, installation int64, _ int) ([]repository.Remote, bool, error) {
@@ -185,8 +188,15 @@ func (f *fakeGitHub) Repository(_ context.Context, token, owner, name string) (r
 	return remote, nil
 }
 
-func (f *fakeGitHub) Branches(context.Context, string, string, string, int) ([]repository.RemoteBranch, bool, error) {
-	return []repository.RemoteBranch{{Name: "main", SHA: "a1"}, {Name: "feature/one", SHA: "b2"}, {Name: "feature/two", SHA: "c3"}}, false, nil
+func (f *fakeGitHub) Branches(_ context.Context, _, _, _ string, _ int, protected bool) ([]repository.RemoteBranch, bool, error) {
+	if protected {
+		branches := []repository.RemoteBranch{{Name: "main", SHA: "a1", Protected: true}}
+		for _, name := range f.guarded {
+			branches = append(branches, repository.RemoteBranch{Name: name, SHA: "a1", Protected: true})
+		}
+		return branches, false, nil
+	}
+	return []repository.RemoteBranch{{Name: "main", SHA: "a1", Protected: true}, {Name: "feature/one", SHA: "b2"}, {Name: "feature/two", SHA: "c3"}}, false, nil
 }
 
 func (f *fakeGitHub) User(_ context.Context, _, username string) (int64, string, error) {
@@ -621,6 +631,13 @@ func TestRepositoryMemberWebhookDisposable(t *testing.T) {
 	branches := decode[repository.Page[repository.RemoteBranch]](t, a.call("GET", "repositories/"+api.ID.String()+"/remote-branches?q=FEATURE&limit=1", "", 200))
 	if len(branches.Items) != 1 || branches.Items[0].Name != "feature/one" || branches.NextCursor == nil {
 		t.Fatalf("branch page %+v", branches)
+	}
+	protected := decode[repository.Page[repository.RemoteBranch]](t, a.call("GET", "repositories/"+api.ID.String()+"/remote-branches?protected=true", "", 200))
+	if len(protected.Items) != 1 || protected.Items[0].Name != "main" || !protected.Items[0].Protected {
+		t.Fatalf("protected branches %+v", protected)
+	}
+	for _, invalid := range []string{"", "false", "1"} {
+		a.call("GET", "repositories/"+api.ID.String()+"/remote-branches?protected="+invalid, "", 400)
 	}
 	// The caller can still read the repository, but its stored App installation no longer contains it.
 	github.set(func() { github.repos[101].installation = 99 })

@@ -77,8 +77,8 @@ type Page struct {
 
 // Access reports which repositories the actor can currently read on GitHub.
 type Access interface {
-	Readable(ctx context.Context, actor, workspace uuid.UUID, repositories []uuid.UUID) (map[uuid.UUID]bool, error)
-	ReadableBranchRepositories(context.Context, uuid.UUID, uuid.UUID, []uuid.UUID) (map[uuid.UUID]bool, error)
+	// ReadableActivity checks the repositories of repository events and of branch events, which can need a stricter check.
+	ReadableActivity(ctx context.Context, actor, workspace uuid.UUID, repositories, branchRepositories []uuid.UUID) (readable, branchReadable map[uuid.UUID]bool, err error)
 }
 
 type Service struct {
@@ -93,7 +93,7 @@ func NewService(pool *pgxpool.Pool, access Access, logger *slog.Logger) *Service
 }
 
 func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
-	r.With(middleware.Timeout(requestTimeout), authenticate).Get("/api/v1/workspaces/{workspace_id}/activity", s.listHTTP)
+	r.With(middleware.Timeout(requestTimeout), middleware.CountUser(&s.limit, &s.limit), authenticate).Get("/api/v1/workspaces/{workspace_id}/activity", s.listHTTP)
 }
 
 func pointer(id pgtype.UUID) *uuid.UUID {
@@ -154,22 +154,13 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 	for _, branch := range branchRepos {
 		branchRepositories[branch.PrimaryRepositoryID] = true
 	}
-	readable := map[uuid.UUID]bool{}
-	if len(repositories) > 0 {
-		if readable, err = s.access.Readable(ctx, actor, workspace, repositories); err != nil {
-			return Page{}, err
-		}
+	ids := make([]uuid.UUID, 0, len(branchRepositories))
+	for id := range branchRepositories {
+		ids = append(ids, id)
 	}
-	branchReadable := map[uuid.UUID]bool{}
-	if len(branchRepositories) > 0 {
-		ids := make([]uuid.UUID, 0, len(branchRepositories))
-		for id := range branchRepositories {
-			ids = append(ids, id)
-		}
-		branchReadable, err = s.access.ReadableBranchRepositories(ctx, actor, workspace, ids)
-		if err != nil {
-			return Page{}, err
-		}
+	readable, branchReadable, err := s.access.ReadableActivity(ctx, actor, workspace, repositories, ids)
+	if err != nil {
+		return Page{}, err
 	}
 	role, err = s.queries.GetActiveRole(ctx, sqlc.GetActiveRoleParams{WorkspaceID: workspace, UserID: actor})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -212,10 +203,6 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 
 func (s *Service) listHTTP(w http.ResponseWriter, r *http.Request) {
 	actor := auth.ProfileFromContext(r.Context()).User.ID
-	if !s.limit.Allow(actor) {
-		middleware.Error(w, 429, "rate_limited", "Try again later")
-		return
-	}
 	workspace, err := middleware.ParseID(chi.URLParam(r, "workspace_id"))
 	limit, before, pageErr := middleware.PageParams(r)
 	resourceType := r.URL.Query().Get("resource_type")

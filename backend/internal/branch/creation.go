@@ -33,6 +33,8 @@ var (
 type RefProvider interface {
 	BranchRef(context.Context, string, string, string, string) (string, error)
 	CreateBranchRef(context.Context, string, string, string, string, string) (string, error)
+	// Limited reports whether requests with this token are paused after a rate limit.
+	Limited(token string) bool
 }
 
 type CreationAccess interface {
@@ -82,6 +84,13 @@ type Operation struct {
 	CreatedBy    uuid.UUID `json:"created_by"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+	// PullRequest is the open pull request of the branch, or else a merged one, or else the newest.
+	PullRequest *PullRequestView `json:"pull_request"`
+	DeletedAt   *time.Time       `json:"deleted_at"`
+	// RestorableSHA is the commit at which a deleted branch can be restored, if it is certain.
+	RestorableSHA *string `json:"restorable_sha"`
+	// TaskArchived means that the branch cannot be changed here until its task is restored.
+	TaskArchived bool `json:"task_archived"`
 }
 
 func nullableText(value string) pgtype.Text { return pgtype.Text{String: value, Valid: value != ""} }
@@ -91,15 +100,22 @@ func textPointer(value pgtype.Text) *string {
 	}
 	return &value.String
 }
-func branchView(row sqlc.Branch, owner, repo string) Operation {
-	item := Operation{ID: row.ID, WorkspaceID: row.WorkspaceID, TaskID: row.TaskID, RepositoryID: row.RepositoryID, BaseBranch: row.BaseBranch, BaseSHA: &row.BaseSha, BranchName: row.BranchName, Status: row.Status, RemoteSHA: textPointer(row.RemoteSha), ErrorCode: textPointer(row.ErrorCode), CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
-	if row.Status == "created" {
+func branchView(row sqlc.Branch, archived bool, owner, repo string, pulls map[uuid.UUID]sqlc.PullRequest) Operation {
+	item := Operation{ID: row.ID, WorkspaceID: row.WorkspaceID, TaskID: row.TaskID, RepositoryID: row.RepositoryID, BaseBranch: row.BaseBranch, BaseSHA: &row.BaseSha, BranchName: row.BranchName, Status: row.Status, RemoteSHA: textPointer(row.RemoteSha), ErrorCode: textPointer(row.ErrorCode), CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(), TaskArchived: archived}
+	if row.Status == "created" && !row.DeletedAt.Valid {
 		parts := strings.Split(row.BranchName, "/")
 		for i := range parts {
 			parts[i] = url.PathEscape(parts[i])
 		}
 		link := "https://github.com/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/tree/" + strings.Join(parts, "/")
 		item.HTMLURL = &link
+	}
+	if pull, ok := pulls[row.ID]; ok {
+		item.PullRequest = pullRequestView(pull, owner, repo)
+	}
+	if row.DeletedAt.Valid {
+		at := row.DeletedAt.Time.UTC()
+		item.DeletedAt, item.RestorableSHA = &at, textPointer(row.DeletedSha)
 	}
 	return item
 }
@@ -138,6 +154,7 @@ func (s *CreationService) Create(ctx context.Context, actor, taskID, key uuid.UU
 	if key == uuid.Nil || input.RepositoryID.Version() != 7 || !validBase(input.BaseBranch) || !validBase(input.BranchName) || len(input.BranchName) > 128 || (input.SuggestionID != nil && input.SuggestionID.Version() != 7) {
 		return Operation{}, false, apperr.ErrInvalid
 	}
+	ctx = repository.WithLookupMemo(ctx)
 	row, err := s.q.FindMemberTask(ctx, sqlc.FindMemberTaskParams{TaskID: taskID, ActorID: actor})
 	if err != nil {
 		return Operation{}, false, notFound(err)
@@ -192,6 +209,7 @@ func (s *CreationService) Create(ctx context.Context, actor, taskID, key uuid.UU
 		return Operation{}, false, err
 	}
 	// The ref reads may take time. Refresh effective push permission and repository identity immediately before claiming the attempt.
+	repository.ForgetLookups(ctx)
 	current, err := s.access.BranchTarget(ctx, actor, row.WorkspaceID, input.RepositoryID, true)
 	if err != nil {
 		return Operation{}, false, err
@@ -208,6 +226,10 @@ func (s *CreationService) Create(ctx context.Context, actor, taskID, key uuid.UU
 		if proof != primaryProof {
 			return Operation{}, false, repository.ErrStateChanged
 		}
+	}
+	// An attempt keeps its name for good, so do not start one that would be refused.
+	if s.provider.Limited(target.Token) {
+		return Operation{}, false, apperr.ProviderRateLimited
 	}
 	reservation, fresh, err := s.reserve(ctx, actor, row, proofs, key, input, hash, baseSHA)
 	if err != nil {
@@ -243,7 +265,7 @@ func (s *CreationService) Create(ctx context.Context, actor, taskID, key uuid.UU
 	if err = s.checkReadContext(finishCtx, actor, row, proofs); err != nil {
 		return Operation{}, true, err
 	}
-	return branchView(finished, remote.Owner, remote.Name), true, nil
+	return branchView(finished, row.ArchivedAt.Valid, remote.Owner, remote.Name, nil), true, nil
 }
 
 func (s *CreationService) reserve(ctx context.Context, actor uuid.UUID, task sqlc.Task, proofs map[uuid.UUID]repository.Proof, key uuid.UUID, input CreateInput, hash []byte, sha string) (sqlc.Branch, bool, error) {

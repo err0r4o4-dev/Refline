@@ -61,3 +61,9 @@ it('drops the shown preview when applying fails so the owner re-previews first',
   expect(screen.queryByRole('button', { name: 'Enable GitHub membership' })).toBeNull();
   expect(screen.queryByText(/invited-only/)).toBeNull();
 });
+
+it.each([['danger-button', [{ user_id: 'u1', username: 'invited-only', role: 'member', new_role: null }]], ['primary-button', []]])('confirms with a %s depending on whether people lose access', async (style, removed) => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ applied: false, removed, changed: [], added: [], pending_invitations: 0, sent_invitations: 0 })));
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><GitHubManagementDialog {...props} onClose={vi.fn()}/></QueryClientProvider>);
+  expect((await screen.findByRole('button', { name: 'Enable GitHub membership' })).className).toBe(style);
+});

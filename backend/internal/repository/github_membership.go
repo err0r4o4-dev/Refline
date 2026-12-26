@@ -85,26 +85,34 @@ func strongestGrants(roster []Collaborator) map[int64]Collaborator {
 
 func syncRoster(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID, roster []Collaborator) error {
 	strongest := strongestGrants(roster)
-	present := make([]uuid.UUID, 0, len(strongest))
+	users := sqlc.UpsertUsersParams{Ids: []uuid.UUID{}, GithubIds: []int64{}, Usernames: []string{}, AvatarUrls: []string{}}
 	for _, item := range strongest {
 		id, err := uuid.NewV7()
 		if err != nil {
 			return err
 		}
-		avatar := pgtype.Text{}
+		avatar := ""
 		if parsed, err := url.Parse(item.AvatarURL); err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil && len(item.AvatarURL) <= 2048 {
-			avatar = pgtype.Text{String: item.AvatarURL, Valid: true}
+			avatar = item.AvatarURL
 		}
-		user, err := q.UpsertUser(ctx, sqlc.UpsertUserParams{ID: id, GithubID: item.ID, Username: item.Username, AvatarUrl: avatar})
-		if err != nil {
-			return err
-		}
-		if err := q.UpsertGitHubMember(ctx, sqlc.UpsertGitHubMemberParams{WorkspaceID: workspaceID, UserID: user.ID, Role: githubWorkspaceRole(item.Permission)}); err != nil {
-			return err
-		}
-		present = append(present, user.ID)
+		users.Ids = append(users.Ids, id)
+		users.GithubIds = append(users.GithubIds, item.ID)
+		users.Usernames = append(users.Usernames, item.Username)
+		users.AvatarUrls = append(users.AvatarUrls, avatar)
 	}
-	return q.RemoveMissingGitHubMembers(ctx, sqlc.RemoveMissingGitHubMembersParams{WorkspaceID: workspaceID, PresentIds: present})
+	rows, err := q.UpsertUsers(ctx, users)
+	if err != nil {
+		return err
+	}
+	members := sqlc.UpsertGitHubMembersParams{WorkspaceID: workspaceID, UserIds: make([]uuid.UUID, 0, len(rows)), Roles: make([]string, 0, len(rows))}
+	for _, row := range rows {
+		members.UserIds = append(members.UserIds, row.ID)
+		members.Roles = append(members.Roles, githubWorkspaceRole(strongest[row.GithubID].Permission))
+	}
+	if err := q.UpsertGitHubMembers(ctx, members); err != nil {
+		return err
+	}
+	return q.RemoveMissingGitHubMembers(ctx, sqlc.RemoveMissingGitHubMembersParams{WorkspaceID: workspaceID, PresentIds: members.UserIds})
 }
 
 type ManagedCreateInput struct {
@@ -179,6 +187,9 @@ func (s *Service) CreateManaged(ctx context.Context, actor uuid.UUID, input work
 	if err := syncRoster(ctx, q, workspaceID, roster); err != nil {
 		return workspace.Workspace{}, err
 	}
+	if err := workspace.RecordCreated(ctx, q, actor, workspaceID); err != nil {
+		return workspace.Workspace{}, err
+	}
 	if err := record(ctx, q, actor, workspaceID, repo.ID, "repository.connected", remote); err != nil {
 		return workspace.Workspace{}, err
 	}
@@ -223,58 +234,167 @@ func (s *Service) SyncMembers(ctx context.Context, actor, workspaceID uuid.UUID,
 	if err != nil {
 		return false, err
 	}
-	tx, err := s.pool.Begin(ctx)
+	// A second manager who waited here finds the first manager's import current and does not repeat it.
+	unlock, err := s.rosters.Lock(ctx, workspaceID)
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
-	q := s.queries.WithTx(tx)
-	if _, err := q.LockWorkspace(ctx, workspaceID); errors.Is(err, pgx.ErrNoRows) {
-		return false, apperr.ErrNotFound
-	} else if err != nil {
-		return false, err
+	defer unlock()
+	for range membershipAttempts {
+		if skipped, err = s.importRoster(ctx, actor, workspaceID, token, onlyIfStale); !errors.Is(err, errMembershipMoved) {
+			return skipped, err
+		}
 	}
-	if err := requireManager(ctx, q, actor, workspaceID); err != nil {
-		return false, err
-	}
-	// The epoch is read before any GitHub call. A webhook that bumps it during the import leaves the roster stale.
-	// A second manager who waited for the lock finds the first manager's import current and does not repeat it.
-	state, current, err := rosterCurrent(ctx, q, workspaceID)
+	return false, ErrStateChanged
+}
+
+// membershipAttempts bounds how often GitHub is read again because the membership changed during the read.
+const membershipAttempts = 3
+
+// errMembershipMoved means that the membership changed while GitHub responded, so its answer may be older than that change.
+var errMembershipMoved = errors.New("membership changed during a GitHub read")
+
+// importRoster reads the roster without holding a database connection. It writes only when the state it started from is unchanged.
+func (s *Service) importRoster(ctx context.Context, actor, workspaceID uuid.UUID, token string, onlyIfStale bool) (skipped bool, err error) {
+	// The epoch is read before any GitHub call. A webhook that bumps it during the import makes the roster outdated.
+	before, current, err := readRosterBasis(ctx, s.queries, workspaceID)
 	if err != nil {
 		return false, err
 	}
 	if onlyIfStale && current {
 		return true, nil
 	}
-	if err := s.syncConnectedRoster(ctx, q, workspaceID, token); err != nil {
+	roster, err := s.connectedRoster(ctx, before.repositories, token)
+	if err != nil {
 		return false, err
 	}
-	if err := q.MarkRosterSynced(ctx, sqlc.MarkRosterSyncedParams{WorkspaceID: workspaceID, Epoch: state.MembershipEpoch}); err != nil {
-		return false, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return false, err
-	}
-	s.fresh.forgetWorkspace(workspaceID)
-	return false, nil
+	err = s.changeWorkspace(ctx, actor, workspaceID, func(q *sqlc.Queries) error {
+		now, current, err := readRosterBasis(ctx, q, workspaceID)
+		if err != nil {
+			return err
+		}
+		if onlyIfStale && current {
+			skipped = true
+			return nil
+		}
+		if !slices.Equal(before.repositories, now.repositories) {
+			return ErrStateChanged
+		}
+		if !before.equal(now) {
+			return errMembershipMoved
+		}
+		if err := syncRoster(ctx, q, workspaceID, roster); err != nil {
+			return err
+		}
+		return q.MarkRosterSynced(ctx, sqlc.MarkRosterSyncedParams{WorkspaceID: workspaceID, Epoch: before.epoch})
+	})
+	return skipped && err == nil, err
 }
 
-func (s *Service) syncConnectedRoster(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID, token string) error {
-	roster, err := s.connectedRoster(ctx, q, workspaceID, token)
+// changeWorkspace runs a short change under the workspace lock after confirming that the actor still manages the workspace.
+// The change must not call GitHub, because it holds a pooled connection.
+func (s *Service) changeWorkspace(ctx context.Context, actor, workspaceID uuid.UUID, change func(*sqlc.Queries) error) error {
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	return syncRoster(ctx, q, workspaceID, roster)
+	defer tx.Rollback(context.WithoutCancel(ctx))
+	q := s.queries.WithTx(tx)
+	if _, err := q.LockWorkspace(ctx, workspaceID); errors.Is(err, pgx.ErrNoRows) {
+		return apperr.ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	if err := requireManager(ctx, q, actor, workspaceID); err != nil {
+		return err
+	}
+	if err := change(q); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.forgetWorkspace(workspaceID)
+	return nil
 }
 
-// connectedRoster reads the complete collaborator roster after proving administration access to every connected repository.
-func (s *Service) connectedRoster(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID, token string) ([]Collaborator, error) {
-	repos, err := q.ManagedRepositories(ctx, workspaceID)
+// rosterBasis is the state that a roster read from GitHub applies to.
+type rosterBasis struct {
+	repositories []sqlc.ManagedRepositoriesRow
+	members      []sqlc.ListActiveMemberStatesRow
+	epoch        int64 // a webhook reports a change on GitHub only here
+	syncedAt     pgtype.Timestamptz
+}
+
+// readRosterBasis also reports whether the last import is current, as rosterCurrent does.
+func readRosterBasis(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID) (basis rosterBasis, current bool, err error) {
+	state, current, err := rosterCurrent(ctx, q, workspaceID)
 	if err != nil {
-		return nil, err
+		return basis, false, err
 	}
+	basis.epoch, basis.syncedAt = state.MembershipEpoch, state.RosterSyncedAt
+	if basis.repositories, err = q.ManagedRepositories(ctx, workspaceID); err != nil {
+		return basis, false, err
+	}
+	basis.members, err = q.ListActiveMemberStates(ctx, workspaceID)
+	return basis, current, err
+}
+
+func (b rosterBasis) equal(other rosterBasis) bool {
+	return b.epoch == other.epoch && b.syncedAt == other.syncedAt && slices.Equal(b.repositories, other.repositories) && slices.Equal(b.members, other.members)
+}
+
+// changeRepositories applies a change to the connected repositories and, when GitHub manages the workspace, imports the
+// roster that results from it. The first transaction only shows which repositories remain and is rolled back. The roster
+// is then read without a connection, and the change is applied again on the same basis. A newer basis starts over.
+func (s *Service) changeRepositories(ctx context.Context, actor, workspaceID uuid.UUID, token string, change func(*sqlc.Queries) (managed bool, err error), record func(*sqlc.Queries) error) error {
+	var basis *rosterBasis
 	var roster []Collaborator
-	for _, ref := range repos {
+	errPlanned := errors.New("planned")
+	attempt := func(q *sqlc.Queries) error {
+		managed, err := change(q)
+		if err != nil {
+			return err
+		}
+		if managed {
+			now, _, err := readRosterBasis(ctx, q, workspaceID)
+			if err != nil {
+				return err
+			}
+			if basis == nil {
+				basis = &now
+				return errPlanned
+			}
+			if !basis.equal(now) {
+				return errMembershipMoved
+			}
+			if err := syncRoster(ctx, q, workspaceID, roster); err != nil {
+				return err
+			}
+		}
+		return record(q)
+	}
+	for range membershipAttempts {
+		basis = nil
+		err := s.changeWorkspace(ctx, actor, workspaceID, attempt)
+		if !errors.Is(err, errPlanned) {
+			return err
+		}
+		if roster, err = s.connectedRoster(ctx, basis.repositories, token); err != nil {
+			return err
+		}
+		if err = s.changeWorkspace(ctx, actor, workspaceID, attempt); !errors.Is(err, errMembershipMoved) {
+			return err
+		}
+	}
+	return ErrStateChanged
+}
+
+// connectedRoster reads the complete collaborator roster after proving administration access to every given repository.
+// Callers must recheck the repositories before they apply it.
+func (s *Service) connectedRoster(ctx context.Context, repositories []sqlc.ManagedRepositoriesRow, token string) ([]Collaborator, error) {
+	var roster []Collaborator
+	for _, ref := range repositories {
 		remote, err := LookupInstalled(ctx, s.provider, token, ref.GithubInstallationID, ref.GithubRepoID, ref.OwnerName, ref.RepoName)
 		if err != nil {
 			return nil, err
@@ -288,60 +408,194 @@ func (s *Service) connectedRoster(ctx context.Context, q *sqlc.Queries, workspac
 		}
 		roster = append(roster, items...)
 	}
-	current, err := q.ManagedRepositories(ctx, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	if !slices.Equal(repos, current) {
-		return nil, ErrStateChanged
-	}
 	return roster, nil
 }
 
-// ReconcileActor refreshes current GitHub-derived membership before a protected request.
-// Never use a public Repository GET as evidence of explicit membership.
+// unverified is a workspace whose membership could not be checked, with the reason.
+type unverified struct {
+	workspace uuid.UUID
+	err       error
+}
+
+// ReconcileActor refreshes current GitHub-derived membership before a protected request. It fails when any workspace
+// could not be checked. RequireGitHubMembership instead withholds only those workspaces.
 func (s *Service) ReconcileActor(ctx context.Context, actor uuid.UUID, discover bool) error {
+	failed, err := s.reconcileActor(ctx, actor, discover)
+	if err == nil && len(failed) > 0 {
+		return failed[0].err
+	}
+	return err
+}
+
+func (s *Service) dueWorkspaces(ctx context.Context, actor uuid.UUID, discover bool) ([]workspaceEpoch, error) {
 	rows, err := s.queries.ManagedWorkspacesForActor(ctx, sqlc.ManagedWorkspacesForActorParams{Discover: discover, ActorID: actor})
-	if err != nil || len(rows) == 0 {
-		return err
+	if err != nil {
+		return nil, err
 	}
 	workspaces := make([]workspaceEpoch, 0, len(rows))
 	for _, row := range rows {
 		workspaces = append(workspaces, workspaceEpoch{ID: row.WorkspaceID, Epoch: row.MembershipEpoch})
 	}
+	return s.fresh.due(actor, workspaces), nil
+}
+
+// reconcileActor returns the workspaces that could not be verified. An error means that nothing was verified.
+// Never use a public Repository GET as evidence of explicit membership.
+func (s *Service) reconcileActor(ctx context.Context, actor uuid.UUID, discover bool) ([]unverified, error) {
 	// A reconciliation is reused for DefaultReconcileTTL, so ordinary requests do not call GitHub or take the workspace lock.
 	// A webhook that bumps the workspace's membership epoch ends that reuse in every server instance at once.
 	// Failures are never cached: after the TTL a GitHub outage fails the request closed, as before.
-	due := s.fresh.due(actor, workspaces)
-	if len(due) == 0 {
-		return nil
+	due, err := s.dueWorkspaces(ctx, actor, discover)
+	if err != nil || len(due) == 0 {
+		return nil, err
+	}
+	// Parallel requests of one page load wait here for the first one and then usually find nothing left to do.
+	unlock, err := s.actors.Lock(ctx, actor)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if due, err = s.dueWorkspaces(ctx, actor, discover); err != nil || len(due) == 0 {
+		return nil, err
 	}
 	// The start time and generations are taken before any GitHub read. A workspace change after this point, even one that
 	// lands before the first workspace is processed, then keeps this result from being reused, and the reused age is never
 	// younger than the data it describes.
 	started := s.fresh.clock()
 	generations := make(map[uuid.UUID]uint64, len(due))
+	ids := make([]uuid.UUID, 0, len(due))
 	for _, item := range due {
 		generations[item.ID] = s.fresh.generation(item.ID)
+		ids = append(ids, item.ID)
 	}
 	token, err := s.tokens.GitHubToken(ctx, actor)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	installations, err := s.provider.Installations(ctx, token)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	if installations == nil {
+		installations = []int64{}
+	}
+	reachable, err := s.queries.ReachableManagedWorkspaces(ctx, sqlc.ReachableManagedWorkspacesParams{WorkspaceIds: ids, ActorID: actor, InstallationIds: installations})
+	if err != nil {
+		return nil, err
+	}
+	// Workspaces in one installation share its scan, so every basis is read before the first scan. A basis read later
+	// could already hold a revocation that the scan does not, and the recheck would then accept the older answer.
+	concerned := make(map[uuid.UUID]membershipBasis, len(reachable))
+	for _, id := range reachable {
+		if concerned[id], err = readMembershipBasis(ctx, s.queries, actor, id); err != nil {
+			return nil, err
+		}
+	}
+	var failed []unverified
+	scans := WithLookupMemo(ctx)
 	for _, item := range due {
-		if err := s.reconcileWorkspace(ctx, actor, item.ID, token, installations); err != nil {
-			return err
+		// Without membership or a matching installation there is nothing to grant or revoke.
+		if basis, ok := concerned[item.ID]; ok {
+			err := s.reconcileWorkspace(scans, actor, item.ID, token, installations, basis)
+			if err != nil && (ctx.Err() != nil || errors.Is(err, auth.ErrGitHubAuthorization) || errors.Is(err, apperr.ProviderRateLimited)) {
+				return nil, err // no other workspace can be checked either
+			}
+			if err != nil {
+				failed = append(failed, unverified{item.ID, err})
+				continue
+			}
 		}
 		s.fresh.mark(actor, item.ID, generations[item.ID], item.Epoch, started)
 	}
-	return nil
+	return failed, nil
 }
 
-func (s *Service) reconcileWorkspace(ctx context.Context, actor, workspaceID uuid.UUID, token string, installations []int64) error {
+// membershipBasis is the state that an actor's GitHub permissions apply to.
+type membershipBasis struct {
+	managed      bool   // false when GitHub no longer manages the workspace
+	role         string // empty without an active membership
+	repositories []sqlc.ManagedRepositoriesRow
+	epoch        int64 // a webhook reports a change on GitHub only here
+	syncedAt     pgtype.Timestamptz
+}
+
+func (b membershipBasis) equal(other membershipBasis) bool {
+	return b.managed == other.managed && b.role == other.role && b.epoch == other.epoch && b.syncedAt == other.syncedAt && slices.Equal(b.repositories, other.repositories)
+}
+
+func readMembershipBasis(ctx context.Context, q *sqlc.Queries, actor, workspaceID uuid.UUID) (basis membershipBasis, err error) {
+	state, err := q.GetRosterState(ctx, sqlc.GetRosterStateParams{MaxAgeSeconds: MaxRosterAge.Seconds(), WorkspaceID: workspaceID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return basis, nil
+	}
+	if err != nil {
+		return basis, err
+	}
+	basis.managed, basis.epoch, basis.syncedAt = true, state.MembershipEpoch, state.RosterSyncedAt
+	basis.role, err = q.GetActiveRole(ctx, sqlc.GetActiveRoleParams{WorkspaceID: workspaceID, UserID: actor})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return basis, err
+	}
+	basis.repositories, err = q.ManagedRepositories(ctx, workspaceID)
+	return basis, err
+}
+
+// reconcileWorkspace checks one workspace. The basis must be older than every GitHub answer that the context remembers.
+func (s *Service) reconcileWorkspace(ctx context.Context, actor, workspaceID uuid.UUID, token string, installations []int64, before membershipBasis) error {
+	for attempt := 1; ; attempt++ {
+		err := s.reconcileOnce(ctx, actor, workspaceID, token, installations, before)
+		if !errors.Is(err, errMembershipMoved) {
+			return err
+		}
+		if attempt == membershipAttempts {
+			return ErrStateChanged
+		}
+		// Start over in the same order: forget the older answers, read the basis, then read GitHub.
+		ForgetLookups(ctx)
+		if before, err = readMembershipBasis(ctx, s.queries, actor, workspaceID); err != nil {
+			return err
+		}
+		if installations, err = s.provider.Installations(ctx, token); err != nil {
+			return err
+		}
+	}
+}
+
+// reconcileOnce scans GitHub without holding a database connection. It writes only when the state it started from is unchanged.
+func (s *Service) reconcileOnce(ctx context.Context, actor, workspaceID uuid.UUID, token string, installations []int64, before membershipBasis) error {
+	if !before.managed || before.role == "owner" {
+		return nil
+	}
+	wanted := map[int64][]int64{}
+	for _, ref := range before.repositories {
+		if slices.Contains(installations, ref.GithubInstallationID) {
+			wanted[ref.GithubInstallationID] = append(wanted[ref.GithubInstallationID], ref.GithubRepoID)
+		}
+	}
+	strongest := None
+	for installation, repositoryIDs := range wanted {
+		found, err := scanInstallation(ctx, memoized(s.provider), token, installation, repositoryIDs)
+		if err != nil {
+			return err
+		}
+		for _, remote := range found {
+			strongest = max(strongest, remote.Permission)
+		}
+	}
+	unchanged := func(q *sqlc.Queries) error {
+		now, err := readMembershipBasis(ctx, q, actor, workspaceID)
+		if err != nil {
+			return err
+		}
+		if !before.equal(now) {
+			return errMembershipMoved
+		}
+		return nil
+	}
+	role := githubWorkspaceRole(strongest)
+	if role == before.role {
+		return unchanged(s.queries) // nothing to write, so no transaction or lock is needed
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -353,55 +607,83 @@ func (s *Service) reconcileWorkspace(ctx context.Context, actor, workspaceID uui
 	} else if err != nil {
 		return err
 	}
-	current, err := q.GetActiveRole(ctx, sqlc.GetActiveRoleParams{WorkspaceID: workspaceID, UserID: actor})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err := unchanged(q); err != nil {
 		return err
 	}
-	if current == "owner" {
-		return nil
+	if role == "" {
+		err = q.RemoveGitHubMember(ctx, sqlc.RemoveGitHubMemberParams{WorkspaceID: workspaceID, UserID: actor})
+	} else {
+		err = q.UpsertGitHubMember(ctx, sqlc.UpsertGitHubMemberParams{WorkspaceID: workspaceID, UserID: actor, Role: role})
 	}
-	refs, err := q.ManagedRepositories(ctx, workspaceID)
 	if err != nil {
-		return err
-	}
-	wanted := map[int64][]int64{}
-	for _, ref := range refs {
-		if slices.Contains(installations, ref.GithubInstallationID) {
-			wanted[ref.GithubInstallationID] = append(wanted[ref.GithubInstallationID], ref.GithubRepoID)
-		}
-	}
-	strongest := None
-	for installation, repositoryIDs := range wanted {
-		found, err := scanInstallation(ctx, s.provider, token, installation, repositoryIDs)
-		if err != nil {
-			return err
-		}
-		for _, remote := range found {
-			strongest = max(strongest, remote.Permission)
-		}
-	}
-	verified, err := q.ManagedRepositories(ctx, workspaceID)
-	if err != nil {
-		return err
-	}
-	if !slices.Equal(refs, verified) {
-		return ErrStateChanged
-	}
-	if strongest == None {
-		if err := q.RemoveGitHubMember(ctx, sqlc.RemoveGitHubMemberParams{WorkspaceID: workspaceID, UserID: actor}); err != nil {
-			return err
-		}
-	} else if err := q.UpsertGitHubMember(ctx, sqlc.UpsertGitHubMemberParams{WorkspaceID: workspaceID, UserID: actor, Role: githubWorkspaceRole(strongest)}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// withoutWorkspace lists protected routes that use no existing workspace, so an unverified one does not affect them.
+var withoutWorkspace = map[string]bool{
+	"POST /api/v1/workspaces":                        true,
+	"GET /api/v1/workspaces/github/repositories":     true,
+	"GET /api/v1/workspaces/github/installation-url": true,
+	"GET /api/v1/invitations":                        true,
+}
+
+// blocking returns the failure that applies to this request. A request whose workspace cannot be determined is blocked,
+// and so is an ID in a workspace of others. Otherwise the response would tell which IDs exist.
+func (s *Service) blocking(r *http.Request, actor uuid.UUID, failed []unverified) error {
+	route := chi.RouteContext(r.Context())
+	if route == nil {
+		return failed[0].err
+	}
+	if withoutWorkspace[r.Method+" "+route.RoutePattern()] {
+		return nil
+	}
+	target, err := middleware.ParseID(route.URLParam("workspace_id"))
+	if err != nil {
+		for i, name := range route.URLParams.Keys {
+			id, parseErr := middleware.ParseID(route.URLParams.Values[i])
+			if name == "*" || parseErr != nil {
+				continue
+			}
+			if target, err = s.queries.WorkspaceOfResource(r.Context(), sqlc.WorkspaceOfResourceParams{ActorID: actor, ID: id}); err == nil {
+				break
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
+	}
+	if err != nil {
+		return failed[0].err
+	}
+	for _, item := range failed {
+		if item.workspace == target {
+			return item.err
+		}
+	}
+	return nil
 }
 
 func (s *Service) RequireGitHubMembership(authenticate func(http.Handler) http.Handler) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			discover := r.Method == http.MethodGet && r.URL.Path == "/api/v1/workspaces"
-			if err := s.ReconcileActor(r.Context(), auth.ProfileFromContext(r.Context()).User.ID, discover); err != nil {
+			actor := auth.ProfileFromContext(r.Context()).User.ID
+			failed, err := s.reconcileActor(r.Context(), actor, discover)
+			if err == nil && len(failed) > 0 {
+				if discover {
+					withheld := make([]uuid.UUID, 0, len(failed))
+					for _, item := range failed {
+						withheld = append(withheld, item.workspace)
+					}
+					s.logger.Warn("workspace list is incomplete", "unverified", len(failed), "error_class", middleware.ErrorClass(failed[0].err))
+					r = r.WithContext(workspace.WithWithheld(r.Context(), withheld))
+				} else {
+					err = s.blocking(r, actor, failed)
+				}
+			}
+			if err != nil {
 				apperr.Write(s.logger, w, "github_membership", err)
 				return
 			}
@@ -413,7 +695,7 @@ func (s *Service) RequireGitHubMembership(authenticate func(http.Handler) http.H
 // RegisterManagedCreation preserves the public workspace creation route for the repository-first contract.
 func (s *Service) RegisterManagedCreation(r chi.Router, authenticate func(http.Handler) http.Handler) {
 	r.Group(func(protected chi.Router) {
-		protected.Use(middleware.Timeout(requestTimeout), authenticate)
+		protected.Use(middleware.Timeout(requestTimeout), middleware.CountUser(&s.limit, &s.limit), authenticate)
 		protected.Post("/api/v1/workspaces", s.onboardingHTTP)
 	})
 }
@@ -445,6 +727,20 @@ type ManagementPreview struct {
 	SentInvitations int `json:"sent_invitations"`
 }
 
+// manageableRepositories returns the connected repositories of a workspace that can still opt in to GitHub management.
+func manageableRepositories(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID) ([]sqlc.ManagedRepositoriesRow, error) {
+	if managed, err := q.IsGitHubManaged(ctx, workspaceID); err != nil {
+		return nil, err
+	} else if managed {
+		return nil, &apperr.Conflict{Code: "already_github_managed", Message: "Workspace membership is already managed by GitHub"}
+	}
+	repos, err := q.ManagedRepositories(ctx, workspaceID)
+	if err == nil && len(repos) == 0 {
+		return nil, &apperr.Conflict{Code: "repository_required", Message: "Connect a repository before enabling GitHub management"}
+	}
+	return repos, err
+}
+
 // EnableGitHubManagement lets an owner opt an existing workspace into GitHub-managed membership.
 // With apply false it only reports the members who would lose access or change role.
 func (s *Service) EnableGitHubManagement(ctx context.Context, actor, workspaceID uuid.UUID, apply bool) (ManagementPreview, error) {
@@ -456,6 +752,14 @@ func (s *Service) EnableGitHubManagement(ctx context.Context, actor, workspaceID
 		return ManagementPreview{}, apperr.ErrForbidden
 	}
 	token, err := s.tokens.GitHubToken(ctx, actor)
+	if err != nil {
+		return ManagementPreview{}, err
+	}
+	repos, err := manageableRepositories(ctx, s.queries, workspaceID)
+	if err != nil {
+		return ManagementPreview{}, err
+	}
+	roster, err := s.connectedRoster(ctx, repos, token)
 	if err != nil {
 		return ManagementPreview{}, err
 	}
@@ -475,21 +779,10 @@ func (s *Service) EnableGitHubManagement(ctx context.Context, actor, workspaceID
 	} else if role != "owner" {
 		return ManagementPreview{}, apperr.ErrForbidden
 	}
-	if managed, err := q.IsGitHubManaged(ctx, workspaceID); err != nil {
+	if current, err := manageableRepositories(ctx, q, workspaceID); err != nil {
 		return ManagementPreview{}, err
-	} else if managed {
-		return ManagementPreview{}, &apperr.Conflict{Code: "already_github_managed", Message: "Workspace membership is already managed by GitHub"}
-	}
-	repos, err := q.ManagedRepositories(ctx, workspaceID)
-	if err != nil {
-		return ManagementPreview{}, err
-	}
-	if len(repos) == 0 {
-		return ManagementPreview{}, &apperr.Conflict{Code: "repository_required", Message: "Connect a repository before enabling GitHub management"}
-	}
-	roster, err := s.connectedRoster(ctx, q, workspaceID, token)
-	if err != nil {
-		return ManagementPreview{}, err
+	} else if !slices.Equal(repos, current) {
+		return ManagementPreview{}, ErrStateChanged
 	}
 	members, err := q.ListActiveMemberStates(ctx, workspaceID)
 	if err != nil {
@@ -529,7 +822,7 @@ func (s *Service) EnableGitHubManagement(ctx context.Context, actor, workspaceID
 	if err := tx.Commit(ctx); err != nil {
 		return ManagementPreview{}, err
 	}
-	s.fresh.forgetWorkspace(workspaceID)
+	s.forgetWorkspace(workspaceID)
 	preview.Applied = true
 	return preview, nil
 }

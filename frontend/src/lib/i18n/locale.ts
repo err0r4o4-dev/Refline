@@ -27,11 +27,16 @@ export function translate(locale:Locale,key:MessageKey,params?:Params):string {
 export function isMessageKey(value:string):value is MessageKey { return Object.hasOwn(en,value); }
 
 // Validation and thrown errors carry a message key so they can be shown in the current language.
-// The generic API fallback text is mapped too, because the API client has no access to the language.
+// The API sends English text and shares one code between different failures, so its messages are recognized by their exact text.
+const apiKeys=(Object.keys(en) as MessageKey[]).filter(key=>key.startsWith('api.')||key.startsWith('branchDlg.error.ai')||key==='error.generic');
+const knownTexts=new Map<string,MessageKey>(apiKeys.map(key=>[en[key],key]));
+// Browsers word a request that never got an answer differently.
+for(const text of ['Failed to fetch','NetworkError when attempting to fetch resource.','Load failed'])knownTexts.set(text,'error.network');
+
 export function msg(t:Translate,message?:string|null):string {
   if(!message)return '';
-  if(message===en['error.generic'])return t('error.generic');
-  return isMessageKey(message)?t(message):message;
+  const key=knownTexts.get(message)??message;
+  return isMessageKey(key)?t(key):key;
 }
 
 export function translator(locale:Locale):Translate {

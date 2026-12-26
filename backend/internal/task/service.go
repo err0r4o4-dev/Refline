@@ -28,6 +28,8 @@ var (
 	errBoardChanged = &apperr.Conflict{Code: "board_changed", Message: "Board changed. Refresh and try again"}
 	// Tasks in an inactive repository are read-only, except for a move to an active one.
 	errInactive = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not active. Move the task to an active repository first"}
+	// An archived task cannot move, so only the repository can become active again.
+	errRestoreInactive = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not active. Reconnect it to restore the task"}
 )
 
 type RepositoryAccess interface {
@@ -67,7 +69,12 @@ type Task struct {
 	CreatedAt       time.Time   `json:"created_at"`
 	UpdatedAt       time.Time   `json:"updated_at"`
 	ArchivedAt      *time.Time  `json:"archived_at"`
+	// MergeChecks is the CI state of the merged work, or nil without a merge that Refline follows.
+	MergeChecks *string `json:"merge_checks"`
 }
+
+// mergeCheckOrder puts the state that needs attention first.
+var mergeCheckOrder = []string{"failed", "waiting", "unavailable", "none", "passed"}
 
 func dateValue(value *string) pgtype.Date {
 	if value == nil {
@@ -102,6 +109,17 @@ func taskViews(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, rows [
 	for _, link := range assigned {
 		assignees[link.TaskID] = append(assignees[link.TaskID], link.UserID)
 	}
+	checks, err := q.ListMergeChecksOfTasks(ctx, sqlc.ListMergeChecksOfTasksParams{WorkspaceID: workspace, TaskIds: ids})
+	if err != nil {
+		return nil, err
+	}
+	mergeChecks := map[uuid.UUID]string{}
+	for _, check := range checks {
+		current, found := mergeChecks[check.TaskID]
+		if !found || slices.Index(mergeCheckOrder, check.MergeChecks) < slices.Index(mergeCheckOrder, current) {
+			mergeChecks[check.TaskID] = check.MergeChecks
+		}
+	}
 	for _, row := range rows {
 		item := Task{ID: row.ID, WorkspaceID: row.WorkspaceID, RepositoryID: row.RepositoryID, RepositoryState: states[row.RepositoryID], DisplayID: fmt.Sprintf("%s-%03d", prefix, row.TaskNumber), TaskNumber: row.TaskNumber, Title: row.Title, Description: row.Description, Status: row.Status, Priority: row.Priority, AssigneeIDs: append([]uuid.UUID{}, assignees[row.ID]...), Position: strconv.FormatInt(row.Position, 10), Version: row.Version, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC()}
 		if row.TaskType.Valid {
@@ -114,6 +132,9 @@ func taskViews(ctx context.Context, q *sqlc.Queries, workspace uuid.UUID, rows [
 		if row.ArchivedAt.Valid {
 			value := row.ArchivedAt.Time.UTC()
 			item.ArchivedAt = &value
+		}
+		if state, found := mergeChecks[row.ID]; found {
+			item.MergeChecks = &state
 		}
 		items = append(items, item)
 	}
@@ -275,6 +296,28 @@ func position(ctx context.Context, q *sqlc.Queries, workspace, repo, id uuid.UUI
 
 func record(ctx context.Context, q *sqlc.Queries, actor uuid.UUID, row sqlc.Task, action string) error {
 	return activity.Record(ctx, q, activity.Entry{Workspace: row.WorkspaceID, Actor: actor, Action: action, ResourceType: "task", Resource: row.ID, Repository: row.RepositoryID, Outcome: "success"})
+}
+
+var systemMoves = map[string]string{"merged": "task.merged", "done": "task.completed"}
+
+// MoveBySystem moves a task to the end of the merged or done column after a verified event. The caller holds the
+// workspace lock. It reports false when the task is archived or not in one of the from statuses.
+func MoveBySystem(ctx context.Context, q *sqlc.Queries, workspace, id uuid.UUID, from []string, to string) (bool, error) {
+	row, err := q.GetWorkspaceTask(ctx, sqlc.GetWorkspaceTaskParams{WorkspaceID: workspace, ID: id})
+	if err != nil {
+		return false, notFound(err)
+	}
+	if row.ArchivedAt.Valid || !slices.Contains(from, row.Status) {
+		return false, nil
+	}
+	pos, err := position(ctx, q, workspace, row.RepositoryID, id, to, nil)
+	if err != nil {
+		return false, err
+	}
+	if row, err = q.MoveTaskStatus(ctx, sqlc.MoveTaskStatusParams{WorkspaceID: workspace, ID: id, Status: to, Position: pos}); err != nil {
+		return false, err
+	}
+	return true, record(ctx, q, uuid.Nil, row, systemMoves[to])
 }
 
 func (s *Service) Create(ctx context.Context, actor, workspace uuid.UUID, input CreateInput) (Task, error) {
@@ -491,6 +534,56 @@ func (s *Service) Archive(ctx context.Context, actor, id uuid.UUID, version int6
 	return tx.Commit(ctx)
 }
 
+// Restore returns an archived task to the end of the column it had. It needs the same access as Archive.
+func (s *Service) Restore(ctx context.Context, actor, id uuid.UUID, version int64) (Task, error) {
+	current, source, err := s.getWithProof(ctx, actor, id)
+	if err != nil {
+		return Task{}, err
+	}
+	if !source.CanWrite {
+		return Task{}, apperr.ErrForbidden
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Task{}, err
+	}
+	defer tx.Rollback(ctx)
+	q := s.q.WithTx(tx)
+	locked, err := lockWorkspace(ctx, q, actor, current.WorkspaceID)
+	if err != nil {
+		return Task{}, err
+	}
+	if err := lockRepo(ctx, q, current.WorkspaceID, current.RepositoryID, source); err != nil {
+		return Task{}, err
+	}
+	if current.Version != version || current.ArchivedAt == nil {
+		return Task{}, stale
+	}
+	if !source.Active() {
+		return Task{}, errRestoreInactive
+	}
+	// Every change raises the version, so RestoreTask matches only if the column below is still the right one.
+	pos, err := position(ctx, q, current.WorkspaceID, current.RepositoryID, id, current.Status, nil)
+	if err != nil {
+		return Task{}, err
+	}
+	row, err := q.RestoreTask(ctx, sqlc.RestoreTaskParams{Position: pos, WorkspaceID: current.WorkspaceID, ID: id, ExpectedVersion: version})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Task{}, stale
+	}
+	if err != nil {
+		return Task{}, err
+	}
+	if err := record(ctx, q, actor, row, "task.restored"); err != nil {
+		return Task{}, err
+	}
+	result, err := taskView(ctx, q, row, locked.TaskPrefix, source.State)
+	if err != nil {
+		return Task{}, err
+	}
+	return result, tx.Commit(ctx)
+}
+
 // Page is incomplete when some repositories could not be checked on GitHub.
 // Their tasks are left out. Each page checks again, so a list is complete only
 // if none of its pages is incomplete.
@@ -499,10 +592,35 @@ type Page struct {
 	Incomplete bool `json:"incomplete"`
 }
 
+// ListFilter selects active tasks, or archived ones. The page cursor of an archived list also needs the archive time.
+type ListFilter struct {
+	sqlc.ListTasksParams
+	Archived      bool
+	AfterArchived pgtype.Timestamptz
+}
+
+// cursor names the last task of a page. PostgreSQL stores the archive time in microseconds, so nothing is lost.
+func (filter ListFilter) cursor(row sqlc.Task) string {
+	if filter.Archived {
+		return fmt.Sprintf("%d_%s", row.ArchivedAt.Time.UnixMicro(), row.ID)
+	}
+	return row.ID.String()
+}
+
+func (filter ListFilter) rows(ctx context.Context, q *sqlc.Queries) ([]sqlc.Task, error) {
+	if !filter.Archived {
+		return q.ListTasks(ctx, filter.ListTasksParams)
+	}
+	return q.ListArchivedTasks(ctx, sqlc.ListArchivedTasksParams{
+		WorkspaceID: filter.WorkspaceID, ReadableRepositoryIds: filter.ReadableRepositoryIds, AfterID: filter.AfterID, AfterArchived: filter.AfterArchived,
+		RepositoryID: filter.RepositoryID, Status: filter.Status, Priority: filter.Priority, Search: filter.Search, AssigneeID: filter.AssigneeID, PageLimit: filter.PageLimit,
+	})
+}
+
 // listProofTimeout leaves time to return the verified tasks when GitHub is slow.
 const listProofTimeout = 8 * time.Second
 
-func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTasksParams) (Page, error) {
+func (s *Service) List(ctx context.Context, actor uuid.UUID, filter ListFilter) (Page, error) {
 	page := Page{Page: repository.Page[Task]{Items: []Task{}}}
 	if err := s.checkWorkspace(ctx, actor, filter.WorkspaceID, false); err != nil {
 		return page, err
@@ -523,7 +641,7 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTas
 		if len(proofs) == 0 {
 			return page, failed
 		}
-		s.logger.Warn("task list is incomplete", "error", failed)
+		s.logger.Warn("task list is incomplete", "error_class", middleware.ErrorClass(failed))
 	}
 	tx, q, space, err := s.snapshot(ctx, actor, filter.WorkspaceID)
 	if err != nil {
@@ -538,13 +656,13 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, filter sqlc.ListTas
 	}
 	limit := filter.PageLimit
 	filter.PageLimit++
-	rows, err := q.ListTasks(ctx, filter)
+	rows, err := filter.rows(ctx, q)
 	if err != nil {
 		return page, err
 	}
 	if len(rows) > int(limit) {
 		rows = rows[:limit]
-		cursor := rows[len(rows)-1].ID.String()
+		cursor := filter.cursor(rows[len(rows)-1])
 		page.NextCursor = &cursor
 	}
 	states := make(map[uuid.UUID]string, len(proofs))

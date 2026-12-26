@@ -8,6 +8,8 @@
 
 **Specifications** — [PRD](PRD.md), [Architecture](ARCHITECTURE.md), [Database](DATABASE.md), [Design system](DESIGN_SYSTEM.md), [Security](SECURITY.md), [OpenAPI](openapi.yaml). Track progress in [TODO](../TODO.md).
 
+The checkboxes below describe the planned steps and were not updated during implementation. [TODO](../TODO.md) and the phase reviews record what was verified.
+
 ## Global constraints
 
 - Use UUID v7 for internal entity IDs and visible task identifiers such as REF-024.
@@ -139,6 +141,60 @@
 - [ ] Run approved smoke checks and document observed results.
 
 **Acceptance** — Refline meets MVP release criteria and has a tested recovery path before public use.
+
+## Phase 10 — Merge through pull requests
+
+Implemented and verified with fake providers. Live checks and part of the independent review are open, see [TODO.md](../TODO.md). Follow the [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md). Each step has its own implementation plan and is verified before the next one begins.
+
+1. Merge: [implementation plan](superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
+2. CI results: [implementation plan](superpowers/plans/2026-12-24-phase-10-step-2-ci-results.md).
+3. Merges made outside Refline: [verification](PHASE_10_REVIEW.md).
+4. Branch deletion: [implementation plan](superpowers/plans/2026-12-24-phase-10-step-4-branch-deletion.md).
+5. Discord and Slack notifications: [implementation plan](superpowers/plans/2026-12-24-phase-10-step-5-notifications.md).
+
+**Acceptance** — requirements R13 to R17 in the [PRD](PRD.md) pass with fake providers, and an authorized independent review is complete before production use.
+
+## Merged status and automatic Done (2026-12-24)
+
+Implemented and tested with a fake GitHub. Merged into `develop` by PR #19 on 2026-12-24, with hosted CI passed. Not released: `main` does not contain it. Follow the [design](superpowers/specs/2026-12-24-merged-status-design.md) and the [implementation plan](superpowers/plans/2026-12-24-merged-status.md). The settings and release order are in [Cloud deployment](CLOUD_DEPLOYMENT.md#ci-after-a-merge).
+
+**Acceptance** — requirement R18 in the [PRD](PRD.md) passes with fake providers, an authorized independent review is complete, and passing, failing and re-run CI are checked with a real merge in a test repository.
+
+## API latency (2026-12-24)
+
+All three steps are implemented and tested with a fake GitHub. Merged into `develop` by PR #19 on 2026-12-24, with hosted CI passed. Not released: `main` does not contain it. The independent review approved step 2 without critical or important findings. Follow the [design](superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](superpowers/plans/2026-12-24-api-latency.md).
+
+1. Fewer GitHub rounds for workspace lists: implemented.
+2. Remembered read access for lists, up to 60 seconds: implemented, [measurement](AUDIT_2026-12-23.md#overview-after-remembering-list-access).
+3. Navigation feedback and task refresh (Tasks 6 and 7): implemented. The browser check on the local fixture passed 11 of 11 items.
+
+Open: the comparison with Vercel and Neon usage, production request times before the release, a check with the real GitHub and its `member` webhooks, and the release decision.
+
+### Release and undo order
+
+- Deploy the API before the frontend. To undo, roll the frontend back first.
+- The task refresh depends on step 2. Revert it before step 2 or together with it. Otherwise every refresh calls GitHub.
+- `develop` also contains Phase 10 work and migrations 00012 to 00016, which `main` does not have. A merge to `main` therefore releases more than this change. First complete the "Open before production" lists in the [Phase 10 review](PHASE_10_REVIEW.md).
+
+**Acceptance** — the acceptance list in the design passes.
+
+## Board filters in the URL (2026-12-25)
+
+See the [design](superpowers/specs/2026-12-25-board-filters-in-url-design.md) and the [plan](superpowers/plans/2026-12-25-board-filters-in-url.md).
+
+Release migration 00019 first, then the API, then the frontend. The old API rejects the new sign-in destinations, so a frontend released first breaks sign-in from links. Undo in the reverse order. A sign-in to a board that is in progress during the undo fails, and the person signs in again. This can affect sign-ins started in the last 10 minutes.
+
+## Restore archived tasks (2026-12-26)
+
+See the [design](superpowers/specs/2026-12-26-restore-archived-tasks-design.md) and the [plan](superpowers/plans/2026-12-26-restore-archived-tasks.md).
+
+No migration. Release the API before the frontend. An older API ignores `archived=true` and would show active tasks in the Archived view. Undo in the reverse order.
+
+## Restore a deleted branch (2026-12-26)
+
+See the [design](superpowers/specs/2026-12-26-restore-deleted-branch-design.md) and the [plan](superpowers/plans/2026-12-26-restore-deleted-branch.md).
+
+Release migration 00020 first, then the API, then the frontend. The migration sets the last commit of merged branches that were deleted earlier. Undo in the reverse order. Before undoing the migration, resolve pending and unknown restores as described in [DATABASE](DATABASE.md).
 
 ## Review focus
 

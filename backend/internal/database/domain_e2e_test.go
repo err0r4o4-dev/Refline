@@ -26,7 +26,9 @@ import (
 	"refline/backend/internal/health"
 	"refline/backend/internal/member"
 	"refline/backend/internal/middleware"
+	"refline/backend/internal/notify"
 	"refline/backend/internal/repository"
+	"refline/backend/internal/settle"
 	"refline/backend/internal/task"
 	"refline/backend/internal/webhook"
 	"refline/backend/internal/workspace"
@@ -46,6 +48,16 @@ func (f domainBranchRefs) CreateBranchRef(ctx context.Context, token, owner, rep
 		f.mu.Unlock()
 	}
 	return f.fixtureBranchRefs.CreateBranchRef(ctx, token, owner, repo, name, sha)
+}
+
+// domainPullRequests has the commits of a pull request pushed to its branch before it opens, as on GitHub.
+type domainPullRequests struct{ *fixturePullRequests }
+
+func (f domainPullRequests) CreatePullRequest(ctx context.Context, token, owner, repo, head, base, title string) (repository.PullRequest, error) {
+	f.mu.Lock()
+	f.refs[owner+"/"+repo+"/"+head] = headSHA
+	f.mu.Unlock()
+	return f.fixturePullRequests.CreatePullRequest(ctx, token, owner, repo, head, base, title)
 }
 
 func (f domainGitHub) AuthorizeURL(state, verifier string) string {
@@ -139,6 +151,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	github := domainGitHub{&fakeGitHub{
 		users: map[string]int64{"owner": 1, "dev": 2, "viewer": 3, "outsider": 4, "browserdev": 5}, tokens: map[string]int64{}, nextID: 500,
 		repos: map[int64]*fakeRepo{101: {owner: "acme", name: "api", organization: true, installation: 11, access: map[int64]repository.Permission{1: repository.Admin, 2: repository.Push, 3: repository.Pull, 5: repository.Push}, invitations: map[int64]int64{}}, 102: {owner: "acme", name: "web", organization: true, installation: 11, access: map[int64]repository.Permission{1: repository.Admin, 2: repository.Pull}, invitations: map[int64]int64{}}},
+		guarded: []string{"fix/006-guarded"},
 	}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	key := make([]byte, 32)
@@ -162,13 +175,55 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	branch.NewService(pool, repositories, &fixtureNamingProvider{}, "LLM-Model", 4, logger).Register(router, membership)
 	refs := domainBranchRefs{&fixtureBranchRefs{refs: map[string]string{}, loseResponse: true}}
 	branch.NewCreationService(pool, repositories, refs, logger).WithSharedLimit(sharedLimit).Register(router, membership)
+	clean := true
+	pulls := &fixturePullRequests{fixtureBranchRefs: refs.fixtureBranchRefs, pulls: map[int64]*repository.PullRequest{}, ahead: 1, mergeable: &clean, methods: []string{"merge", "squash"},
+		checks: repository.Checks{State: "passed", Total: 1, Items: []repository.Check{{Name: "build", State: "passed"}}}}
+	chat := &fixtureChat{status: http.StatusNoContent}
+	notifications := notify.NewService(pool, cipher, notify.NewSender(chat), logger).WithSharedLimit(sharedLimit)
+	notifications.Register(router, membership)
+	settler := settle.NewService(pool, repositories, domainPullRequests{pulls}, logger)
+	settler.Register(router, membership)
+	branch.NewMergeService(pool, repositories, domainPullRequests{pulls}, logger).WithSharedLimit(sharedLimit).WithNotifications(notifications).WithSettler(settler).Register(router, membership)
 	activity.NewService(pool, repositories, logger).Register(router, membership)
-	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).Register(router)
+	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).WithNotifications(notifications).Register(router)
 	server := httptest.NewServer(router)
 	defer server.Close()
 	// Loopback-only fixture hook. A workspace can no longer be created without GitHub, so this restores the
 	// pre-opt-in state of a connected workspace: manual membership plus one member GitHub does not know.
+	// The other hooks set what GitHub reports about conflicts, unmerged commits and CI.
 	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/mergeable" {
+			mergeable := r.URL.Query().Get("value") == "true"
+			pulls.lock.Lock()
+			pulls.mergeable = &mergeable
+			pulls.lock.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/ahead" {
+			pulls.lock.Lock()
+			pulls.ahead = 1
+			if r.URL.Query().Get("value") == "0" {
+				pulls.ahead = 0
+			}
+			pulls.lock.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/checks" {
+			link, actions, vercel := "https://github.com/acme/api/runs/1", "github_actions", "vercel"
+			state := r.URL.Query().Get("state")
+			pulls.lock.Lock()
+			pulls.checks = repository.Checks{State: state, Total: 2, Items: []repository.Check{{Name: "lint", State: state, URL: &link, Provider: &actions}, {Name: "build", State: "passed", Provider: &vercel}}}
+			pulls.lock.Unlock()
+			// Stands for the time between two checks, so the next open board reads the new state.
+			if _, err := pool.Exec(r.Context(), "UPDATE pull_requests SET merge_checks_at=now()-interval '1 hour' WHERE merge_checks_at IS NOT NULL"); err != nil {
+				http.Error(w, "fixture failed", http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		workspaceID, err := uuid.Parse(r.URL.Query().Get("workspace"))
 		extra, extraErr := uuid.Parse(r.URL.Query().Get("member"))
 		if r.Method != http.MethodPost || r.URL.Path != "/legacy-workspace" || err != nil || extraErr != nil {
@@ -198,7 +253,15 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	}
 	refs.mu.Lock()
 	defer refs.mu.Unlock()
-	if refs.calls != 4 {
-		t.Fatalf("provider create calls = %d, want 4", refs.calls)
+	if refs.calls != 12 {
+		t.Fatalf("provider create calls = %d, want 12", refs.calls)
+	}
+	if pulls.creates != 2 || pulls.merges != 2 || pulls.deletes != 7 {
+		t.Fatalf("provider calls = %d pull requests created, %d merged, %d branches deleted, want 2, 2 and 7", pulls.creates, pulls.merges, pulls.deletes)
+	}
+	// A test and a merge from the HTTP scenario, then a test from the browser.
+	messages := chat.sent()
+	if len(messages) != 3 || !strings.Contains(messages[0], "test message") || !strings.HasPrefix(messages[1], "Merged: ") || !strings.Contains(messages[2], "test message") {
+		t.Fatalf("chat messages = %q", messages)
 	}
 }

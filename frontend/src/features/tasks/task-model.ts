@@ -9,16 +9,22 @@ export type TaskFormInput=Omit<TaskCreate,'task_type'>&{task_type?:TaskType};
 export type TaskUpdate=components['schemas']['TaskUpdate'];
 export type Status=Task['status'];
 export type Priority=Task['priority'];
+export type MergeChecks=NonNullable<Task['merge_checks']>;
 export const inactiveRepositoryNames={unavailable:'Repository unavailable',disconnected:'Repository disconnected'} as const;
 export const inactiveRepositoryKeys={unavailable:'repo.unavailable',disconnected:'repo.disconnectedName'} as const satisfies Record<keyof typeof inactiveRepositoryNames,MessageKey>;
-export const statuses=['todo','in_progress','done'] as const;
+export const statuses=['todo','in_progress','merged','done'] as const;
 export const priorities=['urgent','high','medium','low'] as const;
 export const taskTypes=['feature','fix','hotfix','refactor','docs','test','chore'] as const satisfies readonly TaskType[];
 export const taskTypeNames:Record<TaskType,string>={feature:'Feature',fix:'Fix',hotfix:'Hotfix',refactor:'Refactor',docs:'Docs',test:'Test',chore:'Chore'};
-export const statusNames:Record<Status,string>={todo:'To do',in_progress:'In progress',done:'Done'};
+export const statusNames:Record<Status,string>={todo:'To do',in_progress:'In progress',merged:'Merged',done:'Done'};
 export const priorityNames:Record<Priority,string>={urgent:'Urgent',high:'High',medium:'Medium',low:'Low'};
-export const taskStatusKeys={todo:'status.todo',in_progress:'status.in_progress',done:'status.done'} as const satisfies Record<Status,MessageKey>;
+export const taskStatusKeys={todo:'status.todo',in_progress:'status.in_progress',merged:'status.merged',done:'status.done'} as const satisfies Record<Status,MessageKey>;
 export const priorityKeys={urgent:'priority.urgent',high:'priority.high',medium:'priority.medium',low:'priority.low'} as const satisfies Record<Priority,MessageKey>;
+
+// Unfinished or failed CI of merged code needs a decision before the task counts as done.
+export function needsDoneConfirmation(task:Task):boolean {
+  return task.status!=='done'&&(task.merge_checks==='waiting'||task.merge_checks==='failed');
+}
 
 export function compareTaskPosition(a:Pick<Task,'position'|'id'>,b:Pick<Task,'position'|'id'>) {
   const difference=BigInt(a.position)-BigInt(b.position);
@@ -38,14 +44,15 @@ export function taskChanges(task:Task,input:TaskFormInput):TaskUpdate {
   return update;
 }
 
-export const sortNames={position:'Board order',priority:'Priority',due_date:'Due date',title:'Title'} as const;
+export const sortNames={newest:'Newest',position:'Board order',priority:'Priority',due_date:'Due date',title:'Title'} as const;
 export type Sort=keyof typeof sortNames;
-export const sortKeys={position:'sort.position',priority:'sort.priority',due_date:'sort.due_date',title:'sort.title'} as const satisfies Record<Sort,MessageKey>;
+export const sortKeys={newest:'sort.newest',position:'sort.position',priority:'sort.priority',due_date:'sort.due_date',title:'sort.title'} as const satisfies Record<Sort,MessageKey>;
 
-// Orders loaded tasks only. Ties and the default keep the board position.
+// Orders loaded tasks only. Ties keep the board position. IDs are UUID v7, so they follow creation time like the order of the API.
 export function sortTasks(tasks:Task[],sort:Sort):Task[] {
   return [...tasks].sort((a,b)=>{
     let difference=0;
+    if(sort==='newest')difference=b.id<a.id?-1:b.id>a.id?1:0;
     if(sort==='priority')difference=priorities.indexOf(a.priority)-priorities.indexOf(b.priority);
     if(sort==='title')difference=a.title.localeCompare(b.title);
     if(sort==='due_date'&&a.due_date!==b.due_date)difference=!a.due_date?1:!b.due_date?-1:a.due_date.localeCompare(b.due_date);
@@ -55,6 +62,8 @@ export function sortTasks(tasks:Task[],sort:Sort):Task[] {
 
 const dateLocale=(locale:Locale)=>locale==='th'?intlLocale.th:'en-US';
 export function formatDueDate(date:string,locale:Locale='en') { return new Intl.DateTimeFormat(dateLocale(locale),{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(`${date}T00:00:00Z`)); }
+// A moment, shown as the day in the time zone of the user. Due dates are calendar days and use UTC above.
+export function formatTimestamp(value:string,locale:Locale='en') { return new Intl.DateTimeFormat(dateLocale(locale),{month:'short',day:'numeric',year:'numeric'}).format(new Date(value)); }
 // Cards have little room, so they show the year only when it is not the current one.
 export function formatCardDate(date:string,now=new Date(),locale:Locale='en') { return date.startsWith(`${now.getFullYear()}-`)?new Intl.DateTimeFormat(dateLocale(locale),{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(`${date}T00:00:00Z`)):formatDueDate(date,locale); }
 

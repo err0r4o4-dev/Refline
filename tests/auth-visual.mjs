@@ -174,7 +174,7 @@ try {
     }
   }
   console.log('PASS workspace empty state light/dark system and responsive widths');
-  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="New workspace").click();true');await waitFor('document.querySelector("dialog").open');
+  await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="New workspace").click();true');await waitFor('document.querySelector("dialog")?.open');
   assert(await evaluate('document.activeElement.id==="workspace-name"'));await screenshot('create-mobile');
   for(let i=0;i<6;i++){await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});assert(await evaluate('document.querySelector("dialog").contains(document.activeElement) || document.activeElement===document.body'));}
   assert(await evaluate('!document.querySelector(".workspace-header").contains(document.activeElement)'));
@@ -185,7 +185,7 @@ try {
   await evaluate('(()=>{const select=document.querySelector("#workspace-repository");select.value="42";select.dispatchEvent(new Event("change",{bubbles:true}));return true})()');
   assert(await evaluate('!document.querySelector("#workspace-slug, #workspace-prefix")'));
   await checkDialogSizes('create');
-  await evaluate('document.querySelector("dialog button[type=submit]").click();true');await waitFor('document.body.innerText.includes("CodeEnd Studio") && !document.querySelector("dialog").open');
+  await evaluate('document.querySelector("dialog button[type=submit]").click();true');await waitFor('document.body.innerText.includes("CodeEnd Studio") && !document.querySelector("dialog")?.open');
   assert.equal(items.length,1);assert.match(items[0].slug,/^codeend-studio-[a-f0-9]{16}$/);assert.equal(items[0].task_prefix,'CS');assert(await evaluate('document.activeElement.textContent==="New workspace"'));
   for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`workspaces-list-${width}`);}
   console.log('PASS modal validation, authenticated create via same-origin proxy, focus return');

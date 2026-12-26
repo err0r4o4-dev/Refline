@@ -353,6 +353,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workspaces/{workspace_id}/merge-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check CI of merged tasks
+         * @description Reads due CI results of merge commits with the caller's GitHub access and moves the tasks that are finished. Reads at most five commits per request, and each commit at most every 25 seconds. Needs a role that can change tasks. Repositories without push access are skipped.
+         */
+        post: operations["checkMergedTasks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{workspace_id}/tasks": {
         parameters: {
             query?: never;
@@ -360,7 +380,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List accessible tasks with filters */
+        /**
+         * List accessible tasks with filters
+         * @description Tasks are listed newest first. With archived=true, only archived tasks are listed, the last archived first.
+         */
         get: operations["listTasks"];
         put?: never;
         /** Create task and allocate workspace display ID */
@@ -399,6 +422,26 @@ export interface paths {
         patch: operations["updateTask"];
         trace?: never;
     };
+    "/tasks/{task_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Return an archived task to the board
+         * @description The task returns to the end of the column it had. It needs the same access as archiving. Returns 409 version_conflict if the task changed or is not archived, and 409 repository_unavailable while its repository is not active.
+         */
+        post: operations["restoreTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/branch-suggestions": {
         parameters: {
             query?: never;
@@ -426,7 +469,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List task-linked branch operations */
+        /**
+         * List task-linked branch operations
+         * @description Branches are listed newest first.
+         */
         get: operations["listTaskBranches"];
         put?: never;
         /**
@@ -457,6 +503,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branch_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show what a merge would do
+         * @description Refreshes the pull request from GitHub and settles an earlier attempt without a confirmed result.
+         */
+        get: operations["getBranchMerge"];
+        put?: never;
+        /**
+         * Merge the pull request of a branch
+         * @description Explicit user action. Merges only the reviewed head. An uncertain provider result is persisted and never repeated automatically.
+         */
+        post: operations["mergeBranch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branch_id}/pull-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a pull request into the base branch
+         * @description Explicit user action. Adopts a pull request that is already open for the same branch and base.
+         */
+        post: operations["openPullRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branch_id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete a branch on GitHub
+         * @description Explicit user action. When commits would be lost, or cannot be counted, confirm_name is required (unmerged_commits). Refused when the head differs from head_sha (branch_changed), when a merged branch has commits that were not merged (branch_has_new_commits), the branch is the default branch (default_branch) or an open pull request uses it (branch_in_use). When GitHub refuses because of a rule for the branch, the action fails with error_code branch_protected. A branch that is already gone is recorded as deleted. An uncertain provider result is persisted and never repeated automatically.
+         */
+        post: operations["deleteBranch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branch_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore a deleted branch on GitHub
+         * @description Explicit user action. Creates a branch that Refline deleted again, at restorable_sha, in the same task. Refused when the branch is not deleted (branch_not_deleted), its last commit is not certain (restore_unavailable) or differs from head_sha (branch_changed), GitHub has the branch at another commit (branch_exists), or another branch of the workspace uses the name (branch_reserved). When GitHub refuses, the action fails with error_code commit_unavailable, branch_exists, github_denied or github_rejected. After a lost answer, a branch that contains the commit counts as restored, and one without it gives restore_unconfirmed. A branch that is already back at the commit is recorded as restored. An uncertain provider result is persisted and never repeated automatically.
+         */
+        post: operations["restoreBranch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{workspace_id}/branches": {
         parameters: {
             query?: never;
@@ -464,7 +594,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List authorized branch operations */
+        /**
+         * List authorized branch operations
+         * @description Branches are listed newest first.
+         */
         get: operations["listWorkspaceBranches"];
         put?: never;
         post?: never;
@@ -576,6 +709,70 @@ export interface paths {
         put?: never;
         /** Let an owner opt an existing workspace into GitHub-managed membership. With apply false it only previews the effect. */
         post: operations["enableGitHubManagement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspace_id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List notification channels
+         * @description Owner and Admin only. The webhook URL is never returned.
+         */
+        get: operations["listNotificationChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspace_id}/notifications/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add or change a notification channel
+         * @description Owner and Admin only. Without a url the saved one is kept, so the first request must contain it. The URL is stored encrypted.
+         */
+        put: operations["saveNotificationChannel"];
+        post?: never;
+        /**
+         * Remove a notification channel
+         * @description Owner and Admin only. Also removes its waiting messages.
+         */
+        delete: operations["removeNotificationChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workspaces/{workspace_id}/notifications/{provider}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test message
+         * @description Owner and Admin only. At most 5 per workspace and minute.
+         */
+        post: operations["testNotificationChannel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -803,7 +1000,7 @@ export interface components {
             title: string;
             description: string;
             /** @enum {string} */
-            status: "todo" | "in_progress" | "done";
+            status: "todo" | "in_progress" | "merged" | "done";
             /** @enum {string} */
             priority: "urgent" | "high" | "medium" | "low";
             assignee_ids: string[];
@@ -815,6 +1012,15 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             archived_at: string | null;
+            /**
+             * @description CI of the merged work in the task's repository. The state that needs attention comes first when several branches were merged. Null without a merge that Refline follows.
+             * @enum {string|null}
+             */
+            merge_checks: "waiting" | "failed" | "passed" | "none" | "unavailable" | null;
+        };
+        MergeCheckRun: {
+            /** @description Whether a task moved or a CI state changed. */
+            changed: boolean;
         };
         TaskCreate: {
             /**
@@ -830,7 +1036,7 @@ export interface components {
              * @default todo
              * @enum {string}
              */
-            status: "todo" | "in_progress" | "done";
+            status: "todo" | "in_progress" | "merged" | "done";
             /**
              * @default medium
              * @enum {string}
@@ -840,6 +1046,10 @@ export interface components {
             assignee_ids: string[];
             /** @default null */
             due_date: string | null;
+        };
+        TaskRestore: {
+            /** @description Current task version. */
+            version: number;
         };
         TaskUpdate: {
             /**
@@ -851,7 +1061,7 @@ export interface components {
             title?: string;
             description?: string;
             /** @enum {string} */
-            status?: "todo" | "in_progress" | "done";
+            status?: "todo" | "in_progress" | "merged" | "done";
             /** @enum {string} */
             priority?: "urgent" | "high" | "medium" | "low";
             assignee_ids?: string[];
@@ -942,6 +1152,116 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /** @description The open pull request of the branch, or else a merged one, or else the newest. */
+            pull_request: components["schemas"]["PullRequest"] | null;
+            deleted_at: string | null;
+            /** @description The task of the branch is archived, so the branch cannot be merged, deleted or restored until the task is restored. */
+            task_archived: boolean;
+            /** @description Commit at which a deleted branch can be restored. Null while the branch exists, or when its last commit is not certain. */
+            restorable_sha: string | null;
+        };
+        /** @description Last state that Refline recorded for the pull request of a branch. */
+        PullRequest: {
+            number: number;
+            /** @enum {string} */
+            state: "open" | "merged" | "closed";
+            head_sha: string;
+            /** Format: uri */
+            html_url: string;
+            merged_at: string | null;
+            merged_by: string | null;
+        };
+        BranchAction: {
+            /**
+             * Format: uuid
+             * @description Internal UUID v7.
+             */
+            id: string;
+            /** @enum {string} */
+            kind: "open_pr" | "merge" | "delete" | "restore";
+            /** @enum {string} */
+            status: "pending" | "succeeded" | "failed" | "unknown";
+            error_code: string | null;
+        };
+        /** @description Commits and files that a merge adds to the base branch. Lists are bounded; the totals are not. */
+        MergeChanges: {
+            commits: {
+                sha: string;
+                title: string;
+                author: string;
+            }[];
+            files: {
+                path: string;
+                status: string;
+                additions: number;
+                deletions: number;
+            }[];
+            total_commits: number;
+            total_files: number;
+            files_truncated: boolean;
+        };
+        MergeCheck: {
+            name: string;
+            /** @enum {string} */
+            state: "failed" | "running" | "passed";
+            url: string | null;
+            /**
+             * @description Known source of the check, used to show its logo. Null for any other source.
+             * @enum {string|null}
+             */
+            provider: "github_actions" | "vercel" | null;
+        };
+        /** @description Check runs and commit statuses of the head commit. They inform the user and never prevent a merge by themselves. */
+        MergeChecks: {
+            /**
+             * @description none: no checks were reported. unavailable: GitHub could not be read completely, and no failed or running check is known.
+             * @enum {string}
+             */
+            state: "failed" | "running" | "passed" | "none" | "unavailable";
+            /** @description GitHub refused to show some results. The GitHub App may need the Checks and Commit statuses read permissions. */
+            denied: boolean;
+            total: number;
+            items: components["schemas"]["MergeCheck"][];
+        };
+        MergeView: {
+            branch: components["schemas"]["Branch"];
+            /** @description Latest pull request attempt on the branch. */
+            action: components["schemas"]["BranchAction"] | null;
+            /** @description Head to send when merging. Empty when the branch no longer exists on GitHub. */
+            head_sha: string;
+            /**
+             * @description none: no open pull request. checking: GitHub has not finished the calculation. retargeted: the pull request is open but no longer targets the recorded base. base_missing: the recorded base branch does not exist.
+             * @enum {string}
+             */
+            mergeability: "none" | "checking" | "clean" | "conflict" | "retargeted" | "base_missing";
+            /** @description Methods the repository allows. Empty without an open pull request. */
+            methods: ("merge" | "squash" | "rebase")[];
+            changes: components["schemas"]["MergeChanges"] | null;
+            /** @description CI result of head_sha, or of the merge commit on the base branch after a merge. Null without an open or merged pull request, when the merge commit is unknown, and when changes=false. */
+            checks: components["schemas"]["MergeChecks"] | null;
+        };
+        PullRequestCreate: {
+            title: string;
+        };
+        BranchMerge: {
+            /** @enum {string} */
+            method: "merge" | "squash" | "rebase";
+            /** @description Head that the user reviewed. The merge is refused if the branch has moved. */
+            head_sha: string;
+        };
+        BranchDelete: {
+            /** @description Head that the user saw. The deletion is refused if the branch has moved. */
+            head_sha: string;
+            /** @description Name of the branch, typed by the user to accept that commits are lost. */
+            confirm_name?: string;
+        };
+        BranchRestore: {
+            /** @description The restorable_sha that the user saw. */
+            head_sha: string;
+        };
+        BranchActionResult: {
+            action: components["schemas"]["BranchAction"];
+            branch: components["schemas"]["Branch"];
         };
         Activity: {
             /**
@@ -969,6 +1289,8 @@ export interface components {
         };
         WorkspacePage: {
             items: components["schemas"]["Workspace"][];
+            /** @description Present and true when GitHub could not confirm access to some of the user's workspaces. They are left out of the list until a later request can verify them. */
+            incomplete?: boolean;
             next_cursor: string | null;
         };
         MemberPage: {
@@ -1004,6 +1326,36 @@ export interface components {
         ActivityPage: {
             items: components["schemas"]["Activity"][];
             next_cursor: string | null;
+        };
+        /** @enum {string} */
+        NotificationProvider: "discord" | "slack";
+        /** @enum {string} */
+        NotificationEvent: "merged" | "conflict" | "ci_failed";
+        NotificationChannel: {
+            provider: components["schemas"]["NotificationProvider"];
+            events: components["schemas"]["NotificationEvent"][];
+            enabled: boolean;
+            /** @description Why Refline turned the channel off: the provider denied the URL, the webhook is gone, or the stored URL cannot be read. */
+            disabled_reason: ("denied" | "gone" | "unreadable") | null;
+            /** Format: date-time */
+            url_saved_at: string;
+        };
+        NotificationChannelList: {
+            items: components["schemas"]["NotificationChannel"][];
+        };
+        NotificationChannelSave: {
+            /** @description Incoming webhook URL of discord.com or hooks.slack.com. Never returned. */
+            url?: string;
+            events: components["schemas"]["NotificationEvent"][];
+            enabled: boolean;
+        };
+        NotificationTest: {
+            /**
+             * @description disabled means that the URL no longer works and Refline turned the channel off.
+             * @enum {string}
+             */
+            result: "sent" | "failed" | "disabled";
+            channel: components["schemas"]["NotificationChannel"];
         };
     };
     responses: {
@@ -1093,6 +1445,7 @@ export interface components {
         RepositoryId: string;
         TaskId: string;
         BranchId: string;
+        NotificationProvider: components["schemas"]["NotificationProvider"];
     };
     requestBodies: never;
     headers: never;
@@ -1152,7 +1505,7 @@ export interface operations {
     beginGitHubLogin: {
         parameters: {
             query?: {
-                /** @description Allowed relative return path. */
+                /** @description Page to open after sign-in: /workspaces, or /workspaces/{workspace_id}/board or /workspaces/{workspace_id}/my-tasks with the optional parameters repository, task, q, status, priority and, on the board, assignee. Any other value ends at /login with oauth_expired. */
                 return_to?: string;
             };
             header?: never;
@@ -1184,7 +1537,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Redirect browser to /workspaces on success, or to /login with a fixed error code of oauth_denied, oauth_expired or oauth_failed. Failures never return provider or internal details. */
+            /** @description Redirect browser to the return_to page of the sign-in, or /workspaces by default, on success, or to /login with a fixed error code of oauth_denied, oauth_expired or oauth_failed. Failures never return provider or internal details. */
             302: {
                 headers: {
                     Location: string;
@@ -1925,6 +2278,8 @@ export interface operations {
                 limit?: components["parameters"]["PageLimit"];
                 cursor?: components["parameters"]["PageCursor"];
                 q?: string;
+                /** @description List only branches that a GitHub rule protects. The rule can still allow a deletion. The author is null in this list. */
+                protected?: "true";
             };
             header?: never;
             path: {
@@ -1953,17 +2308,51 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    checkMergedTasks: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeCheckRun"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     listTasks: {
         parameters: {
             query?: {
                 limit?: components["parameters"]["PageLimit"];
                 cursor?: components["parameters"]["PageCursor"];
                 repository_id?: string;
-                status?: "todo" | "in_progress" | "done";
+                status?: "todo" | "in_progress" | "merged" | "done";
                 priority?: "urgent" | "high" | "medium" | "low";
                 assignee_id?: string;
                 q?: string;
                 assigned_to_me?: boolean;
+                /** @description Lists archived tasks instead of active ones. */
+                archived?: boolean;
             };
             header?: never;
             path: {
@@ -2108,6 +2497,43 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskUpdate"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    restoreTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRestore"];
             };
         };
         responses: {
@@ -2275,6 +2701,240 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Branch"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getBranchMerge: {
+        parameters: {
+            query?: {
+                /** @description Set false to refresh only the state, for polling. */
+                changes?: boolean;
+            };
+            header?: never;
+            path: {
+                branch_id: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeView"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    mergeBranch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable UUID for an intended operation. Replay with the same input resolves the stored operation. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                branch_id: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchMerge"];
+            };
+        };
+        responses: {
+            /** @description Confirmed merge or confirmed failure, including a replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            /** @description Pending or uncertain external outcome */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    openPullRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable UUID for an intended operation. Replay with the same input resolves the stored operation. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                branch_id: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PullRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Replay or confirmed failure */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            /** @description Confirmed open */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            /** @description Pending or uncertain external outcome */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    deleteBranch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable UUID for an intended operation. Replay with the same input resolves the stored operation. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                branch_id: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchDelete"];
+            };
+        };
+        responses: {
+            /** @description Confirmed deletion or confirmed failure, including a replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            /** @description Pending or uncertain external outcome */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    restoreBranch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable UUID for an intended operation. Replay with the same input resolves the stored operation. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                branch_id: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchRestore"];
+            };
+        };
+        responses: {
+            /** @description Confirmed restore or confirmed failure, including a replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
+                };
+            };
+            /** @description Pending or uncertain external outcome */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchActionResult"];
                 };
             };
             400: components["responses"]["InvalidInput"];
@@ -2540,6 +3200,140 @@ export interface operations {
                             new_role: string | null;
                         }[];
                     };
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listNotificationChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannelList"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    saveNotificationChannel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+                provider: components["parameters"]["NotificationProvider"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationChannelSave"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationChannel"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    removeNotificationChannel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+                provider: components["parameters"]["NotificationProvider"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    testNotificationChannel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+                provider: components["parameters"]["NotificationProvider"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTest"];
                 };
             };
             400: components["responses"]["InvalidInput"];

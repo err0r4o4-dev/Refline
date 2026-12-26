@@ -24,7 +24,7 @@ func violates(err error, constraint string) bool {
 
 func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Handler) {
 	r.Group(func(protected chi.Router) {
-		protected.Use(middleware.Timeout(requestTimeout), authenticate)
+		protected.Use(middleware.Timeout(requestTimeout), middleware.CountUser(&s.requests, &s.requests), authenticate)
 		protected.Get("/api/v1/workspaces/{workspace_id}/members", s.handle(s.listHTTP))
 		protected.Patch("/api/v1/workspaces/{workspace_id}/members/{user_id}", s.handle(s.updateRoleHTTP))
 		protected.Delete("/api/v1/workspaces/{workspace_id}/members/{user_id}", s.handle(s.removeHTTP))
@@ -43,10 +43,6 @@ type endpoint func(w http.ResponseWriter, r *http.Request, actor auth.User) (int
 func (s *Service) handle(next endpoint) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor := auth.ProfileFromContext(r.Context()).User
-		if !s.requests.Allow(actor.ID) {
-			middleware.Error(w, 429, "rate_limited", "Try again later")
-			return
-		}
 		status, result, err := next(w, r, actor)
 		switch {
 		case errors.Is(err, errRateLimited):

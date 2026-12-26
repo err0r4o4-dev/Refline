@@ -52,9 +52,12 @@ $frontendOrigin = "http://127.0.0.1:$FrontendPort"
 $apiOrigin = "http://127.0.0.1:$ApiPort"
 
 $fixtureVariables = 'REFLINE_TEST_DB', 'POSTGRES_PASSWORD', 'DATABASE_URL', 'REFLINE_TEST_DATABASE_URL', 'REFLINE_AUTH_TEST_DATABASE_URL', 'REFLINE_GITHUB_TEST_DATABASE_URL', 'REFLINE_TASK_TEST_DATABASE_URL',
-    'REFLINE_GITHUB_MANAGEMENT_TEST_DATABASE_URL', 'REFLINE_GITHUB_CACHE_TEST_DATABASE_URL',
+    'REFLINE_GITHUB_MANAGEMENT_TEST_DATABASE_URL', 'REFLINE_GITHUB_CACHE_TEST_DATABASE_URL', 'REFLINE_GITHUB_PULL_REQUEST_STORAGE_TEST_DATABASE_URL', 'REFLINE_GITHUB_MERGE_TEST_DATABASE_URL', 'REFLINE_GITHUB_BRANCH_TEMPLATE_TEST_DATABASE_URL',
     'APP_ORIGIN', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'SESSION_SECRET', 'GITHUB_CALLBACK_URL', 'GITHUB_APP_SLUG', 'GITHUB_WEBHOOK_SECRET', 'TOKEN_ENCRYPTION_KEY',
     'REFLINE_SMOKE_FRONTEND_PORT', 'REFLINE_SMOKE_API_PORT', 'REFLINE_TEST_DATABASE_PORT'
+# Suites that only need their own fresh refline_test_github_* database.
+$githubSuites = 'SHARED_ROSTER', 'CONNECTION', 'SLOW_SYNC', 'STALE_RESULT', 'PARALLEL', 'DISCOVERY', 'ISOLATION', 'INVALID_JSON', 'TASK_ORDER', 'SESSION', 'EPOCH_MIGRATION', 'EPOCH_CACHE', 'EPOCH_WEBHOOK', 'EPOCH_DUPLICATE', 'EPOCH_RETRY', 'EPOCH_VALIDATION', 'EPOCH_SYNC', 'EPOCH_CONCURRENT', 'SHARED_SCAN', 'EPOCH_RECHECK', 'CHANGE_SYNC', 'TOKEN_REFRESH', 'PULL_REQUEST_EVENT', 'BRANCH_DELETION', 'UNMERGED_DELETION', 'BRANCH_NAME_REUSE', 'BRANCH_RESTORE', 'BRANCH_RESTORE_MIGRATION', 'NOTIFICATION', 'MERGED_STATUS', 'ACCESS_ROUNDS', 'ACCESS_TIMING', 'ACCESS_DENIED', 'ACCESS_SWITCH', 'ACCESS_BRANCH_EVENT', 'ACCESS_REUSE', 'ACCESS_WAIT', 'ACCESS_END', 'ACCESS_RACE', 'ACCESS_REFUSAL', 'ACCESS_EXPIRY', 'ACCESS_STATE', 'ACCESS_SINGLE', 'ACCESS_MUTATION'
+$fixtureVariables += $githubSuites | ForEach-Object { "REFLINE_GITHUB_${_}_TEST_DATABASE_URL" }
 $callerEnvironment = @{}
 $fixtureVariables | ForEach-Object { $callerEnvironment[$_] = [Environment]::GetEnvironmentVariable($_) }
 $runId = [Guid]::NewGuid().ToString('N')
@@ -158,18 +161,32 @@ try {
     $taskDb = "refline_test_task_$runId"
     $managementDb = "refline_test_github_management_$runId"
     $cacheDb = "refline_test_github_cache_$runId"
+    $pullRequestDb = "refline_test_github_pull_request_$runId"
+    $mergeDb = "refline_test_github_merge_$runId"
+    $branchTemplateDb = "refline_test_github_branch_template_$runId"
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $fixtureDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $authDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $githubDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $taskDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $managementDb
     Invoke-Docker @composeArgs exec -T postgres createdb -U refline $cacheDb
+    Invoke-Docker @composeArgs exec -T postgres createdb -U refline $pullRequestDb
+    Invoke-Docker @composeArgs exec -T postgres createdb -U refline $mergeDb
+    Invoke-Docker @composeArgs exec -T postgres createdb -U refline $branchTemplateDb
     $env:REFLINE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${fixtureDb}?sslmode=disable"
     $env:REFLINE_AUTH_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${authDb}?sslmode=disable"
     $env:REFLINE_GITHUB_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${githubDb}?sslmode=disable"
     $env:REFLINE_TASK_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${taskDb}?sslmode=disable"
     $env:REFLINE_GITHUB_MANAGEMENT_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${managementDb}?sslmode=disable"
     $env:REFLINE_GITHUB_CACHE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${cacheDb}?sslmode=disable"
+    $env:REFLINE_GITHUB_PULL_REQUEST_STORAGE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${pullRequestDb}?sslmode=disable"
+    $env:REFLINE_GITHUB_MERGE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${mergeDb}?sslmode=disable"
+    $env:REFLINE_GITHUB_BRANCH_TEMPLATE_TEST_DATABASE_URL = "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${branchTemplateDb}?sslmode=disable"
+    foreach ($suite in $githubSuites) {
+        $suiteDb = "refline_test_github_$($suite.ToLowerInvariant())_$runId"
+        Invoke-Docker @composeArgs exec -T postgres createdb -U refline $suiteDb
+        [Environment]::SetEnvironmentVariable("REFLINE_GITHUB_${suite}_TEST_DATABASE_URL", "postgres://refline:$($env:POSTGRES_PASSWORD)@127.0.0.1:${DatabasePort}/${suiteDb}?sslmode=disable")
+    }
 
     Push-Location (Join-Path $repoRoot 'backend')
     try {

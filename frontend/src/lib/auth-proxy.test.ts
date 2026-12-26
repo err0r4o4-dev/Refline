@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { forwardBrowserAPI } from './auth-proxy';
+import { pageDestination } from './return-path';
 
 const origin = 'http://api:8080';
 describe('browser API forwarding', () => {
@@ -101,6 +102,29 @@ describe('browser API forwarding', () => {
     }
   });
 
+  const workspace='/workspaces/019abc00-0000-7000-8000-000000000002';
+  const redirected=async(path:string[],location:string)=>{
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location}}));
+    return (await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/${path.join('/')}`),path,origin,fetcher)).headers.get('location');
+  };
+  it('completes a sign-in on a board',async()=>{
+    expect(await redirected(['auth','github','callback'],`${workspace}/board?q=login`)).toBe(`${workspace}/board?q=login`);
+  });
+  it.each([`${workspace}/settings`,`${workspace}/board?next=x`,'//attacker.invalid'])('refuses the sign-in destination %s',async location=>{
+    expect(await redirected(['auth','github','callback'],location)).toBe('/login?error=oauth_failed');
+  });
+  it('never treats a board as a login start',async()=>{
+    expect(await redirected(['auth','github'],`${workspace}/board`)).toBe('/login?error=oauth_failed');
+  });
+  it('forwards the longest Thai search in a destination',async()=>{
+    const id='019abc00-0000-7000-8000-000000000003';
+    const destination=pageDestination(`${workspace}/my-tasks`,new URLSearchParams({q:'ง'.repeat(160),repository:id,task:id,status:'in_progress',priority:'medium'}))!;
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'https://github.com/login/oauth/authorize?state=x'}}));
+    const response=await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/auth/github?${new URLSearchParams({return_to:destination})}`),['auth','github'],origin,fetcher);
+    expect(response.headers.get('location')).toContain('https://github.com/');
+    expect(new URL(String(fetcher.mock.calls[0][0])).searchParams.get('return_to')).toBe(destination);
+  });
+
   it('passes only the prefixed cookies used over HTTPS',async()=>{
     const session='__Host-refline_session=fixture; Path=/; HttpOnly; Secure; SameSite=Lax';
     const headers=new Headers({location:'/workspaces'});headers.append('set-cookie',session);
@@ -122,9 +146,9 @@ it('forwards a task description at the contract Unicode limit and blocks oversiz
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
-it('forwards branch suggestion POST only',async()=>{
+it.each(['branch-suggestions','restore'])('forwards task %s POST only',async action=>{
   const id='019abc00-0000-7000-8000-000000000002';
-  const segments=['tasks',id,'branch-suggestions'];
+  const segments=['tasks',id,action];
   const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response('{}',{status:201,headers:{'content-type':'application/json'}}));
   expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/'+segments.join('/'),{method:'POST',body:'{}'}),segments,origin,fetcher)).status).toBe(201);
   expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/'+segments.join('/')),segments,origin,fetcher)).status).toBe(405);
@@ -157,4 +181,46 @@ it('forwards GitHub management POST only',async()=>{
   expect((await forwardBrowserAPI(new Request(url,{method:'POST',body:'{"apply":false}'}),segments,origin,fetcher)).status).toBe(200);
   expect((await forwardBrowserAPI(new Request(url,{method:'GET'}),segments,origin,fetcher)).status).toBeGreaterThanOrEqual(400);
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('forwards the merge view and both pull request changes',async()=>{
+  const id='019abc00-0000-7000-8000-000000000002';
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response('{}',{status:200,headers:{'content-type':'application/json'}}));
+  const send=async(method:string,action:string)=>(await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/branches/${id}/${action}`,{method,headers:{'idempotency-key':id},...(method==='GET'?{}:{body:'{}'})}),['branches',id,action.split('?')[0]],origin,fetcher)).status;
+  expect(await send('GET','merge?changes=false')).toBe(200);
+  expect(String(fetcher.mock.calls[0][0])).toBe(`${origin}/api/v1/branches/${id}/merge?changes=false`);
+  expect(await send('POST','merge')).toBe(200);
+  expect(new Headers(fetcher.mock.calls[1][1]?.headers).get('idempotency-key')).toBe(id);
+  expect(await send('POST','pull-request')).toBe(200);
+  expect(await send('GET','pull-request')).toBe(405);
+  expect(await send('DELETE','merge')).toBe(405);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
+it('forwards the CI check of merged tasks as POST only',async()=>{
+  const path='workspaces/019abc00-0000-7000-8000-000000000002/merge-checks';
+  const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response('{"changed":false}',{status:200,headers:{'content-type':'application/json'}}));
+  const send=async(method:string)=>(await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/${path}`,{method}),path.split('/'),origin,fetcher)).status;
+  expect(await send('POST')).toBe(200);
+  expect(await send('GET')).toBe(405);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('forwards branch deletion, restoring and the notification settings of known providers only',async()=>{
+  const id='019abc00-0000-7000-8000-000000000002';
+  const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response('{}',{status:200,headers:{'content-type':'application/json'}}));
+  const send=async(method:string,path:string)=>(await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/${path}`,{method,headers:{'idempotency-key':id},...(method==='PUT'||method==='POST'&&/\/(delete|restore)$/.test(path)?{body:'{}'}:{})}),path.split('/'),origin,fetcher)).status;
+  expect(await send('POST',`branches/${id}/delete`)).toBe(200);
+  expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('idempotency-key')).toBe(id);
+  expect(await send('POST',`branches/${id}/restore`)).toBe(200);
+  const base=`workspaces/${id}/notifications`;
+  expect(await send('GET',base)).toBe(200);
+  for(const provider of ['discord','slack']){
+    expect(await send('PUT',`${base}/${provider}`)).toBe(200);
+    expect(await send('POST',`${base}/${provider}/test`)).toBe(200);
+    expect(await send('DELETE',`${base}/${provider}`)).toBe(200);
+  }
+  expect(fetcher).toHaveBeenCalledTimes(9);
+  for(const [method,path] of [['DELETE',`branches/${id}/delete`],['GET',`branches/${id}/restore`],['POST',base],['GET',`${base}/discord`],['PUT',`${base}/teams`]])expect(await send(method,path)).toBeGreaterThanOrEqual(400);
+  expect(fetcher).toHaveBeenCalledTimes(9);
 });

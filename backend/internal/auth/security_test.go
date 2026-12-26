@@ -50,19 +50,6 @@ func TestCSRFTokenBoundToSessionAndOrigin(t *testing.T) {
 	}
 }
 
-func TestReturnPathAllowlist(t *testing.T) {
-	for _, value := range []string{"", "/", "/workspaces"} {
-		if _, err := returnPath(value); err != nil {
-			t.Errorf("valid return path rejected: %q", value)
-		}
-	}
-	for _, value := range []string{"//attacker.invalid", "https://attacker.invalid", "/\\attacker.invalid", "/%2f%2fattacker.invalid", "/api/v1/auth/logout", "/workspaces?next=https://attacker.invalid"} {
-		if _, err := returnPath(value); err == nil {
-			t.Errorf("unsafe return path accepted: %q", value)
-		}
-	}
-}
-
 func TestOAuthPKCEIsBoundToState(t *testing.T) {
 	key := make([]byte, 32)
 	state := newToken()

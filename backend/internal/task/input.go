@@ -41,7 +41,7 @@ func validIDs(ids []uuid.UUID) bool {
 }
 
 func validStatus(value string) bool {
-	return value == "todo" || value == "in_progress" || value == "done"
+	return value == "todo" || value == "in_progress" || value == "merged" || value == "done"
 }
 
 func validPriority(value string) bool {
@@ -81,6 +81,10 @@ type UpdateInput struct {
 	DueDate      json.RawMessage `json:"due_date"`
 	BeforeTaskID json.RawMessage `json:"before_task_id"`
 	Version      int64           `json:"version"`
+}
+
+type RestoreInput struct {
+	Version int64 `json:"version"`
 }
 
 func (input UpdateInput) apply(current Task) (CreateInput, *uuid.UUID, error) {

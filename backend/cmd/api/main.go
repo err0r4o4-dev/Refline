@@ -20,7 +20,9 @@ import (
 	"refline/backend/internal/health"
 	"refline/backend/internal/member"
 	"refline/backend/internal/middleware"
+	"refline/backend/internal/notify"
 	"refline/backend/internal/repository"
+	"refline/backend/internal/settle"
 	"refline/backend/internal/task"
 	"refline/backend/internal/webhook"
 	"refline/backend/internal/workspace"
@@ -102,9 +104,18 @@ func run(logger *slog.Logger) error {
 	}
 	branch.NewService(pool, repositories, namingProvider, aiConfig.Model, aiConfig.DailyLimit, logger).WithGlobalLimit(aiConfig.GlobalDailyLimit).Register(router, requireMembership)
 	branch.NewCreationService(pool, repositories, api, logger).WithSharedLimit(sharedLimit).Register(router, requireMembership)
+	notifications := notify.NewService(pool, cipher, notify.NewSender(nil), logger).WithSharedLimit(sharedLimit)
+	notifications.Register(router, requireMembership)
+	settler := settle.NewService(pool, repositories, api, logger)
+	if appConfig.PrivateKey != nil {
+		settler.WithAppTokens(github.NewAppTokens(appConfig.AppID, appConfig.PrivateKey))
+	}
+	logger.Info("CI after a merge", "read_on_webhooks", appConfig.PrivateKey != nil)
+	settler.Register(router, requireMembership)
+	branch.NewMergeService(pool, repositories, api, logger).WithSharedLimit(sharedLimit).WithNotifications(notifications).WithSettler(settler).Register(router, requireMembership)
 	member.NewService(pool, api, authService, logger).WithSharedLimit(sharedLimit).Register(router, requireMembership)
 	activity.NewService(pool, repositories, logger).Register(router, requireMembership)
-	webhook.NewHandler(pool, appConfig.WebhookSecret, logger).Register(router)
+	webhook.NewHandler(pool, appConfig.WebhookSecret, logger).WithNotifications(notifications).WithSettler(settler).Register(router)
 	server := &http.Server{
 		Addr: cfg.Address, Handler: router,
 		ReadHeaderTimeout: 5 * time.Second,

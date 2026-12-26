@@ -1,9 +1,11 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -47,6 +49,20 @@ func TestAPIMapsFailuresWithoutProviderText(t *testing.T) {
 		if refused := apperr.Refused(err); refused != (status < 500) {
 			t.Errorf("status %d refused = %t", status, refused)
 		}
+	}
+}
+
+func TestInstallationsLogsNoProviderText(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	api := apiFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		w.Write([]byte(`{"message":"private-detail"}`))
+	})
+	if _, err := api.Installations(context.Background(), "token"); !errors.Is(err, apperr.ProviderDenied) || logs.Len() != 0 {
+		t.Fatalf("err = %v, logs = %q", err, logs.String())
 	}
 }
 

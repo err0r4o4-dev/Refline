@@ -35,6 +35,7 @@ export function OverviewPanel(props:PanelProps) {
     <RequestError error={tasks.error} onRetry={()=>tasks.refetch()}/>
     <dl className="stats">
       <Stat label={t('overview.completed')} value={status('done')}><StatusIcon status="done"/></Stat>
+      <Stat label={t('status.merged')} value={status('merged')}><StatusIcon status="merged"/></Stat>
       <Stat label={t('status.in_progress')} value={status('in_progress')}><StatusIcon status="in_progress"/></Stat>
       <Stat label={t('status.todo')} value={status('todo')}><StatusIcon status="todo"/></Stat>
       <Stat label={t('overview.repositories')} value={count(repositories,repositories.items.filter(item=>item.state==='active').length)}><Icon name="database"/></Stat>

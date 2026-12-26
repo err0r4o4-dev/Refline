@@ -30,6 +30,9 @@ const (
 	ProviderDenied      Provider = "denied"
 	ProviderRejected    Provider = "rejected"
 	ProviderRateLimited Provider = "rate_limited"
+	// ProviderBlocked and ProviderStale mean GitHub refused a merge: a rule prevents it, or the head has moved.
+	ProviderBlocked Provider = "blocked"
+	ProviderStale   Provider = "stale"
 	// ProviderDiscoveryDenied is returned when GitHub refuses to list the user's App installations.
 	ProviderDiscoveryDenied Provider = "discovery_denied"
 	// ProviderUnavailable leaves the outcome of a mutation unknown.
@@ -41,7 +44,7 @@ func (p Provider) SafeCode() string { return "github_" + string(p) }
 
 // Refused reports whether GitHub definitely did not apply the request.
 func Refused(err error) bool {
-	return NoAccess(err) || errors.Is(err, ProviderRejected) || errors.Is(err, ProviderRateLimited) || errors.Is(err, auth.ErrGitHubAuthorization)
+	return NoAccess(err) || errors.Is(err, ProviderRejected) || errors.Is(err, ProviderBlocked) || errors.Is(err, ProviderStale) || errors.Is(err, ProviderRateLimited) || errors.Is(err, auth.ErrGitHubAuthorization)
 }
 
 // NoAccess reports whether GitHub hides or denies the resource to the current user.

@@ -54,6 +54,26 @@ type Branch struct {
 	ErrorCode          pgtype.Text
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	DeletedAt          pgtype.Timestamptz
+	DeletedSha         pgtype.Text
+	Restoring          bool
+}
+
+type BranchAction struct {
+	ID                 uuid.UUID
+	WorkspaceID        uuid.UUID
+	BranchID           uuid.UUID
+	PullRequestID      pgtype.UUID
+	Kind               string
+	Status             string
+	ExpectedSha        pgtype.Text
+	Method             pgtype.Text
+	IdempotencyKey     uuid.UUID
+	RequestFingerprint []byte
+	ErrorCode          pgtype.Text
+	RequestedBy        uuid.UUID
+	AttemptedAt        time.Time
+	UpdatedAt          time.Time
 }
 
 type BranchSuggestion struct {
@@ -126,11 +146,58 @@ type InvitationRepository struct {
 	UpdatedAt            time.Time
 }
 
+type NotificationChannel struct {
+	ID             uuid.UUID
+	WorkspaceID    uuid.UUID
+	Provider       string
+	SealedUrl      []byte
+	Events         []string
+	Enabled        bool
+	DisabledReason pgtype.Text
+	UrlSavedAt     time.Time
+	CreatedBy      uuid.UUID
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type NotificationDelivery struct {
+	ID            uuid.UUID
+	WorkspaceID   uuid.UUID
+	ChannelID     uuid.UUID
+	DedupeKey     string
+	Event         string
+	Payload       []byte
+	Status        string
+	Attempts      int32
+	NextAttemptAt time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
 type OauthState struct {
 	StateHash   []byte
 	BrowserHash []byte
 	ReturnPath  string
 	ExpiresAt   time.Time
+}
+
+type PullRequest struct {
+	ID                uuid.UUID
+	WorkspaceID       uuid.UUID
+	BranchID          uuid.UUID
+	RepositoryID      uuid.UUID
+	Number            int64
+	State             string
+	HeadSha           string
+	MergeSha          pgtype.Text
+	MergedAt          pgtype.Timestamptz
+	MergedBy          pgtype.UUID
+	ProviderUpdatedAt time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	MergeChecks       pgtype.Text
+	MergeChecksAt     pgtype.Timestamptz
+	MergeMovePending  bool
 }
 
 type Repository struct {

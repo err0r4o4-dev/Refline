@@ -6,15 +6,19 @@ import Link from 'next/link';
 import { useRef,useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { Dialog } from '@/components/dialog';
+import { DiscardGuard,useDiscardGuard } from '@/components/discard-guard';
 import { Icon } from '@/components/icon';
+import { NavigationStatus } from '@/components/link-pending';
 import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
 import { SearchField } from '@/components/search-field';
+import { toast } from '@/components/toast';
 import { msg } from '@/lib/i18n/locale';
 import { useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
-import { api,APIError,withCurrentSession,type Candidate,type Profile,type Workspace } from '../auth/api';
+import { api,APIError,signInAgain,withCurrentSession,type Candidate,type Profile,type Workspace } from '../auth/api';
 import { MyInvitations } from '../members/my-invitations';
 import { AccountHeader } from './account-header';
 import { useLastOpened } from './last-opened';
@@ -44,7 +48,6 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
   const [selected,setSelected]=useState<string|null>(null);
   const [creating,setCreating]=useState(false);
   const detailOpener=useRef<HTMLButtonElement|null>(null);
-  const dialog=useRef<HTMLDialogElement>(null);
   const opener=useRef<HTMLButtonElement>(null);
   const form=useForm<CreateValues>({resolver:zodResolver(createSchema),defaultValues});
   const list=usePages<Workspace>(['workspaces',profile.user.id],'workspaces');
@@ -53,19 +56,23 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
   const featured=list.items.find(item=>item.id===opened?.id)??list.items[0];
   const term=search.trim().toLowerCase();
   const shown=list.items.filter(item=>`${item.name} ${item.slug} ${item.task_prefix}`.toLowerCase().includes(term));
-  const create=useMutation({mutationFn:(values:CreateValues)=>{const repository=candidates.items.find(item=>item.github_repo_id===values.github_repo_id);if(!repository)throw new Error('workspaces.create.unavailableRepository');const body={...values,...workspaceIdentifiers(values.name),github_installation_id:repository.github_installation_id};return withCurrentSession(profile,setProfile,csrf=>api<Workspace>('workspaces',{method:'POST',body,csrf}));},onSuccess:async()=>{dialog.current?.close();form.reset(defaultValues);await queryClient.invalidateQueries({queryKey:['workspaces',profile.user.id]});}});
+  const create=useMutation({mutationFn:(values:CreateValues)=>{const repository=candidates.items.find(item=>item.github_repo_id===values.github_repo_id);if(!repository)throw new Error('workspaces.create.unavailableRepository');const body={...values,...workspaceIdentifiers(values.name),github_installation_id:repository.github_installation_id};return withCurrentSession(profile,setProfile,csrf=>api<Workspace>('workspaces',{method:'POST',body,csrf}));},onSuccess:async({name})=>{closeDialog();toast.success(t('workspaces.created',{name}));form.reset(defaultValues);await queryClient.invalidateQueries({queryKey:['workspaces',profile.user.id]});}});
   const expired=[list.error,create.error].some(err=>err instanceof APIError && err.status===401);
-  function openDialog(){create.reset();form.reset(defaultValues);setCreating(true);dialog.current?.showModal();}
-  function closeDialog(){dialog.current?.close();}
-  if (expired) return <main className="foundation"><section className="foundation-panel"><h1 className="screen-title">{t('workspaces.expired.title')}</h1><p className="foundation-description">{t('workspaces.expired.body')}</p><Link className="primary-button" href="/login">{t('common.signIn')}</Link></section></main>;
+  function openDialog(){create.reset();form.reset(defaultValues);setCreating(true);}
+  // Safari does not focus a clicked button, so the browser alone would not return the focus to it.
+  function closeDialog(){setCreating(false);requestAnimationFrame(()=>opener.current?.focus());}
+  const guard=useDiscardGuard(form.formState.isDirty,closeDialog);
+  if (expired) return <main className="foundation"><section className="foundation-panel"><h1 className="screen-title">{t('workspaces.expired.title')}</h1><p className="foundation-description">{t('workspaces.expired.body')}</p><Link className="primary-button" href={signInAgain}>{t('common.signIn')}</Link></section></main>;
   return <main className="workspace-screen">
+    <NavigationStatus/>
     <AccountHeader profile={profile} onProfile={setProfile}/>
     <section className="workspace-content" aria-labelledby="workspace-title">
       <div className="workspace-heading"><h1 id="workspace-title">{t('workspaces.heading')}</h1><button ref={opener} className="primary-button" onClick={openDialog}><Icon name="plus"/>{t('workspaces.new')}</button></div>
       <MyInvitations profile={profile} onProfile={setProfile}/>
       {list.isPending && <LoadingState label={t('workspaces.loading')}/>}
       {list.error && <div role="alert" className="workspace-state"><p>{t('workspaces.loadFailed')}</p><button className="secondary-button" onClick={()=>list.refetch()}>{t('common.retry')}</button></div>}
-      {list.isSuccess && !list.items.length && !list.hasNextPage && <div className="workspace-state"><h2>{t('workspaces.empty.title')}</h2><p>{t('workspaces.empty.body')}</p></div>}
+      {list.incomplete && <div role="status" className="task-notice"><p>{t('workspaces.incomplete')}</p><button type="button" className="secondary-button" disabled={list.isFetching} onClick={()=>list.refetch()}>{t('common.retry')}</button></div>}
+      {list.isSuccess && !list.items.length && !list.hasNextPage && !list.incomplete && <div className="workspace-state"><h2>{t('workspaces.empty.title')}</h2><p>{t('workspaces.empty.body')}</p></div>}
       {featured && <>
         <FeaturedWorkspace workspace={featured} userId={profile.user.id} openedAt={featured.id===opened?.id?opened.at:undefined}/>
         <div className="workspace-list-bar"><h2>{t('workspaces.all')}<span className="count">{list.items.length}{list.hasNextPage?'+':''}</span></h2><SearchField label={t('workspaces.search')} value={search} onChange={setSearch}/>
@@ -75,9 +82,8 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
       </>}
       <LoadMore query={list}/>
     </section>
-    <dialog className="workspace-dialog" ref={dialog} onClose={()=>{setCreating(false);opener.current?.focus();}} aria-labelledby="create-title" onCancel={event=>{if(create.isPending)event.preventDefault();}}>
+    {creating&&<Dialog title={t('workspaces.create.title')} busy={create.isPending} onDismiss={guard.dismiss}>
       <form onSubmit={form.handleSubmit(values=>create.mutate(values))}>
-        <h2 id="create-title">{t('workspaces.create.title')}</h2>
         <label htmlFor="workspace-name">{t('common.name')}</label><input id="workspace-name" autoFocus {...form.register('name')} aria-invalid={!!form.formState.errors.name}/>
         {form.formState.errors.name && <p className="form-error" role="alert">{msg(t,form.formState.errors.name.message)}</p>}
         <label htmlFor="workspace-repository">{t('workspaces.create.repository')}</label>
@@ -86,7 +92,7 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
           {candidates.items.map(item=><option key={item.github_repo_id} value={item.github_repo_id}>{item.owner_name}/{item.repo_name}</option>)}
         </select>
         {form.formState.errors.github_repo_id&&<p className="form-error" role="alert">{msg(t,form.formState.errors.github_repo_id.message)}</p>}
-        {creating&&candidates.isPending&&<LoadingState inline label={t('workspace.loadingRepositories')}/>}
+        {candidates.isPending&&<LoadingState inline label={t('workspace.loadingRepositories')}/>}
         <RequestError error={candidates.error} onRetry={()=>candidates.refetch()}/>
         {candidates.isSuccess&&!candidates.items.length&&<p className="item-meta">{t('workspaces.create.install')}</p>}
         <LoadMore query={candidates}/>
@@ -96,9 +102,9 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
         <RequestError error={install.error} onRetry={()=>install.refetch()}/>
         <p className="item-meta">{t('workspaces.create.sync')}</p>
         {create.error && <p className="form-error" role="alert">{msg(t,create.error.message)}</p>}
-        <div className="dialog-actions"><button type="button" className="secondary-button" disabled={create.isPending} onClick={closeDialog}>{t('common.cancel')}</button><button className="primary-button" type="submit" disabled={create.isPending}>{create.isPending?t('workspaces.create.creating'):t('workspaces.create.title')}</button></div>
+        <DiscardGuard guard={guard}><button type="button" className="secondary-button" disabled={create.isPending} onClick={guard.dismiss}>{t('common.cancel')}</button><button className="primary-button" type="submit" disabled={create.isPending}>{create.isPending?t('workspaces.create.creating'):t('workspaces.create.title')}</button></DiscardGuard>
       </form>
-    </dialog>
-    {selected && <WorkspaceDetails id={selected} profile={profile} onProfile={setProfile} onClose={()=>{setSelected(null);detailOpener.current?.focus();}} onArchived={()=>{setSelected(null);requestAnimationFrame(()=>opener.current?.focus());}}/>}
+    </Dialog>}
+    {selected && <WorkspaceDetails id={selected} profile={profile} onProfile={setProfile} onClose={()=>{setSelected(null);requestAnimationFrame(()=>detailOpener.current?.focus());}} onArchived={()=>{setSelected(null);requestAnimationFrame(()=>opener.current?.focus());}}/>}
   </main>;
 }

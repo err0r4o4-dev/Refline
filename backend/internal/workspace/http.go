@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	requestTimeout   = 11 * time.Second
-	createsPerMinute = 10
+	requestTimeout    = 11 * time.Second
+	createsPerMinute  = 10
+	requestsPerMinute = 120
 )
 
 // createLimit is process-local and keyed by the authenticated user.
@@ -49,7 +50,7 @@ func (s *Service) RegisterReadAndUpdate(r chi.Router, authenticate func(http.Han
 
 func (s *Service) register(r chi.Router, authenticate func(http.Handler) http.Handler, legacyCreate bool) {
 	r.Group(func(protected chi.Router) {
-		protected.Use(middleware.Timeout(requestTimeout), authenticate)
+		protected.Use(middleware.Timeout(requestTimeout), middleware.CountUser(&s.requests, &s.requests), authenticate)
 		protected.Get("/api/v1/workspaces", s.listHTTP)
 		if legacyCreate {
 			protected.Post("/api/v1/workspaces", s.createHTTP)
