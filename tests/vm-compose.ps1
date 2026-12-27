@@ -24,7 +24,9 @@ $emptyEnvFile = [IO.Path]::GetTempFileName()
 
 function Get-Config {
     $json = & $DockerPath compose --env-file $emptyEnvFile -f $composeFile --profile tools config --format json 2>$null
-    if ($LASTEXITCODE -ne 0) { return $null }
+    $code = $LASTEXITCODE
+    $global:LASTEXITCODE = 0
+    if ($code -ne 0) { return $null }
     return $json | ConvertFrom-Json
 }
 
@@ -112,3 +114,4 @@ try {
     Remove-Item -LiteralPath $emptyEnvFile
     $callerEnvironment.GetEnumerator() | ForEach-Object { [Environment]::SetEnvironmentVariable($_.Key, $_.Value) }
 }
+exit 0
