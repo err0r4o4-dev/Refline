@@ -2,7 +2,7 @@
 
 Handoff ID: HND-20261227-003813
 Timestamp: 2026-12-27T00:38:13+07:00
-Branch/Workspace: `develop` at `48b3d59`, `D:\!Project\Refline(Web_Application)`. The user committed the feature below as `48b3d59` and merged it into `main` with pull request 22. Only this handoff is uncommitted.
+Branch/Workspace: `develop` at `48b3d59`, `D:\!Project\Refline(Web_Application)`. The user committed the feature below as `48b3d59` and merged it into `main` with pull request 22. This handoff was first committed as `7e2a471`. Its CI status was corrected later on 2026-12-27.
 
 ## 1. Objective And Authorization
 
@@ -28,7 +28,7 @@ Test Results (2026-12-26, on the working tree before the user committed it, not 
 
 [TODO.md](TODO.md) is authoritative. For this feature:
 
-- Get CI on `main` to pass (section 5), then merge one branch twice on the real GitHub.
+- Merge one branch twice on the real GitHub. CI on `main` passes (section 5), so nothing blocks this except a chosen test repository and a signed-in Refline session.
 - No independent review was done.
 
 ## 4. Verified Decisions
@@ -40,14 +40,14 @@ Test Results (2026-12-26, on the working tree before the user committed it, not 
 
 ## 5. Known Failures And Limits
 
-- CI on `main` failed for pull request 22 (run 51973573763, first attempt): a `TimeoutError` in "Browser check with a local API fixture". The same content passed on `develop` and on the pull request. The likely cause is the 3-second limit for the first answer of Chrome in `tests/auth-visual.mjs:150`. The later steps did not run on `main`. It was not run again. The Vercel statuses of `main` are successful.
+- CI on `main` passes for pull request 22 (run 51973573763, `b047f3d`). The first attempt failed with a `TimeoutError` in "Browser check with a local API fixture". The second attempt passed every step on the same commit. The likely cause is the 3-second limit for the first answer of Chrome in `tests/auth-visual.mjs:150`. That limit is unchanged, so the failure can return. The Vercel statuses of `main` are successful.
 - The limits of the feature are in the evidence linked above.
 - Not tested: real GitHub and production.
 - `gofmt` reports one older line in `domain_e2e_test.go`. It is not from this work.
 
 ## 6. Resume Boundary
 
-Next Authorized Action: await new scope. Suggested: run the failed CI job on `main` again, then test the feature live.
+Next Authorized Action: await new scope. Suggested: test the feature live.
 
 Required Approval: every Git write, any reviewer or other subagent, live GitHub writes including a CI rerun, migrations on a persistent database, and deployment. This handoff records evidence, not authorization.
 
