@@ -67,6 +67,10 @@ ON CONFLICT (user_id) DO UPDATE SET access_token = EXCLUDED.access_token, access
 -- name: GetGitHubToken :one
 SELECT * FROM github_user_tokens WHERE user_id = $1;
 
+-- name: SampleGitHubToken :one
+-- Any stored token can prove that TOKEN_ENCRYPTION_KEY belongs to this database.
+SELECT * FROM github_user_tokens ORDER BY updated_at DESC LIMIT 1;
+
 -- name: LockGitHubToken :one
 SELECT * FROM github_user_tokens WHERE user_id = $1 FOR UPDATE;
 

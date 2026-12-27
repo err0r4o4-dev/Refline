@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { isIP } from 'node:net';
 import { returnPath } from './return-path';
+import type { LoginAddressHeader } from './server-config';
 import { uuidV7 } from './uuid';
 
 const cookieNames = new Set(['refline_session','refline_oauth','__Host-refline_session','__Host-refline_oauth']);
@@ -81,6 +82,18 @@ function approvedRedirect(path:string,location:string): string | null {
   } catch { return null; }
 }
 
+// One visitor usually controls a whole IPv6 /64 network, so the network is the client and not the single address.
+function clientAddress(ip:string,version:number):string {
+  if (version!==6) return ip;
+  const address=new URL(`http://[${ip}]`).hostname.slice(1,-1);
+  if (address.startsWith('::ffff:')) return address;
+  const [head,tail]=address.split('::');
+  const groups=head?head.split(':'):[];
+  const rest=tail?tail.split(':'):[];
+  while (groups.length+rest.length<8) groups.push('0');
+  return `${[...groups,...rest].slice(0,4).join(':')}::/64`;
+}
+
 async function boundedBody(request: Request,limit:number): Promise<Uint8Array<ArrayBuffer> | undefined> {
   if (!request.body) return undefined;
   const reader=request.body.getReader();
@@ -96,7 +109,7 @@ async function boundedBody(request: Request,limit:number): Promise<Uint8Array<Ar
   } finally { reader.releaseLock(); }
 }
 
-export async function forwardBrowserAPI(request: Request,segments:string[],apiOrigin:string,fetcher:typeof fetch=fetch,loginProxyKey?:string):Promise<Response> {
+export async function forwardBrowserAPI(request: Request,segments:string[],apiOrigin:string,fetcher:typeof fetch=fetch,loginProxyKey?:string,loginAddressHeader:LoginAddressHeader='x-vercel-forwarded-for'):Promise<Response> {
   const path=segments.join('/');
   const allowed=methods(path);
   if (!allowed) return error(404,'not_found','Resource not found');
@@ -105,12 +118,12 @@ export async function forwardBrowserAPI(request: Request,segments:string[],apiOr
   if (query.length>4096) return failure(path,400,'invalid_input','Request query too large');
   const headers=new Headers();
   if (path===loginPath && loginProxyKey) {
-    // Only the Vercel edge's overwritten header is used. Browser-supplied
-    // identity and signature headers are never forwarded.
-    const ip=request.headers.get('x-vercel-forwarded-for')??'';
+    // Only the header that the edge of this deployment overwrites is used, with no
+    // fallback. Browser-supplied identity and signature headers are never forwarded.
+    const ip=request.headers.get(loginAddressHeader)??'';
     const version=isIP(ip);
     if (!version || ip.includes('%')) return failure(path,400,'invalid_input','Client address unavailable');
-    const address=version===6?new URL(`http://[${ip}]`).hostname.slice(1,-1):ip;
+    const address=clientAddress(ip,version);
     const key=Buffer.from(loginProxyKey,'hex');
     const client=createHmac('sha256',key).update(`refline-login-client:v1:${address}`).digest('hex').slice(0,32);
     const timestamp=String(Math.floor(Date.now()/1000));

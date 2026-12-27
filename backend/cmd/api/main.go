@@ -31,6 +31,9 @@ import (
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(logger); err != nil {
+		if errors.Is(err, errCheckFailed) {
+			os.Exit(1)
+		}
 		logger.Error("API stopped", "error", err.Error())
 		os.Exit(1)
 	}
@@ -43,17 +46,12 @@ func run(logger *slog.Logger) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if len(os.Args) > 1 {
-		if len(os.Args) != 3 || os.Args[1] != "migrate" || os.Args[2] != "up" {
-			return errors.New("supported command: migrate up")
-		}
-		migrationCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		dsn, err := cfg.MigrationDSN()
-		if err != nil {
-			return err
-		}
-		return database.MigrateUp(migrationCtx, dsn)
+	command, err := parseCommand(os.Args[1:])
+	if err != nil {
+		return err
+	}
+	if command != "" {
+		return runCommand(ctx, command, cfg)
 	}
 	authConfig, err := config.LoadAuth(os.LookupEnv, cfg.AppOrigin)
 	if err != nil {
@@ -64,7 +62,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	if len(loginProxyKey) > 0 && !authConfig.SecureCookies {
-		return errors.New("APP_ORIGIN must use HTTPS on Vercel")
+		return errors.New("APP_ORIGIN must use HTTPS when LOGIN_PROXY_HMAC_KEY is set")
 	}
 	appConfig, err := config.LoadGitHubApp(os.LookupEnv)
 	if err != nil {

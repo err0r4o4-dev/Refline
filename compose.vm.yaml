@@ -1,0 +1,104 @@
+# Production stack for the VM. See docs/VM_DEPLOYMENT.md.
+# PostgreSQL must never publish a port. The other ports stay on 127.0.0.1, because the login limit trusts
+# the address header that Cloudflare sets and a direct visitor could forge it.
+name: ${REFLINE_PROJECT:-refline-prod}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
+
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_USER: refline
+      POSTGRES_DB: refline
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    networks: [data]
+    # TCP, because the temporary server of the first initialization listens only on the socket.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 1g
+    restart: unless-stopped
+    logging: *logging
+
+  # Runs only by hand or from deploy.sh, so a restart or a reboot never changes the schema.
+  migrate:
+    image: ghcr.io/err0r4o4-dev/refline-api:${REFLINE_COMMIT:?Set REFLINE_COMMIT}
+    profiles: [tools]
+    command: [migrate, up]
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 256m
+    restart: 'no'
+    logging: *logging
+
+  api:
+    image: ghcr.io/err0r4o4-dev/refline-api:${REFLINE_COMMIT:?Set REFLINE_COMMIT}
+    environment:
+      PORT: '8080'
+      REFLINE_DEPLOYMENT_MODE: self-hosted
+      LOGIN_PROXY_HMAC_KEY: ${LOGIN_PROXY_HMAC_KEY:?Set LOGIN_PROXY_HMAC_KEY}
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?Set GITHUB_CLIENT_ID}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?Set GITHUB_CLIENT_SECRET}
+      GITHUB_CALLBACK_URL: ${GITHUB_CALLBACK_URL:?Set GITHUB_CALLBACK_URL}
+      GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:?Set GITHUB_APP_SLUG}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:?Set GITHUB_WEBHOOK_SECRET}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?Set TOKEN_ENCRYPTION_KEY}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_TIMEOUT: ${AI_TIMEOUT:-}
+      AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-}
+      AI_GLOBAL_DAILY_LIMIT: ${AI_GLOBAL_DAILY_LIMIT:-}
+      AI_CLOUDFLARE_FREE_PLAN_CONFIRMED: ${AI_CLOUDFLARE_FREE_PLAN_CONFIRMED:-}
+    ports:
+      - '127.0.0.1:${REFLINE_API_PORT:-8200}:8080'
+    networks: [data, web]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 512m
+    restart: unless-stopped
+    logging: *logging
+
+  frontend:
+    image: ghcr.io/err0r4o4-dev/refline-frontend:${REFLINE_COMMIT:?Set REFLINE_COMMIT}
+    environment:
+      REFLINE_DEPLOYMENT_MODE: self-hosted
+      LOGIN_PROXY_HMAC_KEY: ${LOGIN_PROXY_HMAC_KEY:?Set LOGIN_PROXY_HMAC_KEY}
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN}
+      API_INTERNAL_URL: http://api:8080
+      NEXT_TELEMETRY_DISABLED: '1'
+    ports:
+      - '127.0.0.1:${REFLINE_FRONTEND_PORT:-3200}:3000'
+    networks: [web]
+    depends_on: [api]
+    mem_limit: 1g
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  data:
+    internal: true
+  web:
+
+volumes:
+  postgres-data:
