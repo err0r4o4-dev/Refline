@@ -163,7 +163,28 @@ func TestHostedLoginProxyRequiresKey(t *testing.T) {
 	if _, err := LoadLoginProxyKey(lookup(map[string]string{"REFLINE_DEPLOYMENT_MODE": "vercel", "LOGIN_PROXY_HMAC_KEY": strings.Repeat("01", 32)})); err == nil {
 		t.Fatal("hosted mode must fail closed when system environment is absent")
 	}
-	if key, err := LoadLoginProxyKey(lookup(map[string]string{"REFLINE_DEPLOYMENT_MODE": "self-hosted", "APP_ORIGIN": "https://refline.example.com"})); err != nil || len(key) != 0 {
-		t.Fatal("explicit self-hosted configuration rejected")
+	vm := map[string]string{"REFLINE_DEPLOYMENT_MODE": "self-hosted", "APP_ORIGIN": "https://refline.example.com"}
+	if _, err := LoadLoginProxyKey(lookup(vm)); err == nil || !strings.Contains(err.Error(), "LOGIN_PROXY_HMAC_KEY") {
+		t.Fatal("self-hosted HTTPS must require a proxy key")
+	}
+	vm["LOGIN_PROXY_HMAC_KEY"] = "short"
+	if _, err := LoadLoginProxyKey(lookup(vm)); err == nil || !strings.Contains(err.Error(), "LOGIN_PROXY_HMAC_KEY") || strings.Contains(err.Error(), "short") {
+		t.Fatal("self-hosted HTTPS must refuse an invalid key by name only")
+	}
+	vm["LOGIN_PROXY_HMAC_KEY"] = strings.Repeat("01", 32)
+	if key, err := LoadLoginProxyKey(lookup(vm)); err != nil || len(key) != 32 {
+		t.Fatal("valid self-hosted key rejected")
+	}
+	vm["VERCEL"] = "1"
+	if _, err := LoadLoginProxyKey(lookup(vm)); err == nil {
+		t.Fatal("self-hosted mode must not run on Vercel")
+	}
+	local := map[string]string{"REFLINE_DEPLOYMENT_MODE": "self-hosted", "APP_ORIGIN": "http://localhost:3100"}
+	if key, err := LoadLoginProxyKey(lookup(local)); err != nil || len(key) != 0 {
+		t.Fatal("self-hosted HTTP must work without a key")
+	}
+	local["LOGIN_PROXY_HMAC_KEY"] = "short"
+	if _, err := LoadLoginProxyKey(lookup(local)); err == nil {
+		t.Fatal("self-hosted HTTP must refuse an invalid key")
 	}
 }

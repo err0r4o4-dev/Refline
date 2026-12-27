@@ -46,7 +46,8 @@ type AuthConfig struct {
 	SecureCookies bool
 }
 
-// LoadLoginProxyKey enables authenticated client identity only on Vercel.
+// LoadLoginProxyKey enables authenticated client identity behind a trusted edge. It is required on Vercel and for a
+// self-hosted HTTPS origin and refused in local mode. Self-hosted HTTP works without it, and the API then refuses a key.
 func LoadLoginProxyKey(lookup func(string) (string, bool)) ([]byte, error) {
 	hosted, _ := lookup("VERCEL")
 	mode, _ := lookup("REFLINE_DEPLOYMENT_MODE")
@@ -60,14 +61,14 @@ func LoadLoginProxyKey(lookup func(string) (string, bool)) ([]byte, error) {
 		return nil, fmt.Errorf("missing or invalid configuration: REFLINE_DEPLOYMENT_MODE")
 	}
 	value, _ := lookup("LOGIN_PROXY_HMAC_KEY")
-	if mode != "vercel" {
-		if value != "" {
-			return nil, fmt.Errorf("LOGIN_PROXY_HMAC_KEY requires the Vercel system environment")
-		}
+	if mode == "vercel" && hosted != "1" {
+		return nil, fmt.Errorf("missing or invalid configuration: VERCEL")
+	}
+	if value == "" && (mode == "local" || (mode == "self-hosted" && !secure)) {
 		return nil, nil
 	}
-	if hosted != "1" {
-		return nil, fmt.Errorf("missing or invalid configuration: VERCEL")
+	if mode == "local" {
+		return nil, fmt.Errorf("LOGIN_PROXY_HMAC_KEY requires the vercel or self-hosted deployment mode")
 	}
 	key, err := hex.DecodeString(value)
 	if err != nil || len(key) != 32 {

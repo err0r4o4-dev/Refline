@@ -192,6 +192,25 @@ func (q *Queries) RevokeSession(ctx context.Context, tokenHash []byte) error {
 	return err
 }
 
+const sampleGitHubToken = `-- name: SampleGitHubToken :one
+SELECT user_id, access_token, access_expires_at, refresh_token, refresh_expires_at, updated_at FROM github_user_tokens ORDER BY updated_at DESC LIMIT 1
+`
+
+// Any stored token can prove that TOKEN_ENCRYPTION_KEY belongs to this database.
+func (q *Queries) SampleGitHubToken(ctx context.Context) (GithubUserToken, error) {
+	row := q.db.QueryRow(ctx, sampleGitHubToken)
+	var i GithubUserToken
+	err := row.Scan(
+		&i.UserID,
+		&i.AccessToken,
+		&i.AccessExpiresAt,
+		&i.RefreshToken,
+		&i.RefreshExpiresAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const touchSession = `-- name: TouchSession :one
 WITH active AS (
     SELECT s.id, s.user_id, s.expires_at, s.last_seen_at FROM sessions s

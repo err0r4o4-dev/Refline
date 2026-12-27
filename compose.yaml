@@ -23,6 +23,7 @@ services:
     environment:
       PORT: '8080'
       REFLINE_DEPLOYMENT_MODE: ${REFLINE_DEPLOYMENT_MODE:-self-hosted}
+      LOGIN_PROXY_HMAC_KEY: ${LOGIN_PROXY_HMAC_KEY:-}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3100}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for the Compose network}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?Set GITHUB_CLIENT_ID}
@@ -64,6 +65,7 @@ services:
       context: ./frontend
     environment:
       REFLINE_DEPLOYMENT_MODE: ${REFLINE_DEPLOYMENT_MODE:-self-hosted}
+      LOGIN_PROXY_HMAC_KEY: ${LOGIN_PROXY_HMAC_KEY:-}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3100}
       API_INTERNAL_URL: http://api:8080
       NEXT_TELEMETRY_DISABLED: '1'

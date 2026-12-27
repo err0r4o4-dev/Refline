@@ -64,6 +64,43 @@ describe('browser API forwarding', () => {
       vi.useRealTimers();
     }
   });
+  it('uses only the address header of the deployment mode',async()=>{
+    vi.useFakeTimers();
+    vi.setSystemTime(1797840000000);
+    try {
+      const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'https://github.com/login/oauth/authorize?state=fixture'}}));
+      const start=(headers:Record<string,string>,...mode:['cf-connecting-ip']|[])=>forwardBrowserAPI(new Request('https://refline.example.com/api/v1/auth/github',{headers}),['auth','github'],origin,fetcher,'01'.repeat(32),...mode);
+      await start({'cf-connecting-ip':'203.0.113.10','x-vercel-forwarded-for':'203.0.113.99'},'cf-connecting-ip');
+      const headers=new Headers(fetcher.mock.calls[0][1]?.headers);
+      expect(headers.get('x-refline-login-client')).toBe('3f4e796f4145e36ba7ad442e0384dcc3');
+      expect(headers.has('cf-connecting-ip')).toBe(false);
+      expect(headers.has('x-vercel-forwarded-for')).toBe(false);
+      const refused=[
+        await start({'x-vercel-forwarded-for':'203.0.113.10'},'cf-connecting-ip'),
+        await start({'cf-connecting-ip':'203.0.113.10'}),
+        await start({'cf-connecting-ip':'203.0.113.10, 203.0.113.11'},'cf-connecting-ip'),
+      ];
+      for (const response of refused) {
+        expect(response.status).toBe(302);
+        expect(response.headers.get('location')).toBe('/login?error=oauth_failed');
+      }
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('counts one IPv6 network as one client',async()=>{
+    const client=async(ip:string)=>{
+      const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'https://github.com/login/oauth/authorize?state=fixture'}}));
+      await forwardBrowserAPI(new Request('https://refline.example.com/api/v1/auth/github',{headers:{'cf-connecting-ip':ip}}),['auth','github'],origin,fetcher,'01'.repeat(32),'cf-connecting-ip');
+      return new Headers(fetcher.mock.calls[0][1]?.headers).get('x-refline-login-client');
+    };
+    const first=await client('2001:db8:1:2::1');
+    expect(await client('2001:0DB8:1:2:ffff:ffff:ffff:ffff')).toBe(first);
+    expect(await client('2001:db8:1:3::1')).not.toBe(first);
+    expect(await client('2001:db8::1')).toBe(await client('2001:db8:0:0:5::'));
+    expect(await client('::ffff:203.0.113.10')).not.toBe(await client('::ffff:203.0.113.11'));
+  });
   it('rejects unexpected redirect destinations and oversized mutations',async()=>{
     const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:302,headers:{location:'https://attacker.invalid'}}));
     expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/auth/github'),['auth','github'],origin,fetcher)).headers.get('location')).toBe('/login?error=oauth_failed');

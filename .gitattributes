@@ -1,1 +1,4 @@
 frontend/src/lib/api-types.ts text eol=lf
+compose.vm.yaml text eol=lf
+tools/vm/** text eol=lf
+tests/*.sh text eol=lf

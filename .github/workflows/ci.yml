@@ -50,6 +50,11 @@ jobs:
           npm --prefix tools/openapi run validate
           npm --prefix tools/openapi run check-types
           node --test tools/openapi/*.test.mjs
+      - name: Check the VM stack
+        shell: pwsh
+        run: ./tests/vm-compose.ps1
+      - name: Check the VM scripts
+        run: bash tests/vm-scripts.sh
       - name: Browser check with a local API fixture
         run: node tests/auth-visual.mjs "$(command -v google-chrome)"
       - name: Disposable Compose and migration smoke test
@@ -58,3 +63,35 @@ jobs:
       - name: Full-stack domain and runtime OpenAPI checks
         shell: pwsh
         run: ./tests/domain-e2e.ps1
+
+  # Publishes public images for the VM. The owner deploys them by hand, see docs/VM_DEPLOYMENT.md.
+  images:
+    needs: foundation
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      API_IMAGE: ghcr.io/err0r4o4-dev/refline-api:${{ github.sha }}
+      FRONTEND_IMAGE: ghcr.io/err0r4o4-dev/refline-frontend:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          source="org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
+          docker build --label "$source" --tag "$API_IMAGE" backend
+          docker build --label "$source" --target production --tag "$FRONTEND_IMAGE" frontend
+      - name: Refuse files that do not belong in a public image
+        run: bash tests/image-files.sh "$API_IMAGE" "$FRONTEND_IMAGE"
+      - name: Publish
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$API_IMAGE"
+          docker push "$FRONTEND_IMAGE"
+          docker logout ghcr.io
