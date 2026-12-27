@@ -1,6 +1,6 @@
 # UI redesign: circles and the branch map
 
-Status: written on 2026-12-28 for approval. The user approved the look in the [mockup](../../mockups/overview-board.html) on 2026-12-28. Nothing is implemented.
+Status: approved by the user on 2026-12-28, with the look in the [mockup](../../mockups/overview-board.html). See the [plan](../plans/2026-12-28-ui-redesign.md). Nothing is implemented.
 
 Items marked **(new)** are proposals of the author that the mockup does not show or settle. They are approved together with this document.
 
