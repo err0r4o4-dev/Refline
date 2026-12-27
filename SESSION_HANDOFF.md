@@ -1,5 +1,71 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261228-044127
+Timestamp: 2026-12-28T04:41:27+07:00
+Branch/Workspace: `develop` at `b2ade62` (one commit ahead of `origin/develop`), `D:\!Project\Refline(Web_Application)`
+
+This brief covers the UI redesign mockup. The move to the VM has its own brief: [SESSION_HANDOFF_VM_DEPLOYMENT.md](SESSION_HANDOFF_VM_DEPLOYMENT.md).
+
+## 1. Objective And Authorization
+
+Active Task ID: none in [TODO.md](TODO.md) yet.
+
+Objective: give Refline its own look, because the user found Overview and Project board generic. The user chose "Circle + branch map" and wants to see a mockup of every page and form before any application code changes.
+
+Authorized scope now: saving this handoff only. The user has asked for changes to the mockup round by round, and has not yet approved the overall look.
+
+## 2. Completed And Verified Work
+
+Changed Files: `docs/mockups/overview-board.html`, one HTML file with sample data that uses `fonts/` and `refline-mark.svg` beside it. An earlier version is in `b2ade62`. The later rounds are uncommitted. `.impeccable/config.json`, also in `b2ade62`, has two ignore rules for the mockup. No application code was changed.
+
+Open a view through the hash: `#login`, `#workspaces`, `#overview`, `#my`, `#board`, `#board/REF-024`, `#task/REF-029`, `#activity`, `#branches`, `#members`, `#settings`. The forms open from their buttons.
+
+The last round redesigned the task details panel, which blended into the board. It is now a raised card with a branch drawing at the top, a Changes section, and actions that stay at the bottom.
+
+Test Results (2026-12-28, in headless Chrome, run in this session and not repeated for this handoff):
+
+- After the last edit, layout, contrast and script errors: 170 page views, 60 views of the details panel and 15 of the collapsed menu, without problems. The page and panel views cover five widths, Dark and Light.
+- After the last edit, behaviour: board 13, forms 19 and collapsed menu 9 checks, all passed. Two selectors in the form checker were corrected, because they matched the new drawing in the panel instead of the one in the form.
+- Before the last round, not repeated: 102 views of the forms, and the separate checks of Sign in and Workspaces.
+
+The checkers are in `C:\Users\title\AppData\Local\Temp\claude\s\448813372806\scratchpad`: `shoot.mjs`, `forms.mjs`, `detail.mjs` and `collapse.mjs`. Run `node <checker> <absolute path of the HTML> <output folder> dark|light|behaviour` there. The folder is temporary and can be cleared.
+
+## 3. Pending Work
+
+1. The user's opinion of the new details panel. "The previous one was good" was read as the floating panel. If the user meant the old panel at the screen edge, move it back and keep the new content.
+2. Approval of the overall look. Then a short design document in `docs/superpowers/specs/`, its approval, a plan, and the implementation.
+3. Not drawn: full-page loading and error states, the workspace switcher, the Thai interface, the Filter and Due date controls in My tasks, and the form that moves a task to another repository.
+4. Offered, not requested: raised boxes on Activity and Settings.
+
+## 4. Verified Decisions
+
+- The orange line is `main`. The colour of a branch line is its state. Group headings are plain, because tinted ones were too colourful for the user.
+- There are three ground layers with raised boxes, and a thin grid on every page. Sign in stays flat and centred. The sidebar can be collapsed.
+- The colours differ from `frontend/src/app/globals.css` and [DESIGN_SYSTEM](docs/DESIGN_SYSTEM.md). The implementation must change both.
+- Limits of the API: lists have CI results only after a merge, and the map shows only branches created from Refline. The Changes section needs the merge view of the branch, one more request when the panel opens. Activity cannot be filtered by task, so the panel has no history.
+- The lines in the Workspaces header are sample art. Real branch data would need another request.
+
+## 5. Known Failures And Limits
+
+- Several Chromes at once can make a checker print `TIMEOUT`. This happened twice in the last round, and both checks passed when run alone.
+- Not tested: real devices and a screen reader. The Impeccable detector was not run. Lint, type check, tests and build do not apply, because no application code changed.
+- The working tree also has uncommitted changes in `backend/`, `frontend/`, `compose.yaml` and `docs/SECURITY.md`, and `SESSION_HANDOFF_VM_DEPLOYMENT.md` is untracked. They are not from this work and appeared while this session ran, so another session may still be editing. Leave them alone, and check `git status` again before any edit.
+- Before `b2ade62` is pushed, read the warning about its VM details in the VM brief, section 5.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await the user's feedback on the mockup. Further changes that the user asks for stay in `docs/mockups/overview-board.html`.
+
+Required Approval: application code (after the design document and the plan), every Git write, any subagent, and publishing the mockup. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261228-044127
+
+The following brief describes merging a branch again after new commits. Its status and resume boundary are superseded. Its live test on GitHub is still open.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261227-003813
 Timestamp: 2026-12-27T00:38:13+07:00
 Branch/Workspace: `develop` at `48b3d59`, `D:\!Project\Refline(Web_Application)`. The user committed the feature below as `48b3d59` and merged it into `main` with pull request 22. This handoff was first committed as `7e2a471`. Its CI status was corrected later on 2026-12-27.

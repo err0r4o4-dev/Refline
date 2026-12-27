@@ -17,6 +17,24 @@
         ],
         "createdAt": "2026-12-20T20:51:18.930Z",
         "reason": "L382: docs/DESIGN_SYSTEM.md:78 specifies a colored edge on classified task cards (user-supplied 18-screen reference). L438: .branch-route is an elbow connector line in the branch diagram, not a card accent. Decided from doc evidence; user asked to review both."
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist mono",
+        "files": [
+          "docs/mockups/overview-board.html"
+        ],
+        "createdAt": "2026-12-27T20:36:53.064Z",
+        "reason": "Claude decided: docs/DESIGN_SYSTEM.md:48 specifies Geist Mono as the branch and ID font"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "docs/mockups/overview-board.html"
+        ],
+        "createdAt": "2026-12-27T20:36:53.446Z",
+        "reason": "Claude decided: both findings are the segmented control; its 26px buttons inset the text, as in .task-view-toggle of the app"
       }
     ]
   }
