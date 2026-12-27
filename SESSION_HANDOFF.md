@@ -1,5 +1,64 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261228-051941
+Timestamp: 2026-12-28T05:19:41+07:00
+Branch/Workspace: `feat/ui-redesign` at `76485d0`, created from `develop` and not pushed, `D:\!Project\Refline(Web_Application)`
+
+This brief covers the UI redesign. The move to the VM has its own brief: [SESSION_HANDOFF_VM_DEPLOYMENT.md](SESSION_HANDOFF_VM_DEPLOYMENT.md).
+
+## 1. Objective And Authorization
+
+Active Task ID: Task 1 of the [plan](docs/superpowers/plans/2026-12-28-ui-redesign.md), not started. [TODO.md](TODO.md) has no entry yet. Task 1 adds it.
+
+Objective: give every page and form of Refline the look "circles and branch map", as in the approved [design](docs/superpowers/specs/2026-12-28-ui-redesign-design.md).
+
+Authorized scope, by the user on 2026-12-28:
+
+- The design and the plan are approved, including the Decisions of the plan.
+- Implementation of all 13 tasks in the Native way: Main does every task in one session (`superpowers:executing-plans`), then one reviewer subagent checks the whole branch at the end.
+- Creating the branch `feat/ui-redesign`. This is done.
+
+## 2. Completed And Verified Work
+
+- The plan is written, and the status line of the design says approved. Both are committed in `76485d0`, not by Claude.
+- The contrast of the colours in the design was calculated. The orange of the base line fails in Light, so the plan adds `--main-line`.
+- No application code, test or other document was changed. The working tree was clean before this handoff.
+
+Test Results: none. The first baseline run of lint, type check and tests was stopped by the user before it gave a result. No log exists, and no check process was left running. The visual check and the build were not started.
+
+## 3. Pending Work
+
+All 13 tasks of the plan, beginning with Task 1, Step 1 (baseline). The plan holds the acceptance of each task. Do not copy it here.
+
+## 4. Verified Decisions
+
+- The four decisions named to the user with the plan: `#E65520` for the base line in Light only, cards show only branches that GitHub confirmed, dashed lines for what is planned or unconfirmed, and Task type stays a select.
+- `docs/openapi.yaml` is JSON inside, so `JSON.parse` reads it.
+- The plan has no commit steps. The helper `task-done` of the skill writes a commit range, which stays empty without commits. The final review then needs the diff of the working tree, not a range of commits.
+- One existing test counts all requests of the board (`requests only the list of %s again every 30 seconds`). The plan changes it on purpose in Task 5.
+
+## 5. Known Failures And Limits
+
+- The user stopped the work during setup and gave no reason. Do not assume that something was wrong with the plan.
+- The state of the gates before the work is unknown until the baseline runs.
+- `tests/auth-visual.mjs` needs a build and the free ports 3100 and 8100. `tests/domain-e2e.ps1` needs Docker. Neither the ports nor Docker were checked.
+- The commits `b2ade62` and `7396117` of earlier briefs were replaced by `08e2bca` and `954f7c8`. Before any push, read section 5 of the VM brief.
+- Leave the VM deployment documents alone, because another session works on them. Check `git status` before any edit.
+
+## 6. Resume Boundary
+
+Next Authorized Action: when the user asks to continue, load `superpowers:executing-plans` and `superpowers:test-driven-development`, run the baseline, then do Task 1.
+
+Required Approval: every commit, push, merge and pull request, any subagent beyond the one final reviewer, and the release. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261228-051941
+
+The following brief describes the design before its approval. Its status and resume boundary are superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261228-050710
 Timestamp: 2026-12-28T05:07:10+07:00
 Branch/Workspace: `develop` at `7396117` (two commits ahead of `origin/develop`), `D:\!Project\Refline(Web_Application)`
