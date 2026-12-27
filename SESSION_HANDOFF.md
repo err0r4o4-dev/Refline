@@ -1,5 +1,72 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261228-050710
+Timestamp: 2026-12-28T05:07:10+07:00
+Branch/Workspace: `develop` at `7396117` (two commits ahead of `origin/develop`), `D:\!Project\Refline(Web_Application)`
+
+This brief covers the UI redesign. The move to the VM has its own brief: [SESSION_HANDOFF_VM_DEPLOYMENT.md](SESSION_HANDOFF_VM_DEPLOYMENT.md).
+
+## 1. Objective And Authorization
+
+Active Task ID: none in [TODO.md](TODO.md) yet. The design document asks for an entry with the implementation.
+
+Objective: give Refline its own look, "Circle + branch map", on every page and form.
+
+Authorized scope now: saving this handoff only. The user approved the overall look of the mockup and the writing of the design document. The user has not yet approved the document itself.
+
+## 2. Completed And Verified Work
+
+Changed Files, both uncommitted:
+
+- `docs/superpowers/specs/2026-12-28-ui-redesign-design.md`: new, the [design document](docs/superpowers/specs/2026-12-28-ui-redesign-design.md).
+- `docs/mockups/overview-board.html`: the details panel at `#board/REF-024`. Its properties are now one per row with an icon, as in the picture that the user sent. The branch drawing at its top is gone. A status change in the panel keeps the focus there. Earlier rounds are committed.
+
+No application code was changed.
+
+Test Results (2026-12-28, headless Chrome, after the last edit of the mockup, not repeated for this handoff):
+
+- `node check/detail.mjs <mockup> detail dark|light`: 60 views of the panel (five widths, both themes), no layout, contrast or script problems.
+- `node check/detail.mjs <mockup> detail behaviour`: 19 checks passed. `node check/shoot.mjs <mockup> shots behaviour`: 13 passed. `node check/props.mjs <mockup> props-out behaviour`: 2 passed.
+- Not repeated after this edit: the views of the other pages and forms, and the collapsed menu.
+- Design document: its links exist, and its seven changed colours match the mockup. The data it needs was compared with `docs/openapi.yaml` by reading.
+
+The checkers are in `C:\Users\title\AppData\Local\Temp\claude\s\257443162659\scratchpad\check`, a temporary folder. `parts/` beside it holds unused drafts of loading, error and switcher views. Ignore them.
+
+## 3. Pending Work
+
+1. The user's answer to the design document. The points to decide are marked **(new)** in it. The ones named to the user: the early conflict message, what leaves Overview, tasks with several branches, the first tab of Branches, functions that the mockup does not draw, no failed CI in Activity, and a spinner in place of skeletons.
+2. Then an implementation plan in `docs/superpowers/plans/`, its approval, and the seven steps of the document.
+
+## 4. Verified Decisions
+
+- By the user: no mockup for loading and error pages, the workspace switcher, the Thai interface, Filter and Due date in My tasks, or the form that moves a task. All five already work in the app and are restyled there directly.
+- By the user: the details panel has one property per row and no drawing at its top. This also settles the question of the last brief about the panel.
+- Proposed, not yet approved: restyle the components in place, in steps, and release once. No API change, migration or dependency.
+- Opening a task would read the merge view of its branch. That request can store a conflict notification, once per commit, and today happens only from the merge dialog.
+- The branch list of a workspace gives the data for the map and the cards, at most 100 branches a page. CI is reported per task, not per branch.
+
+## 5. Known Failures And Limits
+
+- No independent review of the design document. A subagent needs the user's permission.
+- Not tested: real devices and a screen reader. Lint, type check, tests and build do not apply, because no application code changed.
+- High priority stays grey in the mockup and only Urgent is red. The picture of the user shows High in red. The user was told and has not asked for a change.
+- Another session works on the VM deployment. The changes in `SESSION_HANDOFF_VM_DEPLOYMENT.md` and in the two `2026-12-28-vm-deployment` documents are not from this work. Leave them alone, and check `git status` before any edit.
+- Do not push `b2ade62` and `7396117` as they are. The reason is in the VM brief, section 5.
+
+## 6. Resume Boundary
+
+Next Authorized Action: await the user's answer to the design document. After approval, write the implementation plan.
+
+Required Approval: the design document, then the plan, before any application code. Also every Git write, any subagent, and publishing the mockup. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261228-050710
+
+The following brief describes the mockup before its approval. Its status and resume boundary are superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261228-044127
 Timestamp: 2026-12-28T04:41:27+07:00
 Branch/Workspace: `develop` at `b2ade62` (one commit ahead of `origin/develop`), `D:\!Project\Refline(Web_Application)`
