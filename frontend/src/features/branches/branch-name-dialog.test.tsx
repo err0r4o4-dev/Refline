@@ -181,3 +181,25 @@ it.each([['a lost answer',new Error('Connection lost'),'unconfirmed'],['a refusa
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Create branch'}));});
   expect(art()).toBe(state);
 });
+
+it('warns about branches of the task that are not merged and still allows another one',()=>{
+  const branch=(id:string,extra:object={})=>({id,task_id:'task',repository_id:'repo',branch_name:`fix/${id}`,status:'created',deleted_at:null,pull_request:null,created_at:'2026-12-28T00:00:00Z',...extra});
+  const merged=branch('merged',{pull_request:{state:'merged'}}),deleted=branch('deleted',{deleted_at:'2026-12-28T01:00:00Z'}),failed=branch('failed',{status:'failed'});
+  let own:object[]=[merged,deleted,failed];
+  vi.mocked(usePages).mockImplementation(key=>(key[0]==='branch-operations'?{...remoteOptions,items:own}:remoteOptions) as unknown as ReturnType<typeof usePages>);
+  const props={task:{...task,workspace_id:'workspace'} as Task,repositories:options,userId:'user',busy:false,error:null,onDismiss:vi.fn(),onGenerate:vi.fn(),onCreate:vi.fn(),onRefresh:vi.fn()};
+  const view=render(<BranchNameDialog {...props}/>);
+  // The task details use the same key, so the dialog sends no request of its own.
+  expect(usePages).toHaveBeenCalledWith(['branch-operations','user','workspace','task'],'tasks/task/branches');
+  expect(screen.queryByRole('note')).toBeNull();
+  own=[merged,branch('open')];
+  view.rerender(<BranchNameDialog {...props}/>);
+  expect(screen.getByRole('note').textContent).toContain('This task already has a branch that is not merged');
+  expect(screen.getByRole('note').textContent).toContain('fix/open');
+  expect(screen.getByRole('note').textContent).not.toContain('fix/merged');
+  own=[branch('open'),branch('second',{pull_request:{state:'open'}})];
+  view.rerender(<BranchNameDialog {...props}/>);
+  expect(screen.getByRole('note').textContent).toContain('This task already has 2 branches that are not merged');
+  fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/third'}});
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(false);
+});

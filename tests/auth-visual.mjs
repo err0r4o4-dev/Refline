@@ -120,8 +120,11 @@ const send=(method,params={})=>new Promise((resolve,reject)=>{
   requests.set(requestId,{resolve:value=>{clearTimeout(timeout);resolve(value);},reject:error=>{clearTimeout(timeout);reject(error);}});
   socket.send(JSON.stringify({id:requestId,method,params}));
 });
-const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});assert(!result.exceptionDetails,'Browser evaluation failed');return result.result.value;};
-const waitFor=async expression=>{for(let i=0;i<100;i++){if(await evaluate(`Boolean(${expression})`))return;await delay(100);}throw Error('Browser condition timed out: '+expression);};
+const run=expression=>send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+const failure=result=>result.exceptionDetails&&(result.exceptionDetails.exception?.description??result.exceptionDetails.text);
+const evaluate=async expression=>{const result=await run(expression);assert(!result.exceptionDetails,`Browser evaluation failed: ${failure(result)}`);return result.result.value;};
+// A new document has no body until the parser reaches it, so an expression that throws is not ready yet.
+const waitFor=async expression=>{let last;for(let i=0;i<100;i++){const result=await run(`Boolean(${expression})`);last=failure(result);if(!last&&result.result.value)return;await delay(100);}throw Error(`Browser condition timed out: ${expression}${last?` (${last})`:''}`);};
 // The UI applies a preference before the API stores it, so wait on the fixture itself.
 const persisted=async theme=>{for(let i=0;i<100&&profile.theme!==theme;i++)await delay(100);assert.equal(profile.theme,theme);};
 const screenshot=async name=>{const image=await send('Page.captureScreenshot',{format:'png'});await writeFile(join(output,name+'.png'),Buffer.from(image.data,'base64'));};

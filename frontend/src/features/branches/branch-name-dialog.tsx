@@ -17,6 +17,7 @@ import { type Task } from '../tasks/task-model';
 import { answerLost } from './app-approval';
 import { BranchArt,type ArtState } from './branch-drawing';
 import { BranchOperationCard,type BranchCreate,type BranchOperation } from './branch-operation';
+import { branchGroup } from './branch-state';
 
 export type SuggestionInput=components['schemas']['BranchSuggestionCreate'];
 export type Suggestion=components['schemas']['BranchSuggestion'];
@@ -47,6 +48,9 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
   const choices=repositories.items.filter(repo=>repo.state==='active');
   const selected=choices.find(repo=>repo.id===repository);
   const branches=usePages<components['schemas']['RemoteBranch']>(['remote-branches',userId,repository,''],`repositories/${repository}/remote-branches`,!!selected);
+  // The task details behind this dialog read the same query. Without an answer there is no warning, because creation does not depend on it.
+  const own=usePages<BranchOperation>(['branch-operations',userId,task.workspace_id,task.id],`tasks/${task.id}/branches`);
+  const unmerged=own.items.filter(branch=>branchGroup(branch)==='open');
   const base=baseChoice??selected?.default_branch??'';
   const baseAvailable=!!selected&&!branches.isPending&&!branches.error&&branches.items.some(branch=>branch.name===base);
   const valid=validName(name);
@@ -97,6 +101,11 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
   </Dialog>;
   return <Dialog title={t('branchDlg.title',{id:task.display_id})} busy={busy} onDismiss={guard.dismiss}>
     <BranchArt state={valid&&!nameTaken?'planned':'empty'} name={name} base={base}/>
+    {unmerged.length>0&&<div role="note" className="detail-note branch-warning">
+      <strong>{t(unmerged.length===1?'branchDlg.unmerged.one':'branchDlg.unmerged.many',{count:unmerged.length})}</strong>
+      <ul>{unmerged.map(branch=><li key={branch.id}><code>{branch.branch_name}</code></li>)}</ul>
+      <p>{t('branchDlg.unmergedHint')}</p>
+    </div>}
     <fieldset disabled={busy} className="task-form-fields">
       <label htmlFor="branch-repository">{t('branchDlg.repository')}</label>
       <select id="branch-repository" value={repository} onChange={event=>{setRepository(event.target.value);setBaseChoice(null);setNotice('');}}>

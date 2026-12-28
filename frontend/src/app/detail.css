@@ -15,6 +15,9 @@
 .detail-body .task-description { margin: 6px 0 16px; }
 .task-description { white-space: pre-wrap; color: var(--text-muted); }
 .detail-note { display: grid; justify-items: start; gap: 8px; margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-muted); font-size: .93rem; }
+.branch-warning strong { color: var(--warning); font-weight: 550; }
+.branch-warning ul { display: grid; gap: 4px; min-width: 0; }
+.branch-warning code { overflow-wrap: anywhere; }
 .detail-properties { display: grid; gap: 4px; }
 .detail-properties > div { display: grid; grid-template-columns: min(118px, 45%) minmax(0, 1fr); align-items: center; gap: 10px; min-height: 34px; }
 .detail-properties :is(dt, dd) { display: flex; align-items: center; gap: 10px; min-width: 0; }
