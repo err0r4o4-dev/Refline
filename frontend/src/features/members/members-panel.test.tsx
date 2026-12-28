@@ -89,7 +89,7 @@ it('synchronizes once when an owner opens the members of a GitHub-managed worksp
   const panel = renderSync('owner', true);
   await waitFor(() => expect(panel.syncs()).toEqual([{ method: 'POST', path: `${syncPath}?if_stale=true` }]));
   await waitFor(() => expect(panel.lists().length).toBe(2)); // the list is read again after a real import
-  expect(await screen.findByText('Members synchronized.')).toBeTruthy();
+  expect(await screen.findByText('Members have been synchronized.')).toBeTruthy();
 });
 
 it('does not synchronize again when the panel renders again', async () => {
@@ -97,7 +97,7 @@ it('does not synchronize again when the panel renders again', async () => {
   await waitFor(() => expect(panel.syncs().length).toBe(1));
   panel.rerender();
   panel.rerender();
-  await screen.findByText('Members synchronized.');
+  await screen.findByText('Members have been synchronized.');
   expect(panel.syncs().length).toBe(1);
 });
 
@@ -110,8 +110,8 @@ it.each([['member', true], ['viewer', true], ['owner', false], ['admin', false]]
 it('says nothing about a synchronization that was skipped because the roster is current', async () => {
   const panel = renderSync('owner', true, [() => Response.json({ synced: true, skipped: true })]);
   await waitFor(() => expect(panel.syncs().length).toBe(1));
-  await waitFor(() => expect(screen.queryByText('Syncing members…')).toBeNull());
-  expect(screen.queryByText('Members synchronized.')).toBeNull();
+  await waitFor(() => expect(screen.queryByText('Synchronizing members…')).toBeNull());
+  expect(screen.queryByText('Members have been synchronized.')).toBeNull();
   expect(panel.lists().length).toBe(1);
 });
 
@@ -119,19 +119,19 @@ it('shows progress while the import runs and never offers a Sync members button'
   let finish: (response: Response) => void = () => {};
   const pending = new Promise<Response>(resolve => { finish = resolve; });
   renderSync('owner', true, [() => pending]);
-  expect(await screen.findByText('Syncing members…')).toBeTruthy();
+  expect(await screen.findByText('Synchronizing members…')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Sync members' })).toBeNull();
   finish(Response.json({ synced: true }));
-  await screen.findByText('Members synchronized.');
+  await screen.findByText('Members have been synchronized.');
   expect(screen.queryByRole('button', { name: 'Sync members' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Try sync again' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Retry synchronization' })).toBeNull();
 });
 
 it('shows the failure and a retry that always synchronizes', async () => {
   const panel = renderSync('owner', true, [() => Response.json({ code: 'provider_unavailable', message: 'GitHub is unavailable' }, { status: 502 }), () => Response.json({ synced: true })]);
   expect(await screen.findByText('GitHub is unavailable')).toBeTruthy();
-  fireEvent.click(await screen.findByRole('button', { name: 'Try sync again' }));
-  await screen.findByText('Members synchronized.');
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry synchronization' }));
+  await screen.findByText('Members have been synchronized.');
   expect(panel.syncs()).toEqual([{ method: 'POST', path: `${syncPath}?if_stale=true` }, { method: 'POST', path: syncPath }]);
-  expect(screen.queryByRole('button', { name: 'Try sync again' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Retry synchronization' })).toBeNull();
 });

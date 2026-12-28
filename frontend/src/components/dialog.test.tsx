@@ -22,11 +22,11 @@ it.each([['Escape',escape],['the close button',()=>fireEvent.click(screen.getByR
   render(<Form dirty/>);
   dismiss();
   expect(onClose).not.toHaveBeenCalled();
-  expect(screen.getByRole('alert').textContent).toBe('Discard unsaved changes?');
-  fireEvent.click(screen.getByRole('button',{name:'Keep editing'}));
+  expect(screen.getByRole('alert').textContent).toBe('Do you want to discard your unsaved changes?');
+  fireEvent.click(screen.getByRole('button',{name:'Continue editing'}));
   expect(screen.queryByRole('alert')).toBeNull();
   dismiss();
-  fireEvent.click(screen.getByRole('button',{name:'Discard'}));
+  fireEvent.click(screen.getByRole('button',{name:'Discard changes'}));
   expect(onClose).toHaveBeenCalledOnce();
 });
 
@@ -34,15 +34,15 @@ it('keeps asking when Escape is pressed again',()=>{
   render(<Form dirty/>);
   expect(escape()).toBe(false);escape();
   expect(onClose).not.toHaveBeenCalled();
-  expect(screen.getByRole('button',{name:'Keep editing'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Continue editing'})).toBeTruthy();
 });
 
 it('returns the focus to the field that had it',()=>{
   render(<Form dirty/>);
   screen.getByLabelText('Field').focus();
   escape();
-  expect(document.activeElement).toBe(screen.getByRole('button',{name:'Keep editing'}));
-  fireEvent.click(screen.getByRole('button',{name:'Keep editing'}));
+  expect(document.activeElement).toBe(screen.getByRole('button',{name:'Continue editing'}));
+  fireEvent.click(screen.getByRole('button',{name:'Continue editing'}));
   expect(document.activeElement).toBe(screen.getByLabelText('Field'));
 });
 

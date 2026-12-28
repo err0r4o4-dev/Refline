@@ -41,7 +41,7 @@ it('asks for a branch name again with the new token after the session rotated',a
   Object.defineProperty(HTMLDialogElement.prototype,'close',{configurable:true,value:function(this:HTMLDialogElement){this.removeAttribute('open');}});
   fireEvent.click(await open(true));
   fireEvent.click(await screen.findByRole('button',{name:'Create branch'}));
-  const generate=await screen.findByRole<HTMLButtonElement>('button',{name:'Generate'});
+  const generate=await screen.findByRole<HTMLButtonElement>('button',{name:'Generate name'});
   await waitFor(()=>expect(generate.disabled).toBe(false));
   fireEvent.click(generate);
   await waitFor(()=>expect(tokens).toEqual(['csrf','rotated']));
@@ -174,7 +174,7 @@ describe('branch line',()=>{
     const card=await open(false);
     await line(card);
     expect(within(card).getByText('CI passed')).toBeTruthy();
-    expect(within(card).getByRole('button',{name:'Move to Done'})).toBeTruthy();
+    expect(within(card).getByRole('button',{name:'Move to Completed'})).toBeTruthy();
   });
 
   it('does not request the branches for the Archived view',async()=>{
@@ -197,7 +197,7 @@ describe('list groups',()=>{
     fireEvent.click(screen.getByRole('button',{name:'List'}));
     const titles=(name:string)=>within(screen.getByRole('region',{name})).getAllByRole('button',{name:/^Open REF/}).map(button=>button.textContent);
     expect(titles('To do')).toEqual(['Test-4','Test-3','Test-1']);
-    expect(titles('Done')).toEqual(['Test-2']);
+    expect(titles('Completed')).toEqual(['Test-2']);
     expect(screen.queryByRole('region',{name:'In progress'})).toBeNull();
     fireEvent.change(screen.getByRole('combobox',{name:'Sort tasks'}),{target:{value:'priority'}});
     expect(titles('To do')).toEqual(['Test-3','Test-4','Test-1']);
@@ -628,7 +628,7 @@ describe('refresh',()=>{
     fireEvent.dragEnd(card());
     list=()=>page([{...task,status:'done',version:2}]);
     await wait(30_000);
-    expect(column('Done').getByRole('button',{name:/^Open REF-001/})).toBeTruthy();
+    expect(column('Completed').getByRole('button',{name:/^Open REF-001/})).toBeTruthy();
   });
 
   it('still loads the first list when a dialog opens meanwhile',async()=>{
@@ -759,7 +759,7 @@ describe('refresh',()=>{
     drag();
     await wait(5000);
     const saving=later();change=()=>saving.promise;
-    fireEvent.drop(screen.getByRole('region',{name:'Done'}));
+    fireEvent.drop(screen.getByRole('region',{name:'Completed'}));
     await wait(5000);
     expect(requests()).toBe(1);
     await act(async()=>{saving.resolve({body:{...task,status:'done',version:2}});});

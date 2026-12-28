@@ -28,6 +28,17 @@ function validName(name:string) {
   return !!name&&name.length<=128&&safeName.test(name)&&name!=='head'&&!name.startsWith('refs/');
 }
 
+function rememberExcluded(previous:string[],extra:(string|undefined)[]){
+  const next=[...previous];
+  for(const item of extra){
+    if(!item||!validName(item))continue;
+    const index=next.indexOf(item);
+    if(index!==-1)next.splice(index,1);
+    next.push(item);
+  }
+  return next.slice(-20);
+}
+
 export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,onGenerate,onCreate,onRefresh}:{task:Task;repositories:Options<Repository>;userId:string;busy:boolean;error:Error|null;onDismiss:()=>void;onGenerate:(input:SuggestionInput)=>Promise<Suggestion>|void;onCreate:(input:BranchCreate,key:string)=>Promise<BranchOperation>;onRefresh:(id:string)=>Promise<BranchOperation>}) {
   const t=useT();
   const [repository,setRepository]=useState(task.repository_id);
@@ -37,6 +48,7 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
   const [name,setName]=useState(prefix);
   const guard=useDiscardGuard(!!name&&name!==prefix,onDismiss);
   const [suggestion,setSuggestion]=useState<Suggestion|null>(null);
+  const [excluded,setExcluded]=useState<string[]>([]);
   const [notice,setNotice]=useState('');
   const [review,setReview]=useState<{input:BranchCreate;key:string;repository:string}|null>(null);
   const [operation,setOperation]=useState<BranchOperation|null>(null);
@@ -60,9 +72,15 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
     if(!selected||!baseAvailable||pending.current)return;
     pending.current=true;
     setNotice('');
+    const excludeNames=rememberExcluded(excluded,[taken?.repository===selected.id?taken.name:undefined,name]);
+    if(excludeNames.length!==excluded.length||excludeNames.some((item,index)=>item!==excluded[index]))setExcluded(excludeNames);
     try {
-      const result=await onGenerate({repository_id:selected.id,base_branch:base,...(type?{type}:{})});
-      if(result){setName(result.branch_name);setSuggestion(result);}
+      const result=await onGenerate({repository_id:selected.id,base_branch:base,...(type?{type}:{}),...(excludeNames.length?{exclude_names:excludeNames}:{})});
+      if(result){
+        setName(result.branch_name);
+        setSuggestion(result);
+        setExcluded(previous=>rememberExcluded(previous,[...excludeNames,result.branch_name]));
+      }
     } catch { /* The mutation provides an actionable error. Preserve any manual draft. */ }
     finally {pending.current=false;}
   }

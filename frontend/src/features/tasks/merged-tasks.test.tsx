@@ -46,18 +46,18 @@ async function start({role='owner',mine=false}:{role?:'owner'|'viewer';mine?:boo
 }
 const column=(name:string)=>within(screen.getByRole('region',{name}));
 const status=()=>screen.getByRole<HTMLSelectElement>('combobox',{name:'Status of REF-001'});
-const doneButton=()=>screen.queryByRole('button',{name:'Move to Done'});
+const doneButton=()=>screen.queryByRole('button',{name:'Move to Completed'});
 
 it('shows Merged between In progress and Done everywhere',async()=>{
   await start();
-  const names=['To do','In progress','Merged','Done'];
+  const names=['To do','In progress','Merged','Completed'];
   expect([...document.querySelectorAll('.task-column h2')].map(item=>item.textContent)).toEqual(names);
   expect([...status().options].map(item=>item.text)).toEqual(names);
-  expect(within(screen.getByRole('group',{name:'Board status'})).getAllByRole('button').map(item=>item.textContent)).toEqual(['To do0','In progress0','Merged1','Done0']);
+  expect(within(screen.getByRole('group',{name:'Board status'})).getAllByRole('button').map(item=>item.textContent)).toEqual(['To do0','In progress0','Merged1','Completed0']);
   expect(column('Merged').getByText('Login')).toBeTruthy();
 });
 
-it.each([['waiting','Waiting for CI',false],['failed','CI failed',true],['none','No CI',true],['unavailable','CI result unavailable',true],['passed','CI passed',true]] as const)('shows the CI state %s and when Done is offered',async(state,text,offered)=>{
+it.each([['waiting','Awaiting CI',false],['failed','CI failed',true],['none','No CI',true],['unavailable','CI result unavailable',true],['passed','CI passed',true]] as const)('shows the CI state %s and when Done is offered',async(state,text,offered)=>{
   tasks=[task({merge_checks:state})];
   await start();
   expect(column('Merged').getByText(text)).toBeTruthy();
@@ -79,12 +79,12 @@ it('asks before failed work moves to Done and keeps it after a cancel',async()=>
   tasks=[task({merge_checks:'failed'})];
   await start();
   fireEvent.click(doneButton()!);
-  expect(screen.getByRole('dialog',{name:'Move to Done before CI passes?'})).toBeTruthy();
+  expect(screen.getByRole('dialog',{name:'Do you want to move this task to Completed before CI passes?'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(calls('PATCH','tasks/task')).toHaveLength(0);
   fireEvent.click(doneButton()!);
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Move to Done'}));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Move to Completed'}));
   await wait(0);
   expect(calls('PATCH','tasks/task').map(([,options])=>JSON.parse(String(options?.body)))).toEqual([{version:3,status:'done',before_task_id:null}]);
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -93,14 +93,14 @@ it('asks before failed work moves to Done and keeps it after a cancel',async()=>
 it('asks for the status menu, a drag and the task form too',async()=>{
   await start();
   fireEvent.change(status(),{target:{value:'done'}});
-  expect(screen.getByRole('dialog',{name:'Move to Done before CI passes?'})).toBeTruthy();
+  expect(screen.getByRole('dialog',{name:'Do you want to move this task to Completed before CI passes?'})).toBeTruthy();
   expect(status().value).toBe('merged');
   fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
 
   const card=document.querySelector<HTMLElement>('.task-card')!;
   fireEvent.dragStart(card,{dataTransfer:{setData:vi.fn()}});
-  fireEvent.drop(screen.getByRole('region',{name:'Done'}));
-  expect(screen.getByRole('dialog',{name:'Move to Done before CI passes?'})).toBeTruthy();
+  fireEvent.drop(screen.getByRole('region',{name:'Completed'}));
+  expect(screen.getByRole('dialog',{name:'Do you want to move this task to Completed before CI passes?'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
 
   fireEvent.click(screen.getByRole('button',{name:/^Open REF-001/}));
@@ -109,7 +109,7 @@ it('asks for the status menu, a drag and the task form too',async()=>{
   fireEvent.click(screen.getByRole('button',{name:'Save changes'}));
   await wait(0);
   expect(calls('PATCH','tasks/task')).toHaveLength(0);
-  fireEvent.click(within(screen.getByRole('dialog',{name:'Move to Done before CI passes?'})).getByRole('button',{name:'Move to Done'}));
+  fireEvent.click(within(screen.getByRole('dialog',{name:'Do you want to move this task to Completed before CI passes?'})).getByRole('button',{name:'Move to Completed'}));
   await wait(0);
   expect(calls('PATCH','tasks/task')).toHaveLength(1);
 });
@@ -124,7 +124,7 @@ it('keeps the typed text when CI moves the task during an edit',async()=>{
   await wait(0);await wait(0);
   const dialog=within(screen.getByRole('dialog'));
   expect(dialog.getByLabelText<HTMLTextAreaElement>('Description').value).toBe('Typed for a long time');
-  expect(dialog.getByRole('alert').textContent).toContain('Your changes are kept');
+  expect(dialog.getByRole('alert').textContent).toContain('Your changes have been kept');
   // Untouched fields follow the task, so saving again does not undo the automatic move.
   expect(dialog.getByLabelText<HTMLSelectElement>('Status').value).toBe('done');
   fireEvent.click(dialog.getByRole('button',{name:'Save changes'}));
@@ -155,7 +155,7 @@ it('checks CI while a merged task waits and refreshes the list after a change',a
   await wait(30_000);
   expect(checks()).toBe(3);
   expect(lists()).toBeGreaterThan(before);
-  expect(column('Done').getByText('Login')).toBeTruthy();
+  expect(column('Completed').getByText('Login')).toBeTruthy();
   await wait(90_000);
   expect(checks()).toBe(3);
 });
@@ -181,7 +181,7 @@ it('looks for the first commit of a branch and shows it with the moved task',asy
   changed=true;tasks=[task({status:'in_progress',merge_checks:null,version:4})];branches=[{...branch,has_commits:true}];
   await wait(30_000);
   expect(checks()).toBe(3);
-  expect(column('In progress').getByText('Has commits').getAttribute('data-tone')).toBe('open');
+  expect(column('In progress').getByText('In development').getAttribute('data-tone')).toBe('open');
   await wait(90_000);
   expect(checks()).toBe(3);
 });
@@ -201,7 +201,7 @@ it('looks for the first commit from Overview, but not for a viewer',async()=>{
   expect(checks()).toBe(1);
   branches=[{...branch,has_commits:true}];
   await wait(31_000);
-  expect(screen.getByText('Has commits')).toBeTruthy();
+  expect(screen.getByText('In development')).toBeTruthy();
   const after=checks();
   await wait(90_000);
   expect(checks()).toBe(after);
@@ -211,7 +211,7 @@ it('shows a new pull request on Overview without a reload',async()=>{
   tasks=[task({status:'in_progress',merge_checks:null})];branches=[{...branch,has_commits:true}];
   render(<QueryClientProvider client={new QueryClient()}><OverviewPanel {...props} role="viewer"/></QueryClientProvider>);
   await wait(0);await wait(0);
-  expect(screen.getByText('Has commits')).toBeTruthy();
+  expect(screen.getByText('In development')).toBeTruthy();
   branches=[{...branch,has_commits:true,pull_request:{number:7,state:'open',merged_at:null}}];
   tasks=[task({status:'merged',merge_checks:null})];
   await wait(31_000);
@@ -251,7 +251,7 @@ it('counts merged tasks as open work',async()=>{
   tasks=[task()];
   await start({mine:true});
   expect(screen.getByText('Login')).toBeTruthy();
-  expect(screen.getByText('Waiting for CI')).toBeTruthy();
+  expect(screen.getByText('Awaiting CI')).toBeTruthy();
   cleanup();
   render(<QueryClientProvider client={new QueryClient()}><OverviewPanel {...props} role="owner"/></QueryClientProvider>);
   await wait(0);await wait(0);

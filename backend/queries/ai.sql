@@ -29,3 +29,18 @@ SELECT
 -- name: InsertBranchSuggestion :one
 INSERT INTO branch_suggestions (id, workspace_id, task_id, repository_id, base_branch, branch_name, model, created_by)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *;
+
+-- name: ListTaskUsedBranchNames :many
+SELECT used.branch_name
+FROM (
+    SELECT bs.branch_name, bs.created_at AS seen_at
+    FROM branch_suggestions AS bs
+    WHERE bs.workspace_id = sqlc.arg(workspace_id) AND bs.task_id = sqlc.arg(task_id)
+    UNION ALL
+    SELECT b.branch_name, b.created_at AS seen_at
+    FROM branches AS b
+    WHERE b.workspace_id = sqlc.arg(workspace_id) AND b.task_id = sqlc.arg(task_id)
+) AS used
+GROUP BY used.branch_name
+ORDER BY max(used.seen_at) DESC, used.branch_name ASC
+LIMIT 25;

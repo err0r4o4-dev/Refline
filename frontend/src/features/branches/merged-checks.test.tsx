@@ -67,7 +67,7 @@ it('follows slow CI until it finishes, however long ago the merge was',async()=>
   await show(ci('running'),ci('failed'));
   expect(screen.queryByRole('button')).toBeNull();
   await pass(10_050);
-  expect(screen.getByText('CI failed: 1 of 1.')).toBeTruthy();
+  expect(screen.getByText('CI failed: 1 of 1 checks.')).toBeTruthy();
 });
 
 it('keeps the last result after a failed reading and continues by itself',async()=>{
@@ -83,7 +83,7 @@ it('keeps the last result after a failed reading and continues by itself',async(
 it('leads to the approval page when the App may not read CI',async()=>{
   await show(ci('unavailable',true));
   await pass(50);
-  expect(screen.getByText('Could not read the CI result. Check it on GitHub.')).toBeTruthy();
+  expect(screen.getByText('Unable to read the CI result. Please check it on GitHub.')).toBeTruthy();
   expect(screen.getByRole('link',{name:'Open approval page on GitHub'})).toBeTruthy();
 });
 
@@ -163,7 +163,7 @@ async function showCard(canWrite:boolean,onMerge=vi.fn()) {
 it('offers a new pull request when a merged branch has new commits',async()=>{
   unmerged=newCommits(2);
   const onMerge=await showCard(true);
-  expect(screen.getByText('2 new commits are not merged yet.')).toBeTruthy();
+  expect(screen.getByText('2 new commits have not been merged.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Open new pull request'}));
   expect(onMerge).toHaveBeenCalledOnce();
 });
@@ -171,7 +171,7 @@ it('offers a new pull request when a merged branch has new commits',async()=>{
 it('shows new commits of a merged branch to a viewer without offering a pull request',async()=>{
   unmerged=newCommits(1);
   await showCard(false);
-  expect(screen.getByText('1 new commit is not merged yet.')).toBeTruthy();
+  expect(screen.getByText('1 new commit has not been merged.')).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Open new pull request'})).toBeNull();
   expect(screen.getByRole('button',{name:'View changes'})).toBeTruthy();
 });
@@ -185,6 +185,6 @@ it('offers no new pull request when everything is merged',async()=>{
 it('shows new commits when the merge commit is unknown',async()=>{
   unmerged=newCommits(1);
   await show(null);
-  expect(screen.getByText('1 new commit is not merged yet.')).toBeTruthy();
+  expect(screen.getByText('1 new commit has not been merged.')).toBeTruthy();
   expect(screen.queryByText('CI on develop after the merge')).toBeNull();
 });
