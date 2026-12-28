@@ -59,6 +59,7 @@ type Branch struct {
 	Restoring          bool
 	HasCommits         bool
 	CommitsCheckedAt   pgtype.Timestamptz
+	MergedAt           pgtype.Timestamptz
 }
 
 type BranchAction struct {

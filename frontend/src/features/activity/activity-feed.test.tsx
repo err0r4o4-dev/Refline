@@ -27,6 +27,11 @@ it('names a workspace change and shows the old and new value',()=>{
   expect(screen.getByText('One to Two')).toBeTruthy();
 });
 
+it('describes a branch that someone deleted on GitHub',()=>{
+  render(<ActivityItem item={item('branch.deleted_on_github',{branch_name:'fix/001-login'})} members={[]}/>);
+  expect(screen.getByText('no longer has a branch')).toBeTruthy();
+});
+
 it('keeps unsuccessful outcomes visible in the compact Overview feed',()=>{
   render(<ActivityItem item={{...item('repository.connected'),outcome:'failure'}} members={[]} compactAt={Date.parse('2026-12-25')}/>);
   expect(screen.getByText('Failed')).toBeTruthy();

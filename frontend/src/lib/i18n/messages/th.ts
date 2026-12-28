@@ -406,6 +406,7 @@ export const th:Record<MessageKey,string>={
   'action.branch.merge_failed':'merge branch ไม่สำเร็จ',
   'action.branch.deleted':'ลบ branch ที่ merge แล้ว',
   'action.branch.deleted_unmerged':'ลบ branch ที่ยังไม่ได้ merge',
+  'action.branch.deleted_on_github':'ไม่มี branch นี้แล้ว',
   'action.branch.delete_failed':'ลบ branch ไม่สำเร็จ',
   'action.branch.restored':'กู้คืน branch ที่ถูกลบ',
   'action.branch.restore_failed':'กู้คืน branch ไม่สำเร็จ',

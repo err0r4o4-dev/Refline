@@ -1,5 +1,5 @@
 import { describe,expect,it } from 'vitest';
-import { awaitsCommits,branchGroup,branchState,branchSteps,isLive,joinBranches,mainBranch } from './branch-state';
+import { awaitsGitHub,branchGroup,branchState,branchSteps,isLive,joinBranches,mainBranch } from './branch-state';
 import type { BranchOperation } from './branch-operation';
 
 type Pull=NonNullable<BranchOperation['pull_request']>;
@@ -30,10 +30,21 @@ it('turns blue with the first commit and leaves later states to the pull request
   expect(branchState(branch({has_commits:true,pull_request:pull('merged')}))).toEqual({tone:'merged',key:'branchState.merged'});
 });
 
-it('waits for commits only where a first one can still appear',()=>{
-  expect(awaitsCommits(branch())).toBe(true);
-  expect(awaitsCommits(branch({pull_request:pull('open')}))).toBe(true);
-  for(const change of [{has_commits:true},{task_archived:true},{deleted_at:day(21)},{status:'unknown'},{pull_request:pull('merged')}] as const)expect(awaitsCommits(branch(change))).toBe(false);
+it('treats a merge without a pull request as merged, unless a pull request is open',()=>{
+  const direct={has_commits:true,merged_at:day(21)};
+  expect(branchState(branch(direct))).toEqual({tone:'merged',key:'branchState.merged'});
+  expect(branchState(branch({...direct,pull_request:pull('closed')}))).toEqual({tone:'merged',key:'branchState.merged'});
+  expect(branchState(branch({...direct,pull_request:pull('open')}))).toEqual({tone:'open',key:'branchState.open',number:7});
+  expect(branchGroup(branch(direct))).toBe('merged');
+  expect(branchGroup(branch({...direct,pull_request:pull('open')}))).toBe('open');
+  expect(branchGroup(branch({...direct,deleted_at:day(22)}))).toBe('deleted');
+  expect(branchSteps(branch(direct)).map(step=>step.id)).toEqual(['base','branch','merged']);
+  expect(mainBranch([branch(direct)],true)).toBeNull();
+});
+
+it('keeps asking GitHub about every branch that can still change there',()=>{
+  for(const change of [{},{has_commits:true},{pull_request:pull('open')},{has_commits:true,merged_at:day(21)}] as const)expect(awaitsGitHub(branch(change))).toBe(true);
+  for(const change of [{task_archived:true},{deleted_at:day(21)},{status:'unknown'},{pull_request:pull('merged')}] as const)expect(awaitsGitHub(branch(change))).toBe(false);
 });
 
 it('counts a branch as live only while GitHub has it',()=>{

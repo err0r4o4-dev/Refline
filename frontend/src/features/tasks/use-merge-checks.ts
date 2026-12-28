@@ -6,8 +6,8 @@ import { api,withCurrentSession,type Profile } from '../auth/api';
 type MergeCheckRun=components['schemas']['MergeCheckRun'];
 const interval=30_000;
 
-// Asks the server to look on GitHub for finished CI, in case a report is missing, and for the first commit of a branch,
-// which nothing reports. It repeats while something waits.
+// Asks the server to look on GitHub for finished CI, in case a report is missing, and for commits, merges
+// without a pull request and deletions of branches, which nothing reports. It repeats while something waits.
 export function useMergeChecks({workspaceId,profile,onProfile,waiting,enabled,onChanged}:{workspaceId:string;profile:Profile;onProfile:(profile:Profile)=>void;waiting:boolean;enabled:boolean;onChanged:()=>void}) {
   // The earliest time of the next check. It outlives a pause, so opening and closing a dialog adds no requests.
   const next=useRef<{workspaceId:string;at:number}|null>(null);

@@ -406,6 +406,7 @@ export const en={
   'action.branch.merge_failed':'was unable to merge a branch',
   'action.branch.deleted':'deleted a merged branch',
   'action.branch.deleted_unmerged':'deleted an unmerged branch',
+  'action.branch.deleted_on_github':'no longer has a branch',
   'action.branch.delete_failed':'was unable to delete a branch',
   'action.branch.restored':'restored a deleted branch',
   'action.branch.restore_failed':'was unable to restore a branch',

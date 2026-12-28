@@ -12,7 +12,7 @@ import type { MessageKey } from '@/lib/i18n/messages/en';
 import { usePages } from '@/lib/use-pages';
 import { api,type Member,type Repository } from '../auth/api';
 import { formatTimestamp } from '../tasks/task-model';
-import { branchGroup,branchState,branchSteps,byNewest,type BranchStep } from './branch-state';
+import { branchGroup,branchState,branchSteps,byNewest,isMerged,mergedAt,type BranchStep } from './branch-state';
 import { BranchGlyph } from './branch-drawing';
 import { githubURL } from './github-url';
 import { MergedChecks } from './merged-checks';
@@ -33,7 +33,7 @@ export function switchCommand(branch:BranchOperation) {
   return `git fetch origin\ngit switch ${name}`;
 }
 
-export function mergeable(branch:BranchOperation) {return branch.status==='created'&&!branch.deleted_at&&branch.pull_request?.state!=='merged';}
+export function mergeable(branch:BranchOperation) {return branch.status==='created'&&!branch.deleted_at&&!isMerged(branch);}
 
 // GitHub has the final say. An open pull request must be closed there first, and an archived task restored here.
 function deletable(branch:BranchOperation) {return branch.status==='created'&&!branch.deleted_at&&!branch.task_archived&&branch.pull_request?.state!=='open';}
@@ -50,7 +50,7 @@ export function BranchMainActions({branch,canWrite,onMerge,compact=false}:{branc
   const [copyFailed,setCopyFailed]=useState(false);
   const link=githubLink(branch);
   // A merged branch is finished, so there is nothing left to check out.
-  const command=branch.pull_request?.state==='merged'?null:switchCommand(branch);
+  const command=isMerged(branch)?null:switchCommand(branch);
   async function copy(){
     if(!command)return;
     try{await navigator.clipboard.writeText(command);setCopyFailed(false);setNotice(t('branchOp.switchCopied'));}
@@ -77,7 +77,9 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
   const canRestore=!!onRestore&&canWrite&&restorable(branch);
   const context=repository??link?.pathname.split('/').slice(1,3).join('/')??t('repo.unavailable');
   const pull=branch.pull_request;
-  const merged=pull?.state==='merged';
+  const merged=isMerged(branch);
+  // CI and new commits after a merge are known only through its pull request.
+  const showChecks=pull?.state==='merged'&&!!userId;
   // A merged branch is finished, so there is nothing left to check out.
   const command=merged?null:switchCommand(branch);
   const pullLink=githubURL(pull?.html_url);
@@ -97,7 +99,7 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
     base:()=><><b>{t('steps.base',{base:branch.base_branch})}</b><p>{by(branch.created_at,context)}</p></>,
     branch:()=><><code>{branch.branch_name}</code>{creator&&<p>{t('branchOp.createdBy',{name:creator})}</p>}</>,
     pull:()=><><b>{t('steps.pull')}</b> {pullChip}</>,
-    merged:()=><><b>{t('steps.merged',{base:branch.base_branch})}</b><p>{by(pull?.merged_at,mergedBy)}</p></>,
+    merged:()=><><b>{t('steps.merged',{base:branch.base_branch})}</b><p>{by(mergedAt(branch),mergedBy)}</p></>,
     next:()=><><b>{t('steps.next',{base:branch.base_branch})}</b><p>{t(pull?.state==='open'?'steps.nextStep':'steps.nextPull')}</p></>,
   };
   const protectedChip=isProtected&&!branch.deleted_at&&<span className="chip" data-tone="accent"><Icon name="lock"/>{t('branches.protected')}</span>;
@@ -122,7 +124,7 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
     </>}
     {steps.length>0&&<>
       {(branch.deleted_at||protectedChip)&&<div className="branch-operation-heading">{branch.deleted_at&&<span className="chip">{t('branchStatus.deleted')}</span>}{protectedChip}</div>}
-      <ol className="branch-steps">{steps.map(step=><li key={step.id} data-tone={step.tone} data-done={step.done||undefined}>{stepText[step.id]()}</li>)}{merged&&userId&&<MergedChecks step branch={branch} userId={userId} canWrite={canWrite} onMerge={onMerge}/>}</ol>
+      <ol className="branch-steps">{steps.map(step=><li key={step.id} data-tone={step.tone} data-done={step.done||undefined}>{stepText[step.id]()}</li>)}{showChecks&&<MergedChecks step branch={branch} userId={userId} canWrite={canWrite} onMerge={onMerge}/>}</ol>
     </>}
     {!taskHref&&!steps.length&&<><div className="branch-operation-heading"><span className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></span>{status}{protectedChip}{pullChip}</div>
     <p className="item-meta">{t('branchOp.meta',{context,base:branch.base_branch})}{creator&&` · ${t('branchOp.createdBy',{name:creator})}`}</p></>}
@@ -131,7 +133,7 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
     {branch.status==='conflict'&&<p className="form-error">{t('branchOp.conflict')}</p>}
     {branch.status==='failed'&&<p className="form-error">{t('branchOp.failed')}</p>}
     {!taskHref&&command&&<><p className="item-meta">{t('branchOp.runLocal')}</p><pre className="branch-command"><code>{command}</code></pre></>}
-    {!steps.length&&merged&&userId&&<MergedChecks branch={branch} userId={userId} canWrite={canWrite} onMerge={onMerge}/>}
+    {!steps.length&&showChecks&&<MergedChecks branch={branch} userId={userId} canWrite={canWrite} onMerge={onMerge}/>}
     {canDelete&&isProtected&&<p id={protectedNote} className="item-meta">{t('deleteBranch.protected')}</p>}
     {canRestore&&!branch.restorable_sha&&<p className="item-meta">{t('restoreBranch.unavailable')}</p>}
     {!taskHref&&actions}

@@ -16,7 +16,7 @@ import { usePages } from '@/lib/use-pages';
 import { api,APIError,withCurrentSession,type Member,type PanelProps,type Repository } from '../auth/api';
 import { BranchNameDialog,type Suggestion,type SuggestionInput } from '../branches/branch-name-dialog';
 import { type BranchCreate,type BranchOperation } from '../branches/branch-operation';
-import { awaitsCommits,joinBranches } from '../branches/branch-state';
+import { awaitsGitHub,joinBranches } from '../branches/branch-state';
 import { DeleteBranchDialog } from '../branches/delete-branch-dialog';
 import { RestoreBranchDialog } from '../branches/restore-branch-dialog';
 import { MergeDialog } from '../branches/merge-dialog';
@@ -117,7 +117,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   // Only an addition to the tasks: its error stays silent, and a task without a match shows nothing.
   const branches=useWorkspaceBranches(workspaceId,profile.user.id,present&&!working&&!covered&&30_000,!inArchive);
   const taskBranches=joinBranches(branches.items),allBranches=branches.isSuccess&&!branches.hasNextPage&&!branches.incomplete;
-  const waiting=tasks.items.some(task=>task.status==='merged'&&!!task.merge_checks&&task.merge_checks!=='passed')||branches.items.some(awaitsCommits);
+  const waiting=tasks.items.some(task=>task.status==='merged'&&!!task.merge_checks&&task.merge_checks!=='passed')||branches.items.some(awaitsGitHub);
   useMergeChecks({workspaceId,profile,onProfile,waiting,enabled:writable&&!inArchive&&present&&!working&&!covered&&tasks.isSuccess&&!tasks.error,onChanged:()=>{for(const queryKey of [key,['branch-operations',profile.user.id,workspaceId]])void client.invalidateQueries({queryKey,refetchType:working?'none':'active'});}});
   // A link can name a task that is not in the loaded pages.
   const active=tasks.items.find(task=>task.id===selected)??linked;

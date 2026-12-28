@@ -283,20 +283,39 @@ func (a *API) ContainsCommit(ctx context.Context, token, owner, repo, head, sha 
 	return false, apperr.ProviderUnavailable
 }
 
-// HasCommits reports whether head has commits that base does not have.
-func (a *API) HasCommits(ctx context.Context, token, owner, repo, base, head string) (bool, error) {
+// BranchProgress reports whether head has commits that base does not have.
+func (a *API) BranchProgress(ctx context.Context, token, owner, repo, base, head string) (repository.BranchProgress, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return repository.BranchProgress{}, err
+	}
+	result, _, err := client.Repositories.CompareCommits(ctx, owner, repo, base, head, &gh.ListOptions{PerPage: 1})
+	if err != nil {
+		return repository.BranchProgress{}, failure(err)
+	}
+	if result.AheadBy == nil {
+		return repository.BranchProgress{}, apperr.ProviderUnavailable
+	}
+	if result.GetAheadBy() > 0 {
+		return repository.BranchProgress{Ahead: true}, nil
+	}
+	return repository.BranchProgress{Head: result.GetMergeBaseCommit().GetSHA()}, nil
+}
+
+// MergedInto reports whether one of the newest 100 commits of base since then is a merge of the commit head. The first
+// parent of a merge is the base itself. A squash, a rebase or a fast-forward leaves no such commit.
+func (a *API) MergedInto(ctx context.Context, token, owner, repo, base, head string, since time.Time) (bool, error) {
 	client, err := a.as(token)
 	if err != nil {
 		return false, err
 	}
-	result, _, err := client.Repositories.CompareCommits(ctx, owner, repo, base, head, &gh.ListOptions{PerPage: 1})
+	commits, _, err := client.Repositories.ListCommits(ctx, owner, repo, &gh.CommitsListOptions{SHA: base, Since: since, ListOptions: gh.ListOptions{PerPage: 100}})
 	if err != nil {
 		return false, failure(err)
 	}
-	if result.AheadBy == nil {
-		return false, apperr.ProviderUnavailable
-	}
-	return result.GetAheadBy() > 0, nil
+	return slices.ContainsFunc(commits, func(commit *gh.RepositoryCommit) bool {
+		return len(commit.Parents) > 1 && slices.ContainsFunc(commit.Parents[1:], func(parent *gh.Commit) bool { return parent.GetSHA() == head })
+	}), nil
 }
 
 // CommitExists reports whether GitHub still has a commit. It can remove one that no branch uses.

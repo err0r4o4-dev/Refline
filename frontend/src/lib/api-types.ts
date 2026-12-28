@@ -1145,6 +1145,8 @@ export interface components {
             remote_sha: string | null;
             /** @description Whether GitHub reported a commit that the base branch does not have. An open page looks for the first one, so false can mean that nobody has looked yet. It stays true afterwards. */
             has_commits: boolean;
+            /** @description When Refline found that the base branch has all commits of the branch without a merged pull request. Null otherwise, and again after new commits. An open pull request takes precedence. */
+            merged_at: string | null;
             html_url: string | null;
             error_code: string | null;
             /**

@@ -79,6 +79,15 @@ it('leaves the branch of an archived task out of Open only when the task is not 
   expect(map([branch({task_id:'unknown'})],'open').rows).toHaveLength(1);
 });
 
+it('ends the line of a merge without a pull request and leaves it out of Open only',()=>{
+  const direct=branch({has_commits:true,merged_at:'2026-12-24T12:00:00Z'});
+  expect(map([direct]).rows).toMatchObject([{end:10/14,state:{tone:'merged',key:'branchState.merged'}}]);
+  expect(map([{...direct,deleted_at:'2026-12-25T12:00:00Z'}]).rows).toHaveLength(1);
+  expect(map([direct],'open').rows).toEqual([]);
+  expect(map([{...direct,merged_at:'2026-12-13T12:00:00Z'}]).rows).toEqual([]);
+  expect(map([{...direct,pull_request:pull('open')}],'open').rows).toMatchObject([{end:null}]);
+});
+
 it('does not count finished branches toward the limit of Open only',()=>{
   const finished=Array.from({length:12},(_,index)=>branch({id:`finished-${index}`,task_archived:true,created_at:'2026-12-24T12:00:00Z'}));
   expect(map([...finished,branch()],'open')).toMatchObject({more:0,rows:[{branch:{id:'branch'}}]});

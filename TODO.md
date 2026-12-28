@@ -283,6 +283,10 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
   - [x] Migration 00021, API, Board, Branches and Overview in English and Thai, with the local gates
   - [ ] Push a commit to a real branch and see the change live
   - [ ] Release in the order migration 00021, API, frontend
+- [ ] Open branches follow GitHub without a pull request event (extends R15): merges without a pull request and deletions. See [ARCHITECTURE.md](docs/ARCHITECTURE.md)
+  - [x] Migration 00022, API and frontend, with the local gates and the database integration suites
+  - [ ] Merge and delete a real branch on GitHub and see the change live
+  - [ ] Release in the order migration 00022, API, frontend
 - [ ] Restore an archived task: list archived tasks and return one to the board, with permission checks and an Activity record (extends R05). See the [design](docs/superpowers/specs/2026-12-26-restore-archived-tasks-design.md) and the [plan](docs/superpowers/plans/2026-12-26-restore-archived-tasks.md)
   - [x] The API lists archived tasks and restores one, with the same access as archiving
   - [x] The board has an Archived view with read-only details and Restore, in English and Thai

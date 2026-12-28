@@ -32,13 +32,14 @@ type Access interface {
 }
 
 type Service struct {
-	pool    *pgxpool.Pool
-	q       *sqlc.Queries
-	access  Access
-	checks  ChecksProvider
-	tokens  TokenSource
-	commits CommitsProvider
-	logger  *slog.Logger
+	pool     *pgxpool.Pool
+	q        *sqlc.Queries
+	access   Access
+	checks   ChecksProvider
+	tokens   TokenSource
+	commits  CommitsProvider
+	branches Branches
+	logger   *slog.Logger
 }
 
 func NewService(pool *pgxpool.Pool, access Access, checks ChecksProvider, logger *slog.Logger) *Service {
@@ -72,10 +73,13 @@ func (s *Service) moves(ctx context.Context, workspace pgtype.UUID) (bool, error
 	return changed, failed
 }
 
+// step is what the first step of evaluate changed. merged marks a new merge, so that the task can move.
+type step struct{ changed, merged bool }
+
 // evaluate moves the task as far as its stored merges allow and reports whether anything changed. Callers may repeat it.
 // The optional first step runs in the same transaction, so a stored result is never left without its move.
 // Other writers lock a branch before its pull requests, so this must not run in their transaction.
-func (s *Service) evaluate(ctx context.Context, workspace, id uuid.UUID, first func(*sqlc.Queries) (bool, error)) (bool, error) {
+func (s *Service) evaluate(ctx context.Context, workspace, id uuid.UUID, first func(*sqlc.Queries) (step, error)) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -87,9 +91,9 @@ func (s *Service) evaluate(ctx context.Context, workspace, id uuid.UUID, first f
 	} else if err != nil {
 		return false, err
 	}
-	changed := false
+	var done step
 	if first != nil {
-		if changed, err = first(q); err != nil {
+		if done, err = first(q); err != nil {
 			return false, err
 		}
 	}
@@ -111,17 +115,17 @@ func (s *Service) evaluate(ctx context.Context, workspace, id uuid.UUID, first f
 		finished = finished && (!merge.MergeChecks.Valid || merge.MergeChecks.String == "passed")
 	}
 	moved := false
-	if marked > 0 && merged {
+	if (marked > 0 || done.merged) && merged {
 		if moved, err = task.MoveBySystem(ctx, q, workspace, id, []string{"todo", "in_progress"}, "merged"); err != nil {
 			return false, err
 		}
 	}
 	if merged && finished && passed {
-		done, err := task.MoveBySystem(ctx, q, workspace, id, []string{"merged"}, "done")
+		completed, err := task.MoveBySystem(ctx, q, workspace, id, []string{"merged"}, "done")
 		if err != nil {
 			return false, err
 		}
-		moved = moved || done
+		moved = moved || completed
 	}
-	return changed || moved, tx.Commit(ctx)
+	return done.changed || moved, tx.Commit(ctx)
 }

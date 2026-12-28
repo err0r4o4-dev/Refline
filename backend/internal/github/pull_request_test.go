@@ -449,13 +449,16 @@ func TestBranchInUse(t *testing.T) {
 	}
 }
 
-func TestHasCommits(t *testing.T) {
-	has := func(status int, body string) (bool, error) {
-		return reply(t, "GET", "/repos/acme/api/compare/main...feature/x", status, body, nil).HasCommits(context.Background(), "token", "acme", "api", "main", "feature/x")
+func TestBranchProgress(t *testing.T) {
+	has := func(status int, body string) (repository.BranchProgress, error) {
+		return reply(t, "GET", "/repos/acme/api/compare/main...feature/x", status, body, nil).BranchProgress(context.Background(), "token", "acme", "api", "main", "feature/x")
 	}
-	for body, want := range map[string]bool{`{"ahead_by":2}`: true, `{"ahead_by":1,"behind_by":4}`: true, `{"ahead_by":0,"behind_by":3}`: false} {
+	ahead := repository.BranchProgress{Ahead: true}
+	// Without commits of its own, the head of the branch is the commit at which both meet.
+	for body, want := range map[string]repository.BranchProgress{`{"ahead_by":2,"merge_base_commit":{"sha":"abc"}}`: ahead, `{"ahead_by":1,"behind_by":4}`: ahead,
+		`{"ahead_by":0,"behind_by":3,"merge_base_commit":{"sha":"abc"}}`: {Head: "abc"}, `{"ahead_by":0}`: {}} {
 		if got, err := has(200, body); err != nil || got != want {
-			t.Errorf("%s = %t, %v", body, got, err)
+			t.Errorf("%s = %+v, %v", body, got, err)
 		}
 	}
 	// A missing count is no evidence that the branch is empty.
@@ -464,5 +467,25 @@ func TestHasCommits(t *testing.T) {
 	}
 	if _, err := has(404, `{}`); !errors.Is(err, apperr.ProviderNotFound) {
 		t.Errorf("without the branch = %v", err)
+	}
+}
+
+func TestMergedInto(t *testing.T) {
+	merged := func(status int, body string) (bool, error) {
+		return reply(t, "GET", "/repos/acme/api/commits", status, body, nil).MergedInto(context.Background(), "token", "acme", "api", "main", "abc", time.Now())
+	}
+	for body, want := range map[string]bool{
+		`[{"sha":"1","parents":[{"sha":"0"},{"sha":"abc"}]}]`: true,
+		// The first parent is the base itself, so the branch only followed it.
+		`[{"sha":"1","parents":[{"sha":"abc"},{"sha":"2"}]}]`: false,
+		`[{"sha":"1","parents":[{"sha":"abc"}]}]`:             false,
+		`[]`: false,
+	} {
+		if got, err := merged(200, body); err != nil || got != want {
+			t.Errorf("%s = %t, %v", body, got, err)
+		}
+	}
+	if _, err := merged(404, `{}`); !errors.Is(err, apperr.ProviderNotFound) {
+		t.Errorf("without the base = %v", err)
 	}
 }

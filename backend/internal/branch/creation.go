@@ -80,11 +80,13 @@ type Operation struct {
 	Status       string    `json:"status"`
 	RemoteSHA    *string   `json:"remote_sha"`
 	HasCommits   bool      `json:"has_commits"`
-	HTMLURL      *string   `json:"html_url"`
-	ErrorCode    *string   `json:"error_code"`
-	CreatedBy    uuid.UUID `json:"created_by"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	// MergedAt is the time at which Refline found a merge without a pull request.
+	MergedAt  *time.Time `json:"merged_at"`
+	HTMLURL   *string    `json:"html_url"`
+	ErrorCode *string    `json:"error_code"`
+	CreatedBy uuid.UUID  `json:"created_by"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 	// PullRequest is the open pull request of the branch, or else a merged one, or else the newest.
 	PullRequest *PullRequestView `json:"pull_request"`
 	DeletedAt   *time.Time       `json:"deleted_at"`
@@ -113,6 +115,10 @@ func branchView(row sqlc.Branch, archived bool, owner, repo string, pulls map[uu
 	}
 	if pull, ok := pulls[row.ID]; ok {
 		item.PullRequest = pullRequestView(pull, owner, repo)
+	}
+	if row.MergedAt.Valid {
+		at := row.MergedAt.Time.UTC()
+		item.MergedAt = &at
 	}
 	if row.DeletedAt.Valid {
 		at := row.DeletedAt.Time.UTC()

@@ -182,8 +182,14 @@ it('looks for the first commit of a branch and shows it with the moved task',asy
   await wait(30_000);
   expect(checks()).toBe(3);
   expect(column('In progress').getByText('In development').getAttribute('data-tone')).toBe('open');
+  // The branch can still be merged or deleted on GitHub.
+  await wait(30_000);
+  expect(checks()).toBe(4);
+  tasks=[task({status:'merged',merge_checks:null,version:5})];branches=[{...branch,has_commits:true,deleted_at:'2026-12-28T00:00:00Z'}];
+  await wait(30_000);
+  const after=checks();
   await wait(90_000);
-  expect(checks()).toBe(3);
+  expect(checks()).toBe(after);
 });
 
 it('looks for the first commit from Overview, but not for a viewer',async()=>{
@@ -202,6 +208,9 @@ it('looks for the first commit from Overview, but not for a viewer',async()=>{
   branches=[{...branch,has_commits:true}];
   await wait(31_000);
   expect(screen.getByText('In development')).toBeTruthy();
+  branches=[{...branch,has_commits:true,deleted_at:'2026-12-28T00:00:00Z'}];
+  await wait(31_000);
+  expect(screen.queryByText('In development')).toBeNull();
   const after=checks();
   await wait(90_000);
   expect(checks()).toBe(after);
