@@ -23,7 +23,7 @@ it.each([
 
 it('names a workspace change and shows the old and new value',()=>{
   render(<ActivityItem item={item('workspace.updated',{field:'name',from:'One',to:'Two'})} members={[]}/>);
-  expect(screen.getByText('changed the workspace settings')).toBeTruthy();
+  expect(screen.getByText('updated the workspace settings')).toBeTruthy();
   expect(screen.getByText('One to Two')).toBeTruthy();
 });
 

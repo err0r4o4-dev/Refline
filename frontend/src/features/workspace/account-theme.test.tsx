@@ -44,7 +44,7 @@ it.each([true,false])('previews the new theme and handles a save result (success
   let finish:(response:Response)=>void=()=>{};
   vi.stubGlobal('fetch',vi.fn(()=>new Promise<Response>(resolve=>{finish=resolve;})));
   mount();
-  const button=screen.getByRole('button',{name:'Switch between light and dark'});
+  const button=screen.getByRole('button',{name:'Switch between light and dark themes'});
   fireEvent.click(button);
   await waitFor(()=>expect(document.documentElement.dataset.theme).toBe('light'));
   expect(button.getAttribute('aria-disabled')).toBe('true');

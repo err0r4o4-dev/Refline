@@ -9,7 +9,7 @@ it.each([['dark','light'],['light','dark']] as const)('switches from the active 
   document.documentElement.setAttribute('data-theme',current);
   const onChange=vi.fn();
   render(<ThemeToggle onChange={onChange}/>);
-  fireEvent.click(screen.getByRole('button',{name:'Switch between light and dark'}));
+  fireEvent.click(screen.getByRole('button',{name:'Switch between light and dark themes'}));
   expect(onChange).toHaveBeenCalledWith(next);
 });
 
@@ -17,6 +17,6 @@ it.each([[true,'light'],[false,'dark']] as const)('switches from the system pref
   vi.stubGlobal('matchMedia',()=>({matches}));
   const onChange=vi.fn();
   render(<ThemeToggle onChange={onChange}/>);
-  fireEvent.click(screen.getByRole('button',{name:'Switch between light and dark'}));
+  fireEvent.click(screen.getByRole('button',{name:'Switch between light and dark themes'}));
   expect(onChange).toHaveBeenCalledWith(next);
 });

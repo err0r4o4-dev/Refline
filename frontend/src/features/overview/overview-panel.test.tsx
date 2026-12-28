@@ -38,7 +38,7 @@ it('links status counts to the board and marks incomplete counts and attention r
   const todo=(await screen.findByText('To do',{selector:'dt'})).parentElement!;
   await waitFor(()=>expect(within(todo).getByRole('definition').textContent).toBe('0+'));
   expect(todo.closest('a')?.getAttribute('href')).toBe('/workspaces/workspace/board?status=todo');
-  expect(await screen.findByText('Nothing in the loaded tasks needs attention.')).toBeTruthy();
+  expect(await screen.findByText('None of the loaded tasks require attention.')).toBeTruthy();
 });
 
 it('shows accessible rows without a measured drawing and links to a task or Branches',async()=>{
@@ -82,14 +82,14 @@ it('shows branches from main and develop in the initial dated map',async()=>{
 it('explains omitted older branches and extra rows',async()=>{
   mount({branchesMore:true,branches:[other,...Array.from({length:13},(_,i)=>({...open,id:`branch-${i}`,branch_name:`fix/${i}`}))]});
   expect(await screen.findByText('Older branches are not shown.')).toBeTruthy();
-  expect(screen.getByRole('link',{name:'Showing the newest 12. See all branches'})).toBeTruthy();
+  expect(screen.getByRole('link',{name:'Showing the 12 most recent branches. View all branches.'})).toBeTruthy();
   expect(screen.queryByText(/on another base branch/)).toBeNull();
   expect(document.querySelectorAll('.map-row')).toHaveLength(12);
 });
 
 it('links to the board from the empty map without an axis',async()=>{
   mount({branches:[]});
-  const link=await screen.findByRole('link',{name:/No branches to show/});
+  const link=await screen.findByRole('link',{name:/no branches to display/});
   expect(link.getAttribute('href')).toBe('/workspaces/workspace/board');
   expect(document.querySelector('.map-axis')).toBeNull();
 });
@@ -98,11 +98,11 @@ it('flags a partial map and loads the next page of repository data on demand',as
   const fetcher=mount({repositoriesMore:true,branches:[{...open,repository_id:'legacy'}]});
   const map=await screen.findByRole('region',{name:'Branch map'});
   const load=await within(map).findByRole('button',{name:'Load more'});
-  expect(within(map).getByText('Some repositories are missing from the map.')).toBeTruthy();
-  expect(within(map).getByRole('link',{name:/No branches to show from the loaded data/})).toBeTruthy();
+  expect(within(map).getByText('Some repositories are not included in the map.')).toBeTruthy();
+  expect(within(map).getByRole('link',{name:/no branches to display in the loaded data/})).toBeTruthy();
   fireEvent.click(load);
   expect(await within(map).findByText('fix/open')).toBeTruthy();
-  expect(within(map).queryByText('Some repositories are missing from the map.')).toBeNull();
+  expect(within(map).queryByText('Some repositories are not included in the map.')).toBeNull();
   expect(fetcher.mock.calls.filter(([url])=>String(url).includes('/branches?'))).toHaveLength(1);
 });
 

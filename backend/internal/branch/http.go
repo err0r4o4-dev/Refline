@@ -11,6 +11,7 @@ import (
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/auth"
 	"refline/backend/internal/middleware"
+	"refline/backend/internal/workspace"
 )
 
 func (s *Service) Register(router chi.Router, authenticate func(http.Handler) http.Handler) {
@@ -29,20 +30,44 @@ func (s *Service) Register(router chi.Router, authenticate func(http.Handler) ht
 		}
 		var input Input
 		for key, value := range fields {
-			var text *string
-			if json.Unmarshal(value, &text) != nil || text == nil {
-				apperr.Write(s.logger, w, "branch_suggestion", apperr.ErrInvalid)
-				return
-			}
 			switch key {
-			case "repository_id":
-				input.RepositoryID, err = middleware.ParseID(*text)
-			case "base_branch":
-				input.BaseBranch = *text
-			case "type":
-				input.Type = *text
-				if input.Type == "" {
+			case "repository_id", "base_branch", "type":
+				var text *string
+				if json.Unmarshal(value, &text) != nil || text == nil {
+					apperr.Write(s.logger, w, "branch_suggestion", apperr.ErrInvalid)
+					return
+				}
+				switch key {
+				case "repository_id":
+					input.RepositoryID, err = middleware.ParseID(*text)
+				case "base_branch":
+					input.BaseBranch = *text
+				case "type":
+					input.Type = *text
+					if input.Type == "" {
+						err = apperr.ErrInvalid
+					}
+				}
+			case "exclude_names":
+				var raw []*string
+				if json.Unmarshal(value, &raw) != nil || raw == nil || len(raw) > maxExcludeNames {
 					err = apperr.ErrInvalid
+				} else {
+					names := make([]string, 0, len(raw))
+					seen := make(map[string]struct{}, len(raw))
+					for _, item := range raw {
+						if item == nil || workspace.ValidateManualBranchName(*item) != nil {
+							err = apperr.ErrInvalid
+							break
+						}
+						if _, duplicate := seen[*item]; duplicate {
+							err = apperr.ErrInvalid
+							break
+						}
+						seen[*item] = struct{}{}
+						names = append(names, *item)
+					}
+					input.ExcludeNames = names
 				}
 			default:
 				err = apperr.ErrInvalid

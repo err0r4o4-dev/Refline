@@ -49,35 +49,35 @@ const board=<TasksPanel {...props} mine={false} filters={noFilters} onFilter={vi
 it('confirms a removed member',async()=>{
   show(<MembersPanel {...props}/>);
   await press('Remove guest');await confirm('Remove member','Remove');
-  expect((await toasted('guest removed')).dataset.tone).toBe('success');
+  expect((await toasted('guest has been removed')).dataset.tone).toBe('success');
 });
 
 it('confirms a revoked invitation',async()=>{
   reply=()=>Response.json({...invitation,status:'revoked'});
   show(<WorkspaceInvitations {...props}/>);
   await press('Revoke invitation for guest');await confirm('Revoke invitation','Revoke');
-  expect((await toasted('Invitation for guest revoked')).dataset.tone).toBe('success');
+  expect((await toasted('The invitation for guest has been revoked')).dataset.tone).toBe('success');
 });
 
 it('does not report full success when GitHub did not confirm the withdrawal',async()=>{
   reply=()=>Response.json({...invitation,status:'revoked',repositories:[{repository_id:'repo',requested_permission:'push',state:'unknown'}]});
   show(<WorkspaceInvitations {...props}/>);
   await press('Revoke invitation for guest');await confirm('Revoke invitation','Revoke');
-  expect((await toasted('Invitation for guest revoked, but GitHub did not confirm the withdrawal. Retry it from the list.')).dataset.tone).toBe('error');
+  expect((await toasted('The invitation for guest has been revoked, but GitHub has not confirmed the withdrawal. Please retry the withdrawal from the list.')).dataset.tone).toBe('error');
 });
 
 it('confirms a disconnected repository',async()=>{
   reply=()=>Response.json({...repository,state:'disconnected'});
   show(<RepositoriesPanel {...props}/>);
   await press('Disconnect acme/api');await confirm('Disconnect repository','Disconnect');
-  expect(await toasted('acme/api disconnected')).toBeTruthy();
+  expect(await toasted('acme/api has been disconnected')).toBeTruthy();
 });
 
 it('confirms a connected repository inside the dialog that stays open',async()=>{
   reply=()=>Response.json(repository);
   show(<RepositoriesPanel {...props}/>);
   await press('Reconnect repository');await press('Connect acme/web');
-  expect((await toasted('acme/web connected')).closest('dialog')).toBeTruthy();
+  expect((await toasted('acme/web has been connected')).closest('dialog')).toBeTruthy();
 });
 
 it('confirms a created task by its ID',async()=>{
@@ -87,19 +87,19 @@ it('confirms a created task by its ID',async()=>{
   fireEvent.change(await screen.findByLabelText('Title'),{target:{value:'Second'}});
   fireEvent.click(screen.getByRole('radio',{name:'Fix'}));
   await press('Create task');
-  expect(await toasted('REF-002 created')).toBeTruthy();
+  expect(await toasted('REF-002 has been created')).toBeTruthy();
 });
 
 it('confirms a moved task',async()=>{
   reply=()=>Response.json({...task,status:'done',version:2});
   show(board);
   fireEvent.change(await screen.findByRole('combobox',{name:'Status of REF-001'}),{target:{value:'done'}});
-  expect((await toasted('Task moved')).dataset.tone).toBe('success');
+  expect((await toasted('The task has been moved')).dataset.tone).toBe('success');
 });
 
 it.each([
-  ['success',()=>new Response(null,{status:204}),'Task archived'],
-  ['error',()=>Response.json({code:'version_conflict',message:'Conflict'},{status:409}),'Task changed. Review the refreshed task before archiving.'],
+  ['success',()=>new Response(null,{status:204}),'The task has been archived'],
+  ['error',()=>Response.json({code:'version_conflict',message:'Name conflict'},{status:409}),'The task has changed. Please review the updated task before archiving it.'],
 ])('reports an archive that ends in %s',async(tone,answer,text)=>{
   reply=answer;
   show(board);
@@ -139,12 +139,12 @@ it('asks before a changed task form is closed',async()=>{
   fireEvent.change(await screen.findByLabelText('Title'),{target:{value:'Second'}});
   fireEvent.keyDown(screen.getByLabelText('Title'),{key:'Escape'});
   expect(screen.getByLabelText<HTMLInputElement>('Title').value).toBe('Second');
-  await press('Discard');
+  await press('Discard changes');
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it.each([
-  ['success',()=>Response.json({workspace_id:'space',role:'viewer',user:{...user,id:'guest',username:'guest'},joined_at:'2026-12-20T00:00:00Z'}),'guest is now Viewer'],
+  ['success',()=>Response.json({workspace_id:'space',role:'viewer',user:{...user,id:'guest',username:'guest'},joined_at:'2026-12-20T00:00:00Z'}),'The role of guest has been changed to Viewer'],
   ['error',()=>Response.json({code:'provider_failure',message:'GitHub is unavailable. Try again later'},{status:502}),'GitHub is unavailable. Try again later'],
 ])('reports a role change that ends in %s',async(outcome,answer,text)=>{
   reply=answer;
@@ -158,7 +158,7 @@ it('confirms joining a workspace',async()=>{
   reply=()=>Response.json({workspace_id:'space',role:'member',user,joined_at:'2026-12-20T00:00:00Z'});
   show(<MyInvitations profile={props.profile} onProfile={vi.fn()}/>);
   await press('Join workspace');
-  expect(await toasted('You joined the workspace')).toBeTruthy();
+  expect(await toasted('You have joined the workspace')).toBeTruthy();
 });
 
 it('confirms a deleted workspace by its name',async()=>{
@@ -171,7 +171,7 @@ it('confirms that GitHub now manages the members',async()=>{
   reply=()=>Response.json({applied:vi.mocked(fetch).mock.calls.some(([,options])=>options?.body==='{"apply":true}'),removed:[],changed:[],added:[],pending_invitations:0,sent_invitations:0});
   show(<GitHubManagementDialog workspaceId="space" profile={props.profile} onProfile={vi.fn()} onClose={vi.fn()}/>);
   await press('Enable GitHub membership');
-  expect(await toasted('GitHub now manages the members')).toBeTruthy();
+  expect(await toasted('Membership is now managed by GitHub')).toBeTruthy();
 });
 
 it('asks before changed workspace details are closed',async()=>{
@@ -179,9 +179,9 @@ it('asks before changed workspace details are closed',async()=>{
   show(<WorkspaceDetails id="space" profile={props.profile} onProfile={vi.fn()} onClose={onClose} onArchived={vi.fn()}/>);
   fireEvent.change(await screen.findByLabelText('Name'),{target:{value:'Lab'}});
   fireEvent.keyDown(screen.getByLabelText('Name'),{key:'Escape'});
-  await press('Keep editing');await press('Close');
+  await press('Continue editing');await press('Close');
   expect(onClose).not.toHaveBeenCalled();
   expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('Lab');
-  await press('Discard');
+  await press('Discard changes');
   expect(onClose).toHaveBeenCalledOnce();
 });

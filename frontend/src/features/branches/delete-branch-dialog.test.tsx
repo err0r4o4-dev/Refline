@@ -55,7 +55,7 @@ it('deletes the merged head once after a double click and keeps focus inside',as
   await click('Delete branch',2);
   expect(deletes()).toHaveLength(1);
   expect(deletes()[0][1]?.body).toBe(JSON.stringify({head_sha:head}));
-  expect(screen.getByRole('status').textContent).toBe('The branch was deleted on GitHub.');
+  expect(screen.getByRole('status').textContent).toBe('The branch has been deleted on GitHub.');
   expect(document.activeElement).toBe(screen.getByRole('status'));
   expect(callbacks.onChanged).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
@@ -71,12 +71,12 @@ it('explains that a GitHub rule kept the branch',async()=>{
 it('repeats an unconfirmed deletion with the same key and never calls it deleted',async()=>{
   posts=[result('unknown','github_outcome_unknown'),new TypeError('Failed to fetch'),result('succeeded')];
   await click('Delete branch');
-  expect(screen.getByRole('status').textContent).toContain('not confirmed');
+  expect(screen.getByRole('status').textContent).toContain('not yet confirmed');
   await click('Check status');
   expect(screen.getByRole('alert')).toBeTruthy();
   await click('Check status');
   expect(new Set([keyOf(0),keyOf(1),keyOf(2)]).size).toBe(1);
-  expect(screen.getByRole('status').textContent).toBe('The branch was deleted on GitHub.');
+  expect(screen.getByRole('status').textContent).toBe('The branch has been deleted on GitHub.');
 });
 
 it('keeps the key of an unconfirmed deletion after a refused status check',async()=>{
@@ -108,7 +108,7 @@ const changes=(total:number):NonNullable<MergeView['changes']>=>({commits:total?
 const view=(edit:Partial<MergeView>={}):Reply=>({body:{branch:fresh,action:null,head_sha:head,mergeability:'none',methods:[],changes:changes(2),checks:null,...edit} satisfies MergeView});
 const settle=()=>waitFor(()=>expect(document.querySelector('.loading-state')).toBeNull());
 const button=()=>screen.queryByRole<HTMLButtonElement>('button',{name:'Delete branch'});
-const field=()=>screen.getByLabelText<HTMLInputElement>('Type the branch name to confirm');
+const field=()=>screen.getByLabelText<HTMLInputElement>('Enter the branch name to confirm');
 const type=(value:string)=>fireEvent.change(field(),{target:{value}});
 const bodyOf=(index:number)=>JSON.parse(String(deletes()[index][1]?.body));
 async function unmerged(replies:Reply[],creator?:string) {
@@ -145,7 +145,7 @@ it('asks for the name when commits would be lost and shows the last commit after
   await unmerged([view()]);
   expect(screen.getByText(/^2 commits are not in main/)).toBeTruthy();
   expect(screen.getByText('Add login')).toBeTruthy();
-  expect(screen.getByText(/^You can try to restore it here/)).toBeTruthy();
+  expect(screen.getByText(/^You may attempt to restore it here/)).toBeTruthy();
   for(const value of ['','fix/024','FIX/024-LOGIN','fix/024-login ']){type(value);expect(button()?.disabled).toBe(true);}
   fireEvent.submit(field().form!);
   expect(deletes()).toHaveLength(0);
@@ -159,7 +159,7 @@ it('asks for the name when commits would be lost and shows the last commit after
 
 it('asks for the name when the base is gone',async()=>{
   await unmerged([view({mergeability:'base_missing',changes:null})]);
-  expect(screen.getByText(/cannot be counted/)).toBeTruthy();
+  expect(screen.getByText(/cannot be determined/)).toBeTruthy();
   expect(button()?.disabled).toBe(true);
   type('fix/024-login');
   expect(button()?.disabled).toBe(false);
@@ -174,7 +174,7 @@ it.each([
   type('fix/024-login');
   posts=[refusal,result('succeeded')];
   await click('Delete branch');
-  expect(screen.getByRole('alert').textContent).toMatch(/Review/);
+  expect(screen.getByRole('alert').textContent).toMatch(/review/);
   expect(await screen.findByText(/^3 commits are not in main/)).toBeTruthy();
   await waitFor(()=>expect(field().disabled).toBe(false));
   expect(field().value).toBe('');
@@ -213,21 +213,21 @@ it('records a branch that is already gone',async()=>{
 
 it('shows a deletion that was recorded meanwhile and refreshes the card',async()=>{
   await unmerged([view({branch:{...fresh,deleted_at:'2026-12-25T00:00:00Z'},head_sha:'',changes:null})]);
-  expect(screen.getByRole('status').textContent).toBe('The branch was deleted on GitHub.');
+  expect(screen.getByRole('status').textContent).toBe('The branch has been deleted on GitHub.');
   expect(button()).toBeNull();
   expect(callbacks.onChanged).toHaveBeenCalledOnce();
 });
 
 it('names the creator only when another member created the branch',async()=>{
   await unmerged([view()],'alice');
-  expect(screen.getByText('alice created this branch.')).toBeTruthy();
+  expect(screen.getByText('This branch was created by alice.')).toBeTruthy();
   await unmerged([view()]);
-  expect(screen.queryByText(/created this branch/)).toBeNull();
+  expect(screen.queryByText(/This branch was created by/)).toBeNull();
 });
 
 it('follows a merge that Refline had missed',async()=>{
   await unmerged([view({branch,changes:null})]);
-  expect(screen.getByText(/already merged into main/)).toBeTruthy();
+  expect(screen.getByText(/already been merged into main/)).toBeTruthy();
   expect(callbacks.onChanged).toHaveBeenCalledOnce();
   posts=[result('succeeded')];
   await click('Delete branch');
@@ -239,7 +239,7 @@ it('shows the merge when the server finds one during the deletion',async()=>{
   type('fix/024-login');
   posts=[{status:409,body:{code:'branch_has_new_commits',message:'refused'}}];
   await click('Delete branch');
-  expect(await screen.findByText(/already merged into main/)).toBeTruthy();
+  expect(await screen.findByText(/already been merged into main/)).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.getByRole('alert').textContent).toContain('commits that were not merged');
   expect(button()?.disabled).toBe(true);
@@ -263,7 +263,7 @@ it('can delete a branch that was pushed to and merged while its unmerged commits
   type('fix/024-login');
   posts=[refused('branch_changed'),result('succeeded')];
   await click('Delete branch');
-  expect(screen.getByText(/already merged into main/)).toBeTruthy();
+  expect(screen.getByText(/already been merged into main/)).toBeTruthy();
   expect(screen.getByRole('alert').textContent).toContain('changed on GitHub');
   expect(button()?.disabled).toBe(false);
   await click('Delete branch');
@@ -289,7 +289,7 @@ it.each([
   await click('Delete branch');
   expect(screen.getByRole('alert').textContent).toContain('commits that were not merged');
   expect(button()?.disabled).toBe(true);
-  expect(document.activeElement?.textContent).toContain('already merged into main');
+  expect(document.activeElement?.textContent).toContain('already been merged into main');
 });
 
 it.each(['merged','unmerged'])('shows the open pull request that refused the deletion of a branch shown as %s',async shown=>{
@@ -309,13 +309,13 @@ it('can repeat a deletion that a pull request into the branch refused',async()=>
   expect(screen.getByRole('alert').textContent).toContain('An open pull request');
   await click('Delete branch');
   expect(keyOf(1)).not.toBe(keyOf(0));
-  expect(screen.getByRole('status').textContent).toBe('The branch was deleted on GitHub.');
+  expect(screen.getByRole('status').textContent).toBe('The branch has been deleted on GitHub.');
 });
 
 it('shows a deletion that someone else finished first',async()=>{
   posts=[refused('branch_not_ready')];views=[view({branch:{...branch,deleted_at:'2026-12-25T00:00:00Z'},changes:null})];
   await click('Delete branch');
-  expect(screen.getByRole('status').textContent).toBe('The branch was deleted on GitHub.');
+  expect(screen.getByRole('status').textContent).toBe('The branch has been deleted on GitHub.');
   expect(screen.queryByRole('alert')).toBeNull();
   expect(button()).toBeNull();
 });

@@ -46,7 +46,7 @@ it('groups the loaded branches in order and keeps Check status for pending opera
     {...base,id:'o',branch_name:'fix/open',pull_request:null},
     {...base,id:'p',branch_name:'fix/pending',status:'pending',pull_request:null},
   ],next_cursor:'older'});
-  expect(screen.getAllByRole('heading',{level:2}).map(heading=>heading.textContent)).toEqual(['Needs a check 1+','Open 1+','Merged 1+','Deleted 1+']);
+  expect(screen.getAllByRole('heading',{level:2}).map(heading=>heading.textContent)).toEqual(['Requires verification 1+','Open 1+','Merged 1+','Deleted 1+']);
   expect(card('fix/pending').getByRole('button',{name:'Check status'})).toBeTruthy();
 });
 
@@ -61,7 +61,7 @@ it('deletes a branch from its card, shows the result and restores it',async()=>{
   const dialog=within(screen.getByRole('dialog'));
   expect(deleted).toBe(false);
   fireEvent.click(dialog.getByRole('button',{name:'Delete branch'}));
-  expect(await dialog.findByText('The branch was deleted on GitHub.')).toBeTruthy();
+  expect(await dialog.findByText('The branch has been deleted on GitHub.')).toBeTruthy();
   fireEvent.click(dialog.getByRole('button',{name:'Done'}));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(await card('fix/024-login').findByText('Deleted')).toBeTruthy();
@@ -70,7 +70,7 @@ it('deletes a branch from its card, shows the result and restores it',async()=>{
   const restore=within(screen.getByRole('dialog'));
   expect(posted).toEqual([]);
   fireEvent.click(restore.getByRole('button',{name:'Restore branch'}));
-  expect(await restore.findByText('The branch was restored on GitHub.')).toBeTruthy();
+  expect(await restore.findByText('The branch has been restored on GitHub.')).toBeTruthy();
   expect(posted).toEqual([JSON.stringify({head_sha:head})]);
   fireEvent.click(restore.getByRole('button',{name:'Done'}));
   await waitFor(()=>expect(button('fix/024-login').disabled).toBe(false));

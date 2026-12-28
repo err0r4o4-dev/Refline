@@ -221,7 +221,7 @@ try {
   for(let i=0;i<6;i++){await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});assert(await evaluate('document.querySelector("dialog").contains(document.activeElement) || document.activeElement===document.body'));}
   assert(await evaluate('!document.querySelector(".workspace-header").contains(document.activeElement)'));
   console.log('PASS modal keyboard navigation stays away from background controls');
-  await evaluate('document.querySelector("dialog button[type=submit]").click();true');await waitFor('document.body.innerText.includes("Enter a workspace name")');
+  await evaluate('document.querySelector("dialog button[type=submit]").click();true');await waitFor('document.body.innerText.includes("Please enter a workspace name")');
   await evaluate('document.querySelector("#workspace-name").focus();true');await send('Input.insertText',{text:'CodeEnd Studio'});
   await waitFor('document.querySelector("#workspace-repository option[value=\\"42\\"]")');
   await evaluate('(()=>{const select=document.querySelector("#workspace-repository");select.value="42";select.dispatchEvent(new Event("change",{bubbles:true}));return true})()');
@@ -231,7 +231,7 @@ try {
   assert.equal(items.length,1);assert.match(items[0].slug,/^codeend-studio-[a-f0-9]{16}$/);assert.equal(items[0].task_prefix,'CS');assert(await evaluate('document.activeElement.textContent==="New workspace"'));
   for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`workspaces-list-${width}`);}
   console.log('PASS modal validation, authenticated create via same-origin proxy, focus return');
-  await evaluate('document.querySelector(\'.workspace-header-actions button[title="Switch between light and dark"]\').click();true');await waitFor('getComputedStyle(document.documentElement).colorScheme==="light"');await persisted('light');console.log('PASS explicit theme preference persisted');
+  await evaluate('document.querySelector(\'.workspace-header-actions button[title="Switch between light and dark themes"]\').click();true');await waitFor('getComputedStyle(document.documentElement).colorScheme==="light"');await persisted('light');console.log('PASS explicit theme preference persisted');
   await evaluate(`(()=>{document.querySelector('.workspace-card h3 a').textContent='Workspace '+ 'รายละเอียดภาษาไทย'.repeat(5);document.documentElement.style.zoom='2';return true})()`);
   await screenshot('workspaces-zoom-360');
   const overflow=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>({tag:e.tagName,className:e.className,right:e.getBoundingClientRect().right}))})`);
@@ -246,7 +246,7 @@ try {
   await persisted('system');
   await send('Page.navigate',{url:sectionPath+'/repositories'});
   await waitFor('location.pathname.endsWith("/settings") && location.search==="?tab=integrations"');
-  await waitFor('document.body.innerText.includes("No repositories to show")');
+  await waitFor('document.body.innerText.includes("No repositories to display")');
   assert(await evaluate('!document.querySelector("nav a[href$=\\"/repositories\\"]")'));
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Connect repository").click();true');
   await waitFor('document.querySelector("dialog")?.textContent.includes("Loading repositories")');
@@ -264,7 +264,7 @@ try {
   await send('Page.navigate',{url:sectionPath+'/members'});
   await waitFor('!!document.querySelector("#members-tab-invites")');
   await evaluate('document.querySelector("#members-tab-invites").click();true');
-  await waitFor('document.body.innerText.includes("No invitations yet")');
+  await waitFor('document.body.innerText.includes("There are no invitations")');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Invite member").click();true');
   await waitFor('document.querySelector("dialog")?.open && !!document.querySelector("input[name^=access]")');
   await checkDialogSizes('invite');
@@ -272,7 +272,7 @@ try {
   await send('Input.insertText',{text:'fixture-dev'});
   await evaluate('document.querySelector("input[name^=access][value=pull]").click();true');
   await evaluate('document.querySelector("dialog button[type=submit]").click();true');
-  await waitFor('document.querySelector("dialog")?.textContent.includes("Invitation created") && document.querySelector("dialog")?.textContent.includes("Waiting for GitHub")');
+  await waitFor('document.querySelector("dialog")?.textContent.includes("Invitation created") && document.querySelector("dialog")?.textContent.includes("Awaiting GitHub")');
   assert.equal(invitations.length,1);
   await screenshot('invitation-result-360');
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Refresh invitation").click();true');
@@ -352,7 +352,7 @@ try {
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Create branch").click();true');
   await waitFor('!!document.querySelector("#branch-name")');
   await waitFor('document.querySelector("dialog")?.innerText.includes("Base branches unavailable")');
-  assert(await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent.trim()==="Generate")?.disabled'));
+  assert(await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent.trim()==="Generate name")?.disabled'));
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Retry").click();true');
   await waitFor('document.querySelector("#branch-base")?.value==="main"');
   assert(await evaluate('document.querySelector("#branch-base").options.length>2'));
@@ -360,16 +360,16 @@ try {
   assert(await evaluate('document.querySelector("#branch-base").value!=="main"'));
   await evaluate('(()=>{const base=document.querySelector("#branch-base");base.value="main";base.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
   await checkDialogSizes('branch-name-empty');
-  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent.trim()==="Generate").click();true');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent.trim()==="Generate name").click();true');
   await waitFor('document.querySelector("dialog")?.innerText.includes("Generating…")');
   await waitFor('document.querySelector("dialog")?.innerText.includes("AI unavailable")');
   await evaluate('document.querySelector("#branch-name").focus();document.querySelector("#branch-name").select();true');await send('Input.insertText',{text:'fix/001-manual'});
   assert(await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Create branch")?.disabled===false'));
-  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent.trim()==="Generate").click();true');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent.trim()==="Generate name").click();true');
   await waitFor('document.querySelector("#branch-name")?.value.startsWith("feature/001-long")');
   await checkDialogSizes('branch-name-generated');
-  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent.trim()==="Generate").click();true');
-  await waitFor('[...document.querySelectorAll("dialog button")].some(b=>b.textContent.trim()==="Generate"&&!b.disabled)');
+  await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent.trim()==="Generate name").click();true');
+  await waitFor('[...document.querySelectorAll("dialog button")].some(b=>b.textContent.trim()==="Generate name"&&!b.disabled)');
   assert.equal(branchRequests,3);
   assert.equal(operations.length,0);
   await checkDialogSizes('branch-confirmation');
@@ -422,8 +422,8 @@ try {
   assert.equal(tasks[0].status,'in_progress');
   await size(1280);
   await evaluate(`(()=>{const dataTransfer=new DataTransfer();document.querySelector('.task-card').dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer}));return true})()`);
-  await evaluate(`(()=>{document.querySelector('section[aria-label="Done"]').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:new DataTransfer()}));return true})()`);
-  await waitFor(`!!document.querySelector('section[aria-label="Done"] .task-card')`);
+  await evaluate(`(()=>{document.querySelector('section[aria-label="Completed"]').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:new DataTransfer()}));return true})()`);
+  await waitFor(`!!document.querySelector('section[aria-label="Completed"] .task-card')`);
   assert.equal(tasks[0].status,'done');
   await evaluate(`(()=>{const select=document.querySelector('select[aria-label="Status of REF-001"]');select.value='in_progress';select.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
   await waitFor(`!!document.querySelector('section[aria-label="In progress"] .task-card')`);
@@ -434,12 +434,12 @@ try {
   await waitFor(`document.querySelector('select[aria-label="Status of REF-001"]').value==='in_progress'`);
   tasksIncomplete=true;
   await send('Page.reload');
-  await waitFor('document.body.innerText.includes("Some repositories could not be checked on GitHub") && !!document.querySelector(".task-card")');
+  await waitFor('document.body.innerText.includes("Some repositories could not be verified on GitHub") && !!document.querySelector(".task-card")');
   assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
   await screenshot('task-incomplete-360');
   tasksIncomplete=false;
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Try again").click();true');
-  await waitFor('!document.body.innerText.includes("Some repositories could not be checked on GitHub") && !!document.querySelector(".task-card")');
+  await waitFor('!document.body.innerText.includes("Some repositories could not be verified on GitHub") && !!document.querySelector(".task-card")');
   console.log('PASS incomplete task list notice and retry');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="List").click();true');
   await waitFor('!!document.querySelector(".task-list .task-card")');
@@ -521,7 +521,7 @@ try {
       for(const width of [1280,390,360]){
         await size(width);
         assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1 && document.querySelectorAll(".map-list[aria-label=\'Base: main\'] .map-row").length===1'));
-        assert.deepEqual(await evaluate('[...document.querySelectorAll(".map-list[aria-label=\'Base: develop\'] .map-state")].map(state=>[state.dataset.tone,state.textContent]).sort()'),[['branch','No commits yet'],['branch','No commits yet'],['open','Has commits']]);
+        assert.deepEqual(await evaluate('[...document.querySelectorAll(".map-list[aria-label=\'Base: develop\'] .map-state")].map(state=>[state.dataset.tone,state.textContent]).sort()'),[['branch','No commits yet'],['branch','No commits yet'],['open','In development']]);
         if(width===1280)await waitFor('document.querySelectorAll(".branch-map .map-lines").length===2');
         else assert(await evaluate('[...document.querySelectorAll(".map-base-mobile")].some(label=>label.textContent==="develop" && label.getBoundingClientRect().height>0)'));
         if(width===1280)assert.equal(await evaluate('new Set([...document.querySelectorAll(".branch-map")].at(-1).querySelectorAll(".map-halo").values().map(path=>path.getAttribute("d").split(" ")[0])).size'),3);
@@ -547,8 +547,8 @@ try {
     await evaluate('document.documentElement.style.zoom="1";true');
     if(section==='settings'&&!query){
       await evaluate('document.querySelector("#settings-tab-notifications").click();true');
-      await waitFor('document.querySelector("#discord-url") && document.body.innerText.includes("Notifications were turned off because the webhook or its channel no longer exists.")');
-      assert(await evaluate('document.body.innerText.includes("everyone in the channel can read them")'));
+      await waitFor('document.querySelector("#discord-url") && document.body.innerText.includes("Notifications were disabled because the webhook or its channel no longer exists.")');
+      assert(await evaluate('document.body.innerText.includes("can be read by everyone in the channel")'));
       for(const width of [1280,390,360]){
         await size(width);
         assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
@@ -578,7 +578,7 @@ try {
   taskConflict=true;
   await evaluate(chooseDestination);
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Move task").click();true');
-  await waitFor('!document.querySelector("#move-task-repo") && document.querySelector(".task-details-dialog")?.innerText.includes("Review the refreshed task before moving it")');
+  await waitFor('!document.querySelector("#move-task-repo") && document.querySelector(".task-details-dialog")?.innerText.includes("Please review the updated task before moving it")');
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Move to another repository").click();true');
   await waitFor('!!document.querySelector("#move-task-repo")');
   await evaluate(chooseDestination);

@@ -39,7 +39,7 @@ it('previews who loses access before enabling, then applies on confirmation', as
   expect(screen.getByText(/dev · Admin → Viewer/)).toBeTruthy();
   expect(screen.getByText(/newbie · Viewer/)).toBeTruthy();
   expect(screen.getByText(/2 open invitations will be revoked/)).toBeTruthy();
-  expect(screen.getByText(/1 of them may already be live on GitHub/)).toBeTruthy();
+  expect(screen.getByText(/1 of them may already be active on GitHub/)).toBeTruthy();
   expect(bodies).toEqual([{ apply: false }]);
   expect(onClose).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Enable GitHub membership' }));

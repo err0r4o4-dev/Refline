@@ -43,16 +43,16 @@ async function click(name:string,scope:Pick<typeof screen,'getByRole'>=form()) {
 
 it.each(['member','viewer'] as const)('requests nothing for a %s',async role=>{
   await show(role);
-  expect(screen.getByText('Only owners and admins can change these settings.')).toBeTruthy();
+  expect(screen.getByText('Only owners and admins may change these settings.')).toBeTruthy();
   expect(screen.queryByRole('form')).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();
 });
 
 it('starts with every event off, checks the URL and never shows it again',async()=>{
   await show();
-  expect(screen.getByText(/everyone in the channel can read them/)).toBeTruthy();
+  expect(screen.getByText(/can be read by everyone in the channel/)).toBeTruthy();
   expect(form().getByText('Not connected')).toBeTruthy();
-  for(const name of ['A branch is merged','A merge conflict is found','CI fails on a branch with an open pull request'])expect(form().getByLabelText<HTMLInputElement>(name).checked).toBe(false);
+  for(const name of ['A branch is merged','A merge conflict is detected','CI fails on a branch with an open pull request'])expect(form().getByLabelText<HTMLInputElement>(name).checked).toBe(false);
   expect(field().type).toBe('password');
   fireEvent.change(field(),{target:{value:'https://discord.com.evil.test/api/webhooks/1/x'}});
   await click('Save changes');
@@ -65,7 +65,7 @@ it('starts with every event off, checks the URL and never shows it again',async(
   await click('Save changes');
   expect(writes()[0][0]).toBe('/api/v1/workspaces/space/notifications/discord');
   expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({url,events:['merged'],enabled:true});
-  expect(toasted()).toEqual(['Discord settings saved']);
+  expect(toasted()).toEqual(['The Discord settings have been saved']);
   expect(field().value).toBe('');
   expect(document.body.innerHTML).not.toContain(url);
   // React Query drops the mutation in the next timer turn.
@@ -76,30 +76,30 @@ it('starts with every event off, checks the URL and never shows it again',async(
 it('keeps the saved URL when only the choices change',async()=>{
   items=[channel];await show('admin');
   expect(form().getByRole<HTMLButtonElement>('button',{name:'Save changes'}).disabled).toBe(true);
-  fireEvent.click(form().getByLabelText('A merge conflict is found'));
-  expect(form().getByRole<HTMLButtonElement>('button',{name:'Send test'}).disabled).toBe(true);
+  fireEvent.click(form().getByLabelText('A merge conflict is detected'));
+  expect(form().getByRole<HTMLButtonElement>('button',{name:'Send test message'}).disabled).toBe(true);
   replies=[{body:{...channel,events:['merged','conflict']}}];
   await click('Save changes');
   expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({events:['merged','conflict'],enabled:true});
 });
 
 it.each([
-  ['sent',channel,'Test message sent to Discord'],
+  ['sent',channel,'A test message has been sent to Discord'],
   ['failed',channel,'Discord did not accept the test message'],
-  ['disabled',{...channel,enabled:false,disabled_reason:'gone' as const},'notifications were turned off'],
+  ['disabled',{...channel,enabled:false,disabled_reason:'gone' as const},'Notifications have been disabled'],
 ])('reports a test that was %s',async(outcome,next,text)=>{
   items=[channel];await show();
   replies=[{body:{result:outcome,channel:next}}];
-  await click('Send test');
+  await click('Send test message');
   expect(toasted()).toEqual([expect.stringContaining(text)]);
   expect(document.querySelector<HTMLElement>('.toast')!.dataset.tone).toBe(outcome==='sent'?'success':'error');
-  expect(form().queryByText('Off')===null).toBe(next.enabled);
+  expect(form().queryByText('Disabled')===null).toBe(next.enabled);
 });
 
 it('explains why a channel is off and still offers a new URL',async()=>{
   items=[{...channel,enabled:false,disabled_reason:'denied'}];await show();
   expect(form().getByRole('alert').textContent).toContain('refused the saved URL');
-  expect(form().getByRole<HTMLButtonElement>('button',{name:'Send test'}).disabled).toBe(true);
+  expect(form().getByRole<HTMLButtonElement>('button',{name:'Send test message'}).disabled).toBe(true);
   expect(field().disabled).toBe(false);
 });
 

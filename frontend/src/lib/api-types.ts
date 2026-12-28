@@ -1078,6 +1078,8 @@ export interface components {
             base_branch: string;
             /** @enum {string} */
             type?: "feature" | "fix" | "hotfix" | "refactor" | "docs" | "test" | "chore";
+            /** @description Optional draft or previously rejected branch names from the form to avoid repeating for this task. */
+            exclude_names?: string[];
         };
         BranchSuggestion: {
             /**

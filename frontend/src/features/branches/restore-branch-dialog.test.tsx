@@ -51,7 +51,7 @@ it('restores the commit once after a double click and keeps focus inside',async(
   await click('Restore branch',2);
   expect(restores()).toHaveLength(1);
   expect(restores()[0][1]?.body).toBe(JSON.stringify({head_sha:head}));
-  expect(screen.getByRole('status').textContent).toBe('The branch was restored on GitHub.');
+  expect(screen.getByRole('status').textContent).toBe('The branch has been restored on GitHub.');
   expect(document.activeElement).toBe(screen.getByRole('status'));
   expect(callbacks.onChanged).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button',{name:'Restore branch'})).toBeNull();
@@ -60,12 +60,12 @@ it('restores the commit once after a double click and keeps focus inside',async(
 it('repeats an unconfirmed restore with the same key and never calls it restored',async()=>{
   posts=[result('unknown','github_outcome_unknown'),{status:429,body:{code:'rate_limited',message:'Try again later'}},result('succeeded')];
   await click('Restore branch');
-  expect(screen.getByRole('status').textContent).toContain('not confirmed');
+  expect(screen.getByRole('status').textContent).toContain('not yet confirmed');
   await click('Check status');
   expect(screen.getByRole('alert')).toBeTruthy();
   await click('Check status');
   expect(new Set(keys()).size).toBe(1);
-  expect(screen.getByRole('status').textContent).toBe('The branch was restored on GitHub.');
+  expect(screen.getByRole('status').textContent).toBe('The branch has been restored on GitHub.');
 });
 
 it('keeps the key when no answer arrived and uses a new one after a refusal',async()=>{
@@ -77,11 +77,11 @@ it('keeps the key when no answer arrived and uses a new one after a refusal',asy
 });
 
 it.each([
-  ['failed: the commit is gone',result('failed','commit_unavailable'),'no longer has the last commit'],
+  ['failed: the commit is gone',result('failed','commit_unavailable'),'last commit of this branch is no longer available'],
   ['failed: another branch',result('failed','branch_exists'),'another commit'],
   ['refused: another branch',refused('branch_exists'),'another commit'],
   ['refused: the name is used',refused('branch_reserved'),'earlier creation attempt'],
-  ['failed: the branch moved before the result was confirmed',result('failed','restore_unconfirmed'),'cannot confirm this restore'],
+  ['failed: the branch moved before the result was confirmed',result('failed','restore_unconfirmed'),'cannot confirm the restoration'],
 ])('explains a restore that %s and allows another try',async(_,reply,text)=>{
   posts=[reply];
   await click('Restore branch');
@@ -91,7 +91,7 @@ it.each([
 });
 
 it.each([
-  ['branch_not_deleted','not deleted anymore'],['branch_changed','deleted again at another commit'],['restore_unavailable','not known'],
+  ['branch_not_deleted','no longer deleted'],['branch_changed','deleted again at another commit'],['restore_unavailable','unknown'],
 ])('stops offering the restore after %s',async(code,text)=>{
   posts=[refused(code)];
   await click('Restore branch');

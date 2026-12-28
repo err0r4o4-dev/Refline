@@ -76,7 +76,7 @@ it('keeps the order of the API and hides the sort control',async()=>{
   await openArchive();
   const rows=screen.getAllByRole('listitem').filter(row=>within(row).queryByRole('button',{name:/^Open/}));
   expect(rows.map(row=>within(row).getByRole('button',{name:/^Open/}).textContent)).toEqual(['Stored a','Stored b','Stored c']);
-  expect(within(rows[0]).getByText('Done')).toBeTruthy();
+  expect(within(rows[0]).getByText('Completed')).toBeTruthy();
   expect(within(rows[0]).getByText('Archived Dec 20, 2026').getAttribute('datetime')).toBe('2026-12-20T12:00:00Z');
   expect(screen.queryByRole('combobox',{name:'Sort tasks'})).toBeNull();
   press('List');
@@ -120,7 +120,7 @@ it('explains why a task of an inactive repository cannot be restored',async()=>{
   await openArchive();
   expect(screen.getByText('Repository disconnected')).toBeTruthy();
   fireEvent.click(opener('REF-003'));
-  expect(within(details()!).getByText(/Reconnect its repository to restore it\./)).toBeTruthy();
+  expect(within(details()!).getByText(/Please reconnect its repository to restore the task\./)).toBeTruthy();
   expect(screen.queryByRole('button',{name:/^Restore/})).toBeNull();
   expect(screen.queryByRole('button',{name:'Move to another repository'})).toBeNull();
 });
@@ -140,7 +140,7 @@ it('restores once and waits for the new list',async()=>{
   let showList!:()=>void;
   listGate=new Promise(resolve=>{showList=resolve;});
   release();
-  expect(await screen.findByText('REF-002 restored to In progress')).toBeTruthy();
+  expect(await screen.findByText('REF-002 has been restored to In progress')).toBeTruthy();
   expect(waiting('REF-001')).toBe(true);
   press('Restore REF-001');
   showList();
@@ -153,14 +153,14 @@ it('refreshes the list after a conflict',async()=>{
   answer=id=>{archived=archived.filter(item=>item.id!==id);return Response.json({code:'version_conflict',message:'Task changed. Refresh and try again'},{status:409});};
   await openArchive();
   press('Restore REF-003');
-  expect(await screen.findByText('Task changed. Review the refreshed list before restoring.')).toBeTruthy();
+  expect(await screen.findByText('The task has changed. Please review the updated list before restoring it.')).toBeTruthy();
   await waitFor(()=>expect(screen.queryByRole('button',{name:/^Open REF-003/})).toBeNull());
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it.each([
   [409,'repository_unavailable','Repository is not active. Reconnect it to restore the task'],
-  [500,'internal','Something went wrong. Please try again.'],
+  [500,'internal','An error occurred. Please try again.'],
 ])('shows a %i %s near the list and keeps the task',async(status,code,message)=>{
   answer=()=>Response.json({code,message},{status});
   await openArchive();
@@ -194,19 +194,19 @@ it('moves the focus to the heading and explains the empty archive after the last
   archived=[stored('a',3)];
   await openArchive();
   const button=screen.getByRole('button',{name:'Restore REF-003'});button.focus();fireEvent.click(button);
-  expect(await screen.findByText('No archived tasks match. Archived tasks appear here.')).toBeTruthy();
+  expect(await screen.findByText('No matching archived tasks. Archived tasks will appear here.')).toBeTruthy();
   await waitFor(()=>expect(document.activeElement).toBe(screen.getByRole('heading',{level:1})));
 });
 
 it.each([['full view',false],['narrow details',true]])('shows a failure in the %s and keeps the focus',async(_,small)=>{
   narrow=small;
-  answer=()=>Response.json({code:'internal',message:'Something went wrong. Please try again.'},{status:500});
+  answer=()=>Response.json({code:'internal',message:'An error occurred. Please try again.'},{status:500});
   await openArchive();
   fireEvent.click(opener('REF-003'));
   if(!small)press('Open full view');
   const scope=small?within(details()!):screen;
   const button=scope.getByRole('button',{name:'Restore REF-003'});button.focus();fireEvent.click(button);
-  expect((await scope.findByRole('alert')).textContent).toContain('Something went wrong');
+  expect((await scope.findByRole('alert')).textContent).toContain('An error occurred');
   await waitFor(()=>expect(button.getAttribute('aria-disabled')).not.toBe('true'));
   expect(document.activeElement).toBe(button);
 });
@@ -214,7 +214,7 @@ it.each([['full view',false],['narrow details',true]])('shows a failure in the %
 it.each([['fails',true],['succeeds',false]])('reports a restore that %s after the user went back to the board',async(_,fails)=>{
   let release!:()=>void;
   const reply=answer;
-  answer=async id=>{await new Promise<void>(resolve=>{release=resolve;});return fails?Response.json({code:'internal',message:'Something went wrong. Please try again.'},{status:500}):reply(id);};
+  answer=async id=>{await new Promise<void>(resolve=>{release=resolve;});return fails?Response.json({code:'internal',message:'An error occurred. Please try again.'},{status:500}):reply(id);};
   await openArchive();
   press('Restore REF-003');
   await waitFor(()=>expect(restores()).toHaveLength(1));
@@ -223,7 +223,7 @@ it.each([['fails',true],['succeeds',false]])('reports a restore that %s after th
   (document.activeElement as HTMLElement).blur();
   const before=lists().length;
   release();
-  expect(await screen.findByText(fails?'Something went wrong. Please try again.':'REF-003 restored to Done')).toBeTruthy();
+  expect(await screen.findByText(fails?'An error occurred. Please try again.':'REF-003 has been restored to Completed')).toBeTruthy();
   if(!fails)await waitFor(()=>expect(lists().length).toBeGreaterThan(before));
   await new Promise(resolve=>setTimeout(resolve,50));
   expect(document.activeElement).toBe(document.body);
@@ -254,21 +254,21 @@ it.each([['another archived task','REF-001',false],['a task on the board','REF-0
   if(board)press('Board');
   fireEvent.click(await screen.findByRole('button',{name:new RegExp(`^Open ${id}`)}));
   release();
-  expect(await screen.findByText('REF-003 restored to Done')).toBeTruthy();
+  expect(await screen.findByText('REF-003 has been restored to Completed')).toBeTruthy();
   expect(screen.getByRole('complementary',{name:`Details of ${id}`})).toBeTruthy();
 });
 
 it('shows when some repositories could not be checked',async()=>{
   incomplete=true;
   await openArchive();
-  expect(screen.getByText(/Some repositories could not be checked/)).toBeTruthy();
+  expect(screen.getByText(/Some repositories could not be verified/)).toBeTruthy();
 });
 
 it('shows the archive and its activity in Thai',async()=>{
   show({locale:'th'});
   press('คลังงาน');
   fireEvent.click(await screen.findByRole('button',{name:'กู้คืน REF-003'}));
-  expect(await screen.findByText('กู้คืน REF-003 แล้ว อยู่ที่ เสร็จแล้ว')).toBeTruthy();
+  expect(await screen.findByText('กู้คืน REF-003 แล้ว สถานะปัจจุบัน: เสร็จสิ้น')).toBeTruthy();
   cleanup();
   const item={id:'1',action:'task.restored',resource_type:'task',outcome:'success',metadata:{},actor_id:'x',created_at:'2026-12-20T12:00:00Z'} as unknown as Activity;
   render(<LocaleProvider initial="th"><ActivityItem item={item} members={[]}/></LocaleProvider>);
