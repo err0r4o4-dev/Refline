@@ -132,6 +132,8 @@ The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md)
 | 00021 | `branches.commits_checked_at` | Last time GitHub was asked to compare the branch with its base. |
 | 00022 | `branches.merged_at` | Time at which Refline found that the base branch has the work of the branch without a merged pull request. Null again after new commits. Existing branches start without it, and a rollback drops it. |
 | 00023 | `branches.work_sha` | Newest commit seen on the branch that its base did not have. Proof for `merged_at`. Null again when that commit is on neither the branch nor its base. Existing branches start without it. |
+| 00024 | `tasks.deleted_at` | Time of a permanent deletion, allowed only on an archived task. No task endpoint returns the task again. Its row stays for its branches, pull requests and AI requests. |
+| 00025 | `branches`, `branch_suggestions`, `workspaces` | Names accept capital letters and dots, which the API allows only in a task ID. The default template becomes `{type}/{task_id}-{slug}`, also for workspaces that used `{type}/{slug}`. |
 | 00020 | `branch_actions` | Also accepts `restore`, which needs `expected_sha`. |
 
 Migrations 00012 and 00015 only add objects. Rolling one back deletes the history stored in its tables. Migration 00016 changes no existing data. Rolling it back turns `merged` tasks into `in_progress` and deletes the stored CI states.
@@ -145,6 +147,10 @@ SELECT branch_id, status, attempted_at FROM branch_actions WHERE kind = 'restore
 ```
 
 Applying it again after a rollback does not bring the `restore` actions back. Refline can then adopt an old pull request of another branch that used the name while this one was deleted.
+
+Migration 00024 changes no existing data. Rolling it back drops the column, so deleted tasks are in the archive again.
+
+Rolling back migration 00025 stops with an error while a branch or suggestion has a capital letter or dot in its name. It changes no names. Templates with `{task_id}` go back to one that the previous release accepts.
 
 ## Open decisions
 

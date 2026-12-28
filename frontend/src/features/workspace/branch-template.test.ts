@@ -4,6 +4,7 @@ import { templateExample,validTemplate } from './branch-template';
 
 it('fills every placeholder in the example',()=>{
   expect(templateExample('team/{type}/{task_number}-{slug}')).toBe('team/feature/024-google-login');
+  expect(templateExample('{type}/{task_id}-{slug}')).toBe('feature/REF-024-google-login');
 });
 
 it('accepts and rejects the same templates as the API',()=>{

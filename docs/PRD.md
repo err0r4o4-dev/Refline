@@ -23,9 +23,9 @@ The role matrix and GitHub access requirements are defined in [Security](SECURIT
 | R02 | Workspace and onboarding | Owner can create a workspace via a modal and delete it from the workspace card details after confirmation. Deletion archives the workspace and retains tasks and activity history. A user can participate in multiple workspaces. |
 | R03 | Repository connection | Creating a workspace permanently associates one public or private GitHub repository. Authorized Owner/Admin may reconnect an existing association through the GitHub App. Additional repository connections are rejected. Existing multi-repository workspaces retain their associations and history until their owners decide how to reorganize them. |
 | R04 | Invitations and members | Owner/Admin selects GitHub username, read (pull) or write (push) access per repository and a separate workspace role. Refline tracks pending, accepted, expired and revoked invitations. Acceptance verifies the authenticated GitHub identity and necessary access. |
-| R05 | Task CRUD | Authorized members create and edit title, description, status, priority, assignees and due date within the workspace repository. Existing multi-repository workspaces retain task repository moves between their existing associations. Archive is the MVP deletion behavior. The board has an Archived view with the same search and filters. A person who can archive a task can also restore it to the end of its old column. |
+| R05 | Task CRUD | Authorized members create and edit title, description, status, priority, assignees and due date within the workspace repository. Existing multi-repository workspaces retain task repository moves between their existing associations. The board and My Tasks have an Archived view with the same search and filters. A person who can archive a task can also restore it to the end of its old column, without a time limit. An Owner or Admin can delete an archived task for good after a confirmation. It then leaves Refline, while its branches on GitHub and its history records stay. |
 | R06 | Task views | Kanban, List and My Tasks display consistent task state and show a branch line when a confirmed branch is available. The board shows the newest task first by default. The saved board order is a sort option and is needed to drag a card within its column. Search, filters, drag/drop and a status control support navigation and updates. The URL keeps search and filters for reloads and sharing with users who have access. Sign-in returns to a linked board or My Tasks page. |
-| R07 | Branch suggestions | 9Router generates proposed branch names from task details, type and naming convention. User can regenerate or edit a proposal and enter a branch name manually. |
+| R07 | Branch suggestions | 9Router generates proposed branch names from task details, type and naming convention. User can regenerate or edit a proposal and enter a branch name manually. New names start with the task ID, for example `feature/REF-024-google-login`, and `feature/REF-024.2-token-refresh` for the second branch of the task. |
 | R08 | Branch creation | User chooses an authorized base branch in the workspace repository, reviews the name and explicitly creates it. Backend handles duplicates, access denied and uncertain outcomes. Multiple branches may link to one task. Legacy multi-repository workspaces retain their existing repository choices. |
 | R09 | Branch navigation | Branch history and GitHub links display relevant created branches. Created branches offer a copyable switch command for the selected repository. |
 | R10 | Activity | Workspace users see authorized task, membership, repository and branch events. Failed or pending external operations remain identifiable. |
@@ -73,14 +73,14 @@ Task numbers are allocated within a workspace and are stable. The workspace crea
 6. Show created, pending, conflict or failed status.
 7. On success, offer the command for a newly checked-out remote branch, assuming the correct local repository and remote named origin.
 
-Example for `feature/024-google-login`:
+Example for `feature/REF-024-google-login`:
 
 ```sh
 git fetch origin
-git switch --track origin/feature/024-google-login
+git switch --track origin/feature/REF-024-google-login
 ```
 
-If the local branch already exists, use `git switch feature/024-google-login`. Use the repository context and validated branch name when displaying commands.
+If the local branch already exists, use `git switch feature/REF-024-google-login`. Use the repository context and validated branch name when displaying commands.
 
 Default format is `<type>/<task-number>-<slug>`. Types are feature, fix, hotfix, refactor, docs, test and chore. The visible UI task number can be zero-padded without changing the stored number.
 

@@ -16,22 +16,19 @@ import { type Task } from '../tasks/task-model';
 import { answerLost } from './app-approval';
 import { BranchArt,type ArtState } from './branch-drawing';
 import { BranchOperationCard,type BranchCreate,type BranchOperation } from './branch-operation';
+import { isSafeName,typedName } from './branch-name';
 import { branchGroup } from './branch-state';
+import { useBranchNameStart } from './use-branch-name-start';
 
 export type SuggestionInput=components['schemas']['BranchSuggestionCreate'];
 export type Suggestion=components['schemas']['BranchSuggestion'];
-const safeName=/^[a-z0-9]+(?:[-_]+[a-z0-9]+)*(?:\/[a-z0-9]+(?:[-_]+[a-z0-9]+)*)*$/;
 
 const operationArt:Record<BranchOperation['status'],ArtState>={created:'created',pending:'unconfirmed',unknown:'unconfirmed',failed:'empty',conflict:'empty'};
-
-function validName(name:string) {
-  return !!name&&name.length<=128&&safeName.test(name)&&name!=='head'&&!name.startsWith('refs/');
-}
 
 function rememberExcluded(previous:string[],extra:(string|undefined)[]){
   const next=[...previous];
   for(const item of extra){
-    if(!item||!validName(item))continue;
+    if(!item||!isSafeName(item))continue;
     const index=next.indexOf(item);
     if(index!==-1)next.splice(index,1);
     next.push(item);
@@ -44,8 +41,11 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
   const [repository,setRepository]=useState(task.repository_id);
   const [baseChoice,setBaseChoice]=useState<string|null>(null);
   const type:SuggestionInput['type']|''=task.task_type??'';
-  const prefix=type?`${type}/`:'';
-  const [name,setName]=useState(prefix);
+  const start=useBranchNameStart(userId,task.id);
+  const prefix=start??(type?`${type}/`:'');
+  // Without a draft the field follows the prefix, which can arrive after the dialog opens.
+  const [draft,setDraft]=useState<string|null>(null);
+  const name=draft??prefix;
   const guard=useDiscardGuard(!!name&&name!==prefix,onDismiss);
   const [suggestion,setSuggestion]=useState<Suggestion|null>(null);
   const [excluded,setExcluded]=useState<string[]>([]);
@@ -66,7 +66,7 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
   const unmerged=own.items.filter(branch=>branchGroup(branch)==='open');
   const base=baseChoice??selected?.default_branch??'';
   const baseAvailable=!!selected&&!branches.isPending&&!branches.error&&branches.items.some(branch=>branch.name===base);
-  const valid=validName(name);
+  const valid=isSafeName(name);
   const nameTaken=taken?.repository===repository&&taken.name===name?taken.message:null;
   async function generate(){
     if(!selected||!baseAvailable||pending.current)return;
@@ -77,7 +77,7 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
     try {
       const result=await onGenerate({repository_id:selected.id,base_branch:base,...(type?{type}:{}),...(excludeNames.length?{exclude_names:excludeNames}:{})});
       if(result){
-        setName(result.branch_name);
+        setDraft(result.branch_name);
         setSuggestion(result);
         setExcluded(previous=>rememberExcluded(previous,[...excludeNames,result.branch_name]));
       }
@@ -98,10 +98,10 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
     finally{pending.current=false;setCreating(false);}
   }
   function changeName(event:ChangeEvent<HTMLInputElement>){
-    const input=event.target,caret=input.selectionStart,next=input.value.toLowerCase();
+    const input=event.target,caret=input.selectionStart,next=typedName(input.value,task.display_id);
     // Writing the value moves the caret to the end, so put it back for edits in the middle of the name.
     if(next!==input.value){input.value=next;input.setSelectionRange(caret,caret);}
-    setName(next);setNotice('');
+    setDraft(next);setNotice('');
   }
   function create(){
     if(!selected||!baseAvailable||!valid||nameTaken||pending.current)return;

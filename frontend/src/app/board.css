@@ -114,7 +114,8 @@
 .row-title { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
 .task-row:not(.archived-row) .row-title, .task-row .task-branch { flex: 1 1 100%; }
 .archived-row .row-title { flex: 1 1 100%; }
-.archived-row .secondary-button { margin-left: auto; }
+.archived-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.archived-row .archived-actions { margin-left: auto; }
 @container (min-width: 300px) and (max-width: 559.9px) {
   .task-row:not(.archived-row) { display: grid; grid-template-columns: 16px auto auto minmax(0, 1fr) auto; }
   .task-row:not(.archived-row) > .task-status-control { grid-area: 1 / 1; justify-self: center; }
@@ -143,6 +144,7 @@
   .task-row:not(.archived-row) > .task-people { grid-area: 1 / 6; justify-self: end; }
   .task-row:not(.archived-row) > .task-branch { grid-area: 2 / 4 / auto / -1; }
   .task-row.archived-row { display: grid; grid-template-columns: 70px minmax(0, 1fr) 116px auto 90px; }
+  .task-table:has(.archived-actions > [data-tone='danger']) > .archived-row { grid-template-columns: 70px minmax(0, 1fr) 116px auto 164px; }
 }
 @container (min-width: 820px) {
   .task-row:not(.archived-row) { grid-template-columns: 20px 70px 16px minmax(0, 1.3fr) minmax(0, 1fr) 92px 76px; }

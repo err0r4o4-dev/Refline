@@ -42,7 +42,7 @@ type domainGitHub struct{ *fakeGitHub }
 type domainBranchRefs struct{ *fixtureBranchRefs }
 
 func (f domainBranchRefs) CreateBranchRef(ctx context.Context, token, owner, repo, name, sha string) (string, error) {
-	if name == "fix/002-login" {
+	if name == "fix/REF-002-login" {
 		f.mu.Lock()
 		f.loseResponse = true
 		f.mu.Unlock()

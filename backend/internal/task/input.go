@@ -83,7 +83,7 @@ type UpdateInput struct {
 	Version      int64           `json:"version"`
 }
 
-type RestoreInput struct {
+type VersionInput struct {
 	Version int64 `json:"version"`
 }
 

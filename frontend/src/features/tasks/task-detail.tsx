@@ -6,7 +6,7 @@ import { usePages } from '@/lib/use-pages';
 import type { Repository } from '../auth/api';
 import { BranchMainActions,BranchOperations,type BranchOperation } from '../branches/branch-operation';
 import { mainBranch } from '../branches/branch-state';
-import { RestoreButton } from './archived-tasks';
+import { ArchivedActions } from './archived-tasks';
 import { TaskChanges } from './task-changes';
 import { MergeState } from './merge-state';
 import { PriorityBadge,TaskTypeBadge } from './task-badges';
@@ -16,9 +16,9 @@ export type TaskDetailProps={
   variant:'panel'|'dialog'|'full';
   task:Task;workspaceId:string;userId:string;repositories:Repository[];
   // writable: the role may change tasks. editable: this task may also be changed now.
-  writable:boolean;editable:boolean;canRestore:boolean;restoring:string|null;
+  writable:boolean;editable:boolean;canRestore:boolean;canDelete:boolean;restoring:string|null;
   status:ReactNode;people:Person[];repository:string;notice?:ReactNode;backLabel:string;
-  onEdit:()=>void;onExpand:()=>void;onBack:()=>void;onClose:()=>void;onArchive:()=>void;onRestore:(task:Task)=>void;onRelocate:()=>void;onDone:()=>void;onCreateBranch:()=>void;
+  onEdit:()=>void;onExpand:()=>void;onBack:()=>void;onClose:()=>void;onArchive:()=>void;onRestore:(task:Task)=>void;onRemove:(task:Task)=>void;onRelocate:()=>void;onDone:()=>void;onCreateBranch:()=>void;
   onMerge:(branch:BranchOperation,remaining:number)=>void;onDelete:(branch:BranchOperation,creator?:string)=>void;onRestoreBranch:(branch:BranchOperation)=>void;onBranchChanged:(branch:BranchOperation)=>Promise<void>;
 };
 
@@ -45,7 +45,7 @@ export function TaskDetail(props:TaskDetailProps) {
   const inactive=task.repository_state!=='active';
   const reason=task.archived_at?t('tasks.archivedNote')+(writable&&inactive?` ${t('tasks.archivedInactive')}`:''):inactive?t('tasks.readOnly')+(writable?` ${t('tasks.readOnlyMove')}`:''):null;
   const note=reason&&<div role="note" className="detail-note"><p>{reason}</p>
-    {task.archived_at&&props.canRestore&&<RestoreButton task={task} restoring={props.restoring} onRestore={props.onRestore}/>}
+    {task.archived_at&&props.canRestore&&<ArchivedActions task={task} restoring={props.restoring} canDelete={props.canDelete} onRestore={props.onRestore} onRemove={props.onRemove}/>}
     {!task.archived_at&&writable&&<button type="button" className="secondary-button" onClick={props.onRelocate}>{t('tasks.moveAnother')}</button>}
   </div>;
   // While CI runs the task moves by itself.

@@ -30,6 +30,7 @@ var (
 	errInactive = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not active. Move the task to an active repository first"}
 	// An archived task cannot move, so only the repository can become active again.
 	errRestoreInactive = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not active. Reconnect it to restore the task"}
+	errDeleteInactive  = &apperr.Conflict{Code: "repository_unavailable", Message: "Repository is not active. Reconnect it to delete the task"}
 )
 
 type RepositoryAccess interface {
@@ -149,6 +150,9 @@ func notFound(err error) error {
 }
 
 func canWrite(role string) bool { return role == "owner" || role == "admin" || role == "member" }
+
+// canDelete is stricter than canWrite, because nobody can undo a deletion.
+func canDelete(role string) bool { return role == "owner" || role == "admin" }
 
 func (s *Service) checkWorkspace(ctx context.Context, actor, workspace uuid.UUID, write bool) error {
 	role, err := s.q.GetActiveRole(ctx, sqlc.GetActiveRoleParams{WorkspaceID: workspace, UserID: actor})
@@ -396,6 +400,9 @@ func (s *Service) getWithProof(ctx context.Context, actor, id uuid.UUID) (Task, 
 	if err != nil {
 		return Task{}, repository.Proof{}, notFound(err)
 	}
+	if current.DeletedAt.Valid {
+		return Task{}, repository.Proof{}, apperr.ErrNotFound
+	}
 	if current.RepositoryID != row.RepositoryID {
 		return Task{}, repository.Proof{}, stale
 	}
@@ -582,6 +589,50 @@ func (s *Service) Restore(ctx context.Context, actor, id uuid.UUID, version int6
 		return Task{}, err
 	}
 	return result, tx.Commit(ctx)
+}
+
+// Delete hides an archived task for good. The row stays, because branches, pull requests and AI requests refer to it.
+func (s *Service) Delete(ctx context.Context, actor, id uuid.UUID, version int64) error {
+	current, source, err := s.getWithProof(ctx, actor, id)
+	if err != nil {
+		return err
+	}
+	if !source.CanWrite {
+		return apperr.ErrForbidden
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	q := s.q.WithTx(tx)
+	locked, err := lockWorkspace(ctx, q, actor, current.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	if !canDelete(locked.Role) {
+		return apperr.ErrForbidden
+	}
+	if err := lockRepo(ctx, q, current.WorkspaceID, current.RepositoryID, source); err != nil {
+		return err
+	}
+	if current.Version != version || current.ArchivedAt == nil {
+		return stale
+	}
+	if !source.Active() {
+		return errDeleteInactive
+	}
+	row, err := q.DeleteTask(ctx, sqlc.DeleteTaskParams{WorkspaceID: current.WorkspaceID, ID: id, Version: version})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return stale
+	}
+	if err != nil {
+		return err
+	}
+	if err := record(ctx, q, actor, row, "task.deleted"); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // Page is incomplete when some repositories could not be checked on GitHub.

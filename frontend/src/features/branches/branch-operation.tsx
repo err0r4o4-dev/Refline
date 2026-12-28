@@ -12,6 +12,7 @@ import type { MessageKey } from '@/lib/i18n/messages/en';
 import { usePages } from '@/lib/use-pages';
 import { api,type Member,type Repository } from '../auth/api';
 import { formatTimestamp } from '../tasks/task-model';
+import { isSafeName } from './branch-name';
 import { branchGroup,branchState,branchSteps,byNewest,isMerged,mergedAt,type BranchStep } from './branch-state';
 import { BranchGlyph } from './branch-drawing';
 import { githubURL } from './github-url';
@@ -20,12 +21,8 @@ import { MergedChecks } from './merged-checks';
 export type BranchOperation=components['schemas']['Branch'];
 export type BranchCreate=components['schemas']['BranchCreate'];
 const statusKeys:Record<BranchOperation['status'],MessageKey>={pending:'branchStatus.pending',created:'branchStatus.created',failed:'branchStatus.failed',conflict:'branchStatus.conflict',unknown:'branchStatus.unknown'};
-const safeName=/^[a-z0-9]+(?:[-_]+[a-z0-9]+)*(?:\/[a-z0-9]+(?:[-_]+[a-z0-9]+)*)*$/;
 
 const pullKeys:Record<NonNullable<BranchOperation['pull_request']>['state'],MessageKey>={open:'pullStatus.open',merged:'pullStatus.merged',closed:'pullStatus.closed'};
-
-// Names that are safe to paste into a shell command.
-export function isSafeName(name:string) {return name.length<=128&&safeName.test(name)&&name!=='head'&&!name.startsWith('refs/');}
 
 export function switchCommand(branch:BranchOperation) {
   const name=branch.branch_name;

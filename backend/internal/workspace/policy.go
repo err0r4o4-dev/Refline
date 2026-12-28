@@ -8,7 +8,9 @@ import (
 )
 
 const (
-	DefaultTemplate = "{type}/{slug}"
+	DefaultTemplate = "{type}/{task_id}-{slug}"
+	// ProposalTemplate is what the AI fills in. TaskNaming adds the rest of the workspace template.
+	ProposalTemplate = "{type}/{slug}"
 	// Leaves room for the type, task number and slug within the 128-character branch name limit.
 	maxTemplateLiterals = 64
 )
@@ -16,7 +18,7 @@ const (
 var (
 	slugPattern   = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 	prefixPattern = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}$`)
-	placeholder   = regexp.MustCompile(`\{(?:type|task_number|slug)\}`)
+	placeholder   = regexp.MustCompile(`\{(?:type|task_id|task_number|slug)\}`)
 	namePattern   = regexp.MustCompile(`^[a-z0-9]+(?:[-_]+[a-z0-9]+)*(?:/[a-z0-9]+(?:[-_]+[a-z0-9]+)*)*$`)
 )
 
@@ -58,8 +60,8 @@ func manageableRole(role string, allowAdmin bool) bool {
 }
 
 func validateTemplate(template string) error {
-	types, numbers := strings.Count(template, "{type}"), strings.Count(template, "{task_number}")
-	if len(template) > 128 || strings.Count(template, "{slug}") != 1 || types > 1 || numbers > 1 || types+numbers == 0 {
+	types, ids, numbers := strings.Count(template, "{type}"), strings.Count(template, "{task_id}"), strings.Count(template, "{task_number}")
+	if len(template) > 128 || strings.Count(template, "{slug}") != 1 || types > 1 || ids > 1 || numbers > 1 || types+ids+numbers == 0 {
 		return errors.New("invalid naming template placeholders")
 	}
 	literals := placeholder.Split(template, -1)
@@ -71,8 +73,8 @@ func validateTemplate(template string) error {
 	if len(strings.Join(literals, "")) > maxTemplateLiterals {
 		return errors.New("naming template is too long")
 	}
-	sample := strings.NewReplacer("{task_number}", "024", "{slug}", "sample", "{type}", "feature").Replace(template)
-	if !namePattern.MatchString(sample) || sample == "head" || strings.HasPrefix(sample, "refs/") {
+	sample := strings.NewReplacer("{task_id}", "REF-024.2", "{task_number}", "024", "{slug}", "sample", "{type}", "feature").Replace(template)
+	if ValidateManualBranchName(sample) != nil {
 		return errors.New("invalid naming template format")
 	}
 	return nil

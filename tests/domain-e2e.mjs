@@ -127,7 +127,9 @@ function browser() {
   const suggestionInput={repository_id:repo.id,base_branch:'main',type:'fix'};
   await viewer.request('POST',`${taskPath}/branch-suggestions`,403,{body:suggestionInput});
   const suggestion=(await dev.request('POST',`${taskPath}/branch-suggestions`,201,{body:suggestionInput})).result;
-  assert.equal(suggestion.branch_name,'fix/001-login');
+  assert.equal(suggestion.branch_name,'fix/REF-001-login');
+  assert.equal((await viewer.request('GET',`${taskPath}/branch-name`,200)).result.prefix,'feature/REF-001-');
+  await outsider.request('GET',`${taskPath}/branch-name`,404);
   await dev.request('POST',`${taskPath}/branch-suggestions`,502,{body:suggestionInput});
   await dev.request('POST',`${taskPath}/branch-suggestions`,502,{body:suggestionInput});
   const create={repository_id:repo.id,base_branch:'main',branch_name:suggestion.branch_name,suggestion_id:suggestion.id};
@@ -159,7 +161,7 @@ function browser() {
   const mergePath=`/branches/${created.id}/merge`,openPath=`/branches/${created.id}/pull-request`;
   const before=(await viewer.request('GET',mergePath,200)).result;
   assert.equal(before.mergeability,'none');assert.equal(before.checks,null);assert.equal(before.changes.total_commits,1);
-  const openBody='Task: REF-001\nBranch: fix/001-login -> main\n\nSummary of changes (1 commit, 1 file):\n- Add login';
+  const openBody='Task: REF-001\nBranch: fix/REF-001-login -> main\n\nSummary of changes (1 commit, 1 file):\n- Add login';
   await viewer.request('POST',openPath,403,{body:{title:'Login',body:openBody},key:randomUUID()});
   await dev.request('POST',openPath,400,{body:{title:' ',body:openBody},key:randomUUID()});
   await dev.request('POST',openPath,400,{body:{title:'REF-001 Fix login',body:' '},key:randomUUID()});
@@ -258,6 +260,12 @@ function browser() {
   assert.equal(restoredTask.archived_at,null);assert.equal(restoredTask.status,archivedTask.status);
   assert.equal((await dev.request('POST',`${taskPath}/restore`,409,{body:{version:archivedTask.version}})).result.code,'version_conflict');
   await dev.request('DELETE',`${taskPath}?version=${restoredTask.version}`,204);
+  const deletion={body:{version:restoredTask.version+1}};
+  await dev.request('POST',`${taskPath}/delete`,403,deletion);
+  assert.equal((await owner.request('POST',`${taskPath}/delete`,409,{body:{version:restoredTask.version}})).result.code,'version_conflict');
+  await owner.request('POST',`${taskPath}/delete`,204,deletion);
+  await owner.request('GET',taskPath,404);
+  assert.ok(!(await owner.request('GET',`${base}/tasks?archived=true`,200)).result.items.some(item=>item.id===archivedTask.id));
   await owner.request('DELETE',`${base}/members/${viewerProfile.user.id}`,403);
   await dev.request('DELETE',base,403);
   await owner.request('DELETE',repoPath,409);

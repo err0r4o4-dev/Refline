@@ -47,7 +47,7 @@ func (q *Queries) AllocateTaskNumber(ctx context.Context, id uuid.UUID) (int64, 
 
 const archiveTask = `-- name: ArchiveTask :one
 UPDATE tasks SET archived_at = now(), updated_at = now(), version = version + 1
-WHERE workspace_id = $1 AND id = $2 AND version = $3 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
+WHERE workspace_id = $1 AND id = $2 AND version = $3 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type, deleted_at
 `
 
 type ArchiveTaskParams struct {
@@ -76,14 +76,51 @@ func (q *Queries) ArchiveTask(ctx context.Context, arg ArchiveTaskParams) (Task,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
 		&i.TaskType,
+		&i.DeletedAt,
+	)
+	return i, err
+}
+
+const deleteTask = `-- name: DeleteTask :one
+UPDATE tasks SET deleted_at = now(), updated_at = now(), version = version + 1
+WHERE workspace_id = $1 AND id = $2 AND version = $3 AND archived_at IS NOT NULL AND deleted_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type, deleted_at
+`
+
+type DeleteTaskParams struct {
+	WorkspaceID uuid.UUID
+	ID          uuid.UUID
+	Version     int64
+}
+
+func (q *Queries) DeleteTask(ctx context.Context, arg DeleteTaskParams) (Task, error) {
+	row := q.db.QueryRow(ctx, deleteTask, arg.WorkspaceID, arg.ID, arg.Version)
+	var i Task
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.RepositoryID,
+		&i.TaskNumber,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.Priority,
+		&i.DueDate,
+		&i.Position,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArchivedAt,
+		&i.TaskType,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const findMemberTask = `-- name: FindMemberTask :one
-SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type FROM tasks t JOIN workspace_members m ON m.workspace_id = t.workspace_id
+SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type, t.deleted_at FROM tasks t JOIN workspace_members m ON m.workspace_id = t.workspace_id
 JOIN workspaces w ON w.id = t.workspace_id
-WHERE t.id = $1 AND m.user_id = $2 AND m.removed_at IS NULL AND w.archived_at IS NULL
+WHERE t.id = $1 AND m.user_id = $2 AND m.removed_at IS NULL AND w.archived_at IS NULL AND t.deleted_at IS NULL
 `
 
 type FindMemberTaskParams struct {
@@ -111,12 +148,13 @@ func (q *Queries) FindMemberTask(ctx context.Context, arg FindMemberTaskParams) 
 		&i.UpdatedAt,
 		&i.ArchivedAt,
 		&i.TaskType,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const getWorkspaceTask = `-- name: GetWorkspaceTask :one
-SELECT id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type FROM tasks WHERE workspace_id = $1 AND id = $2
+SELECT id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type, deleted_at FROM tasks WHERE workspace_id = $1 AND id = $2
 `
 
 type GetWorkspaceTaskParams struct {
@@ -124,6 +162,7 @@ type GetWorkspaceTaskParams struct {
 	ID          uuid.UUID
 }
 
+// Also returns a deleted task, because its branches still refer to it.
 func (q *Queries) GetWorkspaceTask(ctx context.Context, arg GetWorkspaceTaskParams) (Task, error) {
 	row := q.db.QueryRow(ctx, getWorkspaceTask, arg.WorkspaceID, arg.ID)
 	var i Task
@@ -144,13 +183,14 @@ func (q *Queries) GetWorkspaceTask(ctx context.Context, arg GetWorkspaceTaskPara
 		&i.UpdatedAt,
 		&i.ArchivedAt,
 		&i.TaskType,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const insertTask = `-- name: InsertTask :one
 INSERT INTO tasks (id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, created_by, task_type)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type, deleted_at
 `
 
 type InsertTaskParams struct {
@@ -201,12 +241,13 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.UpdatedAt,
 		&i.ArchivedAt,
 		&i.TaskType,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const listArchivedTasks = `-- name: ListArchivedTasks :many
-SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type FROM tasks t WHERE t.workspace_id = $1 AND t.archived_at IS NOT NULL
+SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type, t.deleted_at FROM tasks t WHERE t.workspace_id = $1 AND t.archived_at IS NOT NULL AND t.deleted_at IS NULL
 AND t.repository_id = ANY($2::uuid[])
 AND ($3::uuid IS NULL OR (t.archived_at, t.id) < ($4::timestamptz, $3::uuid))
 AND ($5::uuid IS NULL OR t.repository_id = $5::uuid)
@@ -268,6 +309,7 @@ func (q *Queries) ListArchivedTasks(ctx context.Context, arg ListArchivedTasksPa
 			&i.UpdatedAt,
 			&i.ArchivedAt,
 			&i.TaskType,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -379,7 +421,7 @@ func (q *Queries) ListTaskAssignees(ctx context.Context, arg ListTaskAssigneesPa
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type FROM tasks t WHERE t.workspace_id = $1 AND t.archived_at IS NULL
+SELECT t.id, t.workspace_id, t.repository_id, t.task_number, t.title, t.description, t.status, t.priority, t.due_date, t.position, t.version, t.created_by, t.created_at, t.updated_at, t.archived_at, t.task_type, t.deleted_at FROM tasks t WHERE t.workspace_id = $1 AND t.archived_at IS NULL
 AND t.repository_id = ANY($2::uuid[])
 AND ($3::uuid IS NULL OR t.id < $3::uuid)
 AND ($4::uuid IS NULL OR t.repository_id = $4::uuid)
@@ -439,6 +481,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.UpdatedAt,
 			&i.ArchivedAt,
 			&i.TaskType,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -507,7 +550,7 @@ func (q *Queries) LockTaskRepository(ctx context.Context, arg LockTaskRepository
 
 const moveTaskStatus = `-- name: MoveTaskStatus :one
 UPDATE tasks SET status = $3, position = $4, version = version + 1, updated_at = now()
-WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
+WHERE workspace_id = $1 AND id = $2 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type, deleted_at
 `
 
 type MoveTaskStatusParams struct {
@@ -542,6 +585,7 @@ func (q *Queries) MoveTaskStatus(ctx context.Context, arg MoveTaskStatusParams) 
 		&i.UpdatedAt,
 		&i.ArchivedAt,
 		&i.TaskType,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -563,7 +607,7 @@ func (q *Queries) RemoveTaskAssigneesExcept(ctx context.Context, arg RemoveTaskA
 
 const restoreTask = `-- name: RestoreTask :one
 UPDATE tasks SET archived_at = NULL, position = $1, updated_at = now(), version = version + 1
-WHERE workspace_id = $2 AND id = $3 AND version = $4 AND archived_at IS NOT NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
+WHERE workspace_id = $2 AND id = $3 AND version = $4 AND archived_at IS NOT NULL AND deleted_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type, deleted_at
 `
 
 type RestoreTaskParams struct {
@@ -598,6 +642,7 @@ func (q *Queries) RestoreTask(ctx context.Context, arg RestoreTaskParams) (Task,
 		&i.UpdatedAt,
 		&i.ArchivedAt,
 		&i.TaskType,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -620,7 +665,7 @@ func (q *Queries) SetTaskPosition(ctx context.Context, arg SetTaskPositionParams
 const updateTask = `-- name: UpdateTask :one
 UPDATE tasks SET repository_id = $1, title = $2, description = $3,
 status = $4, priority = $5, task_type = $6, due_date = $7, position = $8, version = version + 1, updated_at = now()
-WHERE workspace_id = $9 AND id = $10 AND version = $11 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type
+WHERE workspace_id = $9 AND id = $10 AND version = $11 AND archived_at IS NULL RETURNING id, workspace_id, repository_id, task_number, title, description, status, priority, due_date, position, version, created_by, created_at, updated_at, archived_at, task_type, deleted_at
 `
 
 type UpdateTaskParams struct {
@@ -669,6 +714,7 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (Task, e
 		&i.UpdatedAt,
 		&i.ArchivedAt,
 		&i.TaskType,
+		&i.DeletedAt,
 	)
 	return i, err
 }

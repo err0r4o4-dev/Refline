@@ -21,7 +21,6 @@ import (
 	"refline/backend/internal/database/sqlc"
 	"refline/backend/internal/middleware"
 	"refline/backend/internal/repository"
-	"refline/backend/internal/workspace"
 )
 
 var (
@@ -191,7 +190,7 @@ func (s *CreationService) Create(ctx context.Context, actor, taskID, key uuid.UU
 	if !primaryProof.Active() {
 		return Operation{}, false, repository.ErrStateChanged
 	}
-	if workspace.ValidateManualBranchName(input.BranchName) != nil {
+	if validTaskName(space.TaskPrefix, row, input.BranchName) != nil {
 		return Operation{}, false, apperr.ErrInvalid
 	}
 	target, err := s.access.BranchTarget(ctx, actor, row.WorkspaceID, input.RepositoryID, true)
@@ -282,11 +281,11 @@ func (s *CreationService) reserve(ctx context.Context, actor uuid.UUID, task sql
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := s.q.WithTx(tx)
-	_, err = lockContext(ctx, q, actor, task, proofs)
+	space, err := lockContext(ctx, q, actor, task, proofs)
 	if err != nil {
 		return sqlc.Branch{}, false, err
 	}
-	if workspace.ValidateManualBranchName(input.BranchName) != nil {
+	if validTaskName(space.TaskPrefix, task, input.BranchName) != nil {
 		return sqlc.Branch{}, false, apperr.ErrInvalid
 	}
 	if input.SuggestionID != nil {

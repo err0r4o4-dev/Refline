@@ -84,6 +84,7 @@ func (s *Service) Register(r chi.Router, authenticate func(http.Handler) http.Ha
 		p.Patch("/api/v1/tasks/{task_id}", s.handle("task_id", s.updateHTTP))
 		p.Delete("/api/v1/tasks/{task_id}", s.handle("task_id", s.archiveHTTP))
 		p.Post("/api/v1/tasks/{task_id}/restore", s.handle("task_id", s.restoreHTTP))
+		p.Post("/api/v1/tasks/{task_id}/delete", s.handle("task_id", s.deleteHTTP))
 	})
 }
 
@@ -137,12 +138,19 @@ func (s *Service) archiveHTTP(_ http.ResponseWriter, r *http.Request, actor, id 
 	return 204, nil, s.Archive(r.Context(), actor, id, version)
 }
 func (s *Service) restoreHTTP(w http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
-	var input RestoreInput
+	var input VersionInput
 	if decodeMutation(w, r, &input, 1024) != nil || input.Version < 1 {
 		return 0, nil, apperr.ErrInvalid
 	}
 	item, err := s.Restore(r.Context(), actor, id, input.Version)
 	return 200, item, err
+}
+func (s *Service) deleteHTTP(w http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
+	var input VersionInput
+	if decodeMutation(w, r, &input, 1024) != nil || input.Version < 1 {
+		return 0, nil, apperr.ErrInvalid
+	}
+	return 204, nil, s.Delete(r.Context(), actor, id, input.Version)
 }
 
 func parseFilter(r *http.Request, actor, workspace uuid.UUID) (ListFilter, string, error) {

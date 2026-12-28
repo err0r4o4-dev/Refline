@@ -39,7 +39,7 @@ func TestLiveBranchNaming(t *testing.T) {
 		{locale: "th", title: "แก้ไขการเปลี่ยนเส้นทางหลังเข้าสู่ระบบ"},
 	} {
 		if !t.Run(sample.locale, func(t *testing.T) {
-			const template = workspace.DefaultTemplate
+			const template = workspace.ProposalTemplate
 			ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout)
 			defer cancel()
 			start := time.Now()

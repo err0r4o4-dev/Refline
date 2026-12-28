@@ -14,10 +14,10 @@ export function isEnglishText(value:string):boolean {
   return trimmed.length>0&&/^[\x20-\x7E]+$/.test(trimmed)&&/[A-Za-z]/.test(trimmed);
 }
 
-// Converts a branch slug such as "feature/024-google-login" into "Google login".
+// Converts a branch slug such as "feature/REF-024.2-google-login" into "Google login".
 export function humanizeBranchName(branchName:string):string {
   const segment=branchName.split('/').filter(Boolean).pop()??branchName;
-  const withoutNumber=segment.replace(/^\d+[-_]+/,'');
+  const withoutNumber=segment.replace(/^(?:[A-Z][A-Z0-9]{1,9}-)?\d+(?:\.\d+)?[-_]+/,'');
   const words=(withoutNumber||segment).replace(/[-_]+/g,' ').replace(/\s+/g,' ').trim();
   if(!words)return branchName.trim();
   return words[0].toUpperCase()+words.slice(1);

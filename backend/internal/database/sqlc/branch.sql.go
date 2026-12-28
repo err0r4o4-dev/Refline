@@ -470,6 +470,24 @@ func (q *Queries) MarkBranchDeleted(ctx context.Context, arg MarkBranchDeletedPa
 	return i, err
 }
 
+const nextBranchSequence = `-- name: NextBranchSequence :one
+SELECT (GREATEST(count(*), max(substring(branch_name FROM '\.([0-9]{1,6})')::bigint)) + 1)::bigint AS sequence
+FROM branches WHERE workspace_id = $1 AND task_id = $2 AND status IN ('pending', 'created', 'unknown')
+`
+
+type NextBranchSequenceParams struct {
+	WorkspaceID uuid.UUID
+	TaskID      uuid.UUID
+}
+
+// Deleted branches keep their number. Only the sequence of a task ID puts a dot in a name.
+func (q *Queries) NextBranchSequence(ctx context.Context, arg NextBranchSequenceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, nextBranchSequence, arg.WorkspaceID, arg.TaskID)
+	var sequence int64
+	err := row.Scan(&sequence)
+	return sequence, err
+}
+
 const observeBranch = `-- name: ObserveBranch :one
 UPDATE branches SET status = 'unknown', error_code = $1, updated_at = now()
 WHERE workspace_id = $2 AND id = $3

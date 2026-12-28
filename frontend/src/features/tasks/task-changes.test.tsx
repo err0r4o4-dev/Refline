@@ -39,7 +39,7 @@ const wait=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);awai
 const requests=()=>vi.mocked(fetch).mock.calls.filter(([url])=>/\/branches\/[^/]+\/merge/.test(String(url))).length;
 const none=()=>{};
 async function open(onBranchChanged:()=>Promise<void>=async()=>{}) {
-  const {unmount}=render(<QueryClientProvider client={client}><TaskDetail variant="panel" task={task} workspaceId="workspace" userId="user" repositories={[repository]} writable editable canRestore restoring={null} status="In progress" people={[]} repository="acme/api" backLabel="Back" onEdit={none} onExpand={none} onBack={none} onClose={none} onArchive={none} onRestore={none} onRelocate={none} onDone={none} onCreateBranch={none} onMerge={none} onDelete={none} onRestoreBranch={none} onBranchChanged={onBranchChanged}/></QueryClientProvider>);
+  const {unmount}=render(<QueryClientProvider client={client}><TaskDetail variant="panel" task={task} workspaceId="workspace" userId="user" repositories={[repository]} writable editable canRestore canDelete={false} restoring={null} status="In progress" people={[]} repository="acme/api" backLabel="Back" onEdit={none} onExpand={none} onBack={none} onClose={none} onArchive={none} onRestore={none} onRemove={none} onRelocate={none} onDone={none} onCreateBranch={none} onMerge={none} onDelete={none} onRestoreBranch={none} onBranchChanged={onBranchChanged}/></QueryClientProvider>);
   await wait(0);await wait(0);
   return unmount;
 }
