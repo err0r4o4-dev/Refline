@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,10 +32,13 @@ func (p *fixtureNamingProvider) Suggest(_ context.Context, input ai.Input) (stri
 		return "invalid/branch", nil
 	case 3:
 		return "", ai.ErrUnknown
-	case 4:
-		return fmt.Sprintf("fix/%03d-session-timeout", input.TaskNumber), nil
 	default:
-		return fmt.Sprintf("fix/%03d-login", input.TaskNumber), nil
+		// Like the real provider, propose another name once the task has used the first one.
+		name := fmt.Sprintf("fix/%03d-login", input.TaskNumber)
+		if slices.Contains(input.AvoidNames, name) {
+			name = fmt.Sprintf("fix/%03d-session-timeout", input.TaskNumber)
+		}
+		return name, nil
 	}
 }
 

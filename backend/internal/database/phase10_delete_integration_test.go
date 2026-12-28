@@ -102,7 +102,7 @@ func TestBranchDeletionDisposable(t *testing.T) {
 		if view := f.view(t, id); view.Branch.DeletedAt == nil || view.Branch.PullRequest.State != "merged" {
 			t.Fatalf("view = %+v", view)
 		}
-		_, _, err = f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login")
+		_, _, err = f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login", "Summary of changes")
 		wantCode(t, err, "branch_not_ready")
 	})
 
@@ -396,7 +396,7 @@ func TestBranchDeletionDisposable(t *testing.T) {
 			if view := f.view(t, id); view.Branch.PullRequest.Number != number || view.Branch.PullRequest.State != "open" || view.Mergeability != "clean" || view.HeadSHA != refSHA || view.Changes == nil {
 				t.Fatalf("view with known=%t = %+v, %+v", known, view, view.Branch.PullRequest)
 			}
-			result, _, err := f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "merge", refSHA)
+			result, _, err := f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "merge", refSHA, "Merge login", "Summary of changes")
 			if err != nil || result.Action.Status != "succeeded" || result.Branch.PullRequest.Number != number || f.events(id, "branch.merged") != 2 {
 				t.Fatalf("merge = %+v, %v", result, err)
 			}
@@ -823,7 +823,7 @@ func TestBranchNameReuseDisposable(t *testing.T) {
 		}
 		// Someone reopens the old pull request on the new branch. It cannot be stored twice, so opening one is no success.
 		f.pulls.change(number, func(pull *repository.PullRequest) { pull.Open = true })
-		if result, _, err := f.service.Open(f.ctx, f.member.id, made.ID, uuid.New(), "Login"); err != nil || errorCode(result) != "failed:branch_in_use" || result.Branch.PullRequest != nil {
+		if result, _, err := f.service.Open(f.ctx, f.member.id, made.ID, uuid.New(), "Login", "Summary of changes"); err != nil || errorCode(result) != "failed:branch_in_use" || result.Branch.PullRequest != nil {
 			t.Fatalf("open = %+v, %v", result, err)
 		}
 		f.pulls.change(number, func(pull *repository.PullRequest) { pull.Open = false })

@@ -482,7 +482,7 @@ func TestMergedStatusDisposable(t *testing.T) {
 		id := f.branch(t)
 		f.open(t, id)
 		f.member.t = t
-		f.member.call("POST", "branches/"+id.String()+"/merge", `{"method":"merge","head_sha":"`+headSHA+`"}`, 200, "Idempotency-Key", uuid.NewString())
+		f.member.call("POST", "branches/"+id.String()+"/merge", `{"method":"merge","head_sha":"`+headSHA+`","commit_title":"Merge login","commit_message":"Summary of changes"}`, 200, "Idempotency-Key", uuid.NewString())
 		f.status(t, id, "merged")
 	})
 
@@ -601,7 +601,7 @@ func TestMergedStatusDisposable(t *testing.T) {
 		f.open(t, id)
 		f.exec("ALTER TABLE tasks ADD CONSTRAINT fixture_block CHECK (status <> 'merged') NOT VALID")
 		f.member.t = t
-		f.member.call("POST", "branches/"+id.String()+"/merge", `{"method":"merge","head_sha":"`+headSHA+`"}`, 200, "Idempotency-Key", uuid.NewString())
+		f.member.call("POST", "branches/"+id.String()+"/merge", `{"method":"merge","head_sha":"`+headSHA+`","commit_title":"Merge login","commit_message":"Summary of changes"}`, 200, "Idempotency-Key", uuid.NewString())
 		send(t, "check_suite", suite(strings.Repeat("c", 40), "success"))
 		f.exec("ALTER TABLE tasks DROP CONSTRAINT fixture_block")
 		f.status(t, id, "todo")

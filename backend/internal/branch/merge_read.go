@@ -41,6 +41,8 @@ type MergeView struct {
 	// Checks is the CI result of HeadSHA, or of the merge commit after a merge.
 	// It is nil without an open or merged pull request, or without changes.
 	Checks *repository.Checks `json:"checks"`
+	// PullRequestTitle is the current title of the open pull request on GitHub.
+	PullRequestTitle *string `json:"pull_request_title"`
 }
 
 // checksTimeout leaves time for the rest of the view when CI results, or pull requests after a merge, are slow.
@@ -294,6 +296,10 @@ func (s *MergeService) View(ctx context.Context, actor, id uuid.UUID, changes bo
 		view.HeadSHA, view.Mergeability = pull.HeadSHA, "retargeted"
 	case pull != nil && b.state(*pull) == "open":
 		view.HeadSHA, view.Mergeability = pull.HeadSHA, "checking"
+		if pull.Title != "" {
+			title := pull.Title
+			view.PullRequestTitle = &title
+		}
 		if pull.Mergeable != nil {
 			view.Mergeability = "conflict"
 			if *pull.Mergeable {

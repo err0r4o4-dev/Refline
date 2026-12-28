@@ -18,6 +18,7 @@ import { isSafeName,switchCommand,type BranchOperation } from './branch-operatio
 import { BranchArt,type ArtState } from './branch-drawing';
 import { CheckResults } from './check-results';
 import { githubURL } from './github-url';
+import { draftChangeMessage,draftMergeTitle,draftPullRequestTitle } from './merge-message';
 
 type MergeView=components['schemas']['MergeView'];
 type MergeChecks=components['schemas']['MergeChecks'];
@@ -28,11 +29,6 @@ type Change={path:'pull-request';body:components['schemas']['PullRequestCreate']
 
 const methodKeys:Record<Method,MessageKey>={merge:'merge.method.merge',squash:'merge.method.squash',rebase:'merge.method.rebase'};
 const methodHints:Record<Method,MessageKey>={merge:'merge.method.merge.hint',squash:'merge.method.squash.hint',rebase:'merge.method.rebase.hint'};
-// Conventional Commits has no hotfix type and shortens feature. The other task types already match.
-function pullRequestTitle({task_type:type,display_id,title}:Task) {
-  const prefix=type==='feature'?'feat: ':type==='hotfix'?'fix: ':type?`${type}: `:'';
-  return `${prefix}${display_id} ${title}`.slice(0,256);
-}
 // The details of a task show the same commits and files.
 export const changesKey=(userId:string,branchId:string)=>['branch-changes',userId,branchId] as const;
 const pollInterval=2000,pollLimit=20000;
@@ -60,7 +56,10 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   const path=`branches/${branch.id}/merge`;
   const queryKey=['branch-merge',profile.user.id,branch.id];
   const query=useQuery({queryKey,queryFn:()=>api<MergeView>(path),gcTime:0,staleTime:Infinity,retry:false});
-  const [title,setTitle]=useState(()=>pullRequestTitle(task));
+  const [title,setTitle]=useState(()=>draftPullRequestTitle(task,branch));
+  const [editedPrBody,setEditedPrBody]=useState<string|null>(null);
+  const [editedMergeTitle,setEditedMergeTitle]=useState<string|null>(null);
+  const [editedMergeMessage,setEditedMergeMessage]=useState<string|null>(null);
   const [chosen,setChosen]=useState<Method|null>(null);
   const [busy,setBusy]=useState<Change['path']|null>(null);
   const [notice,setNotice]=useState<MessageKey|null>(null);
@@ -103,6 +102,11 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   }
   const starting=!!checks&&(checks.state==='none'||(checks.state==='unavailable'&&!checks.denied)||(recent&&checks.state==='passed'))&&settledHead!==head;
   const canOpen=canWrite&&(state==='none'||state==='again')&&view?.mergeability==='none'&&!!view.head_sha&&view.changes?.total_commits!==0;
+  const prBody=editedPrBody??draftChangeMessage(task,current,view?.changes);
+  const mergeTitle=editedMergeTitle??draftMergeTitle(task,current,view?.pull_request_title,pull?.number);
+  const mergeMessage=editedMergeMessage??draftChangeMessage(task,current,view?.changes);
+  const needsMergeMessage=!!method&&method!=='rebase';
+  const mergeMessageReady=!needsMergeMessage||(!!mergeTitle.trim()&&!!mergeMessage.trim());
   const local=switchCommand(current);
 
   // The details behind the dialog need no request of their own for what was just read.
@@ -233,12 +237,29 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
       {view.changes&&view.changes.total_commits>0&&<Changes changes={view.changes}/>}
       {checks&&<CheckResults checks={checks} canMerge={canWrite&&view.mergeability==='clean'&&!!view.methods.length} waiting={opened&&starting&&checks.state==='none'}/>}
       {checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
-      {canOpen&&<form id="open-pull-request" onSubmit={event=>{event.preventDefault();if(title.trim())void submit({path:'pull-request',body:{title:title.trim()}});}}>
-        <label htmlFor="pull-request-title">{t('merge.prTitle')}</label>
-        <input id="pull-request-title" value={title} maxLength={256} disabled={!!busy} autoComplete="off" onChange={event=>setTitle(event.target.value)}/>
+      {canOpen&&<form id="open-pull-request" className="merge-fields" onSubmit={event=>{event.preventDefault();if(title.trim()&&prBody.trim())void submit({path:'pull-request',body:{title:title.trim(),body:prBody.trim()}});}}>
+        <div className="merge-field">
+          <label htmlFor="pull-request-title">{t('merge.prTitle')}</label>
+          <input id="pull-request-title" value={title} maxLength={256} disabled={!!busy} autoComplete="off" onChange={event=>setTitle(event.target.value)}/>
+        </div>
+        <div className="merge-field">
+          <label htmlFor="pull-request-body">{t('merge.prBody')}</label>
+          <textarea id="pull-request-body" value={prBody} rows={6} maxLength={4000} disabled={!!busy} onChange={event=>setEditedPrBody(event.target.value)}/>
+        </div>
       </form>}
       {canWrite&&state==='open'&&!!view.methods.length&&<fieldset id="merge-method" role="radiogroup" aria-labelledby="merge-method-label" disabled={!!busy}><legend id="merge-method-label">{t('merge.method')}</legend>
         <div className="option-list">{view.methods.map(value=><label key={value}><input type="radio" name="merge-method" value={value} checked={value===method} aria-labelledby={`merge-method-${value}`} aria-describedby={`merge-method-${value}-hint`} onChange={()=>setChosen(value)}/><span id={`merge-method-${value}`}>{t(methodKeys[value])}</span><small id={`merge-method-${value}-hint`}>{t(methodHints[value])}</small></label>)}</div></fieldset>}
+      {canWrite&&state==='open'&&needsMergeMessage&&<div className="merge-fields">
+        <div className="merge-field">
+          <label htmlFor="merge-commit-title">{t('merge.commitTitle')}</label>
+          <input id="merge-commit-title" value={mergeTitle} maxLength={256} disabled={!!busy} autoComplete="off" onChange={event=>setEditedMergeTitle(event.target.value)}/>
+        </div>
+        <div className="merge-field">
+          <label htmlFor="merge-commit-message">{t('merge.commitMessage')}</label>
+          <textarea id="merge-commit-message" value={mergeMessage} rows={6} maxLength={4000} disabled={!!busy} onChange={event=>setEditedMergeMessage(event.target.value)}/>
+        </div>
+      </div>}
+      {canWrite&&state==='open'&&method==='rebase'&&<p className="item-meta">{t('merge.rebaseNoMessage')}</p>}
       {canWrite&&state==='open'&&!view.methods.length&&<p className="item-meta">{t('merge.noMethods')}</p>}
       <RequestError error={error??pollError??(query.error&&explain(query.error))} onRetry={!busy&&!query.isFetching&&[error,pollError,query.error].some(limited)?()=>void reload():undefined}/>
       {mayNeedApproval(error??pollError??query.error)&&!checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
@@ -246,8 +267,8 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         {link&&<a className="secondary-button" href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/>{t(view.mergeability==='conflict'?'merge.resolveOnGithub':'merge.viewPullRequest')}</a>}
         {state==='unresolved'&&<button type="button" className="secondary-button" disabled={query.isFetching} onClick={()=>void reload()}>{query.isFetching&&spinner}{t('branchOp.check')}</button>}
         {canWrite&&state!=='merged'&&<button type="button" className="secondary-button" disabled={!!busy} onClick={onDismiss}>{t(canOpen||state==='open'?'common.cancel':'common.close')}</button>}
-        {canOpen&&<button type="submit" form="open-pull-request" className="primary-button" aria-busy={!!busy} disabled={!!busy||!title.trim()}>{busy&&spinner}{t(busy?'merge.opening':'merge.open')}</button>}
-        {canWrite&&state==='open'&&<button type="button" className="primary-button" aria-busy={!!busy} disabled={!!busy||query.isFetching||view.mergeability!=='clean'||!method} onClick={()=>{if(method)void submit({path:'merge',body:{method,head_sha:view.head_sha}});}}>{busy&&spinner}{busy?t('merge.merging'):t('merge.confirm',{base})}</button>}
+        {canOpen&&<button type="submit" form="open-pull-request" className="primary-button" aria-busy={!!busy} disabled={!!busy||!title.trim()||!prBody.trim()}>{busy&&spinner}{t(busy?'merge.opening':'merge.open')}</button>}
+        {canWrite&&state==='open'&&<button type="button" className="primary-button" aria-busy={!!busy} disabled={!!busy||query.isFetching||view.mergeability!=='clean'||!method||!mergeMessageReady} onClick={()=>{if(method&&mergeMessageReady)void submit({path:'merge',body:method==='rebase'?{method,head_sha:view.head_sha}:{method,head_sha:view.head_sha,commit_title:mergeTitle.trim(),commit_message:mergeMessage.trim()}});}}>{busy&&spinner}{busy?t('merge.merging'):t('merge.confirm',{base})}</button>}
         {canWrite&&state==='merged'&&!current.deleted_at&&<button type="button" className="secondary-button" data-tone="danger" onClick={()=>onDelete(current)}><Icon name="trash"/>{t('deleteBranch.action')}</button>}
         {canWrite&&state==='merged'&&task.status!=='done'&&task.merge_checks!=='waiting'&&<button type="button" className="primary-button" onClick={onDone}><Icon name="check"/>{t('merge.moveDone')}</button>}
       </div>

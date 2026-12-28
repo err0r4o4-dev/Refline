@@ -766,6 +766,9 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .branch-command { margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); white-space: pre-wrap; overflow-wrap: anywhere; font: .86rem/1.5 var(--mono); }
 .merge-state { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin-top: var(--gap); }
 .merge-state > *, .merge-state form > * { min-width: 0; }
+.merge-fields { display: grid; gap: 10px; min-width: 0; }
+.merge-field { display: grid; gap: 5px; min-width: 0; }
+.merge-field textarea { display: block; width: 100%; min-width: 0; min-height: 112px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--control-border); background: var(--surface); color: var(--text); font: .93rem/1.5 var(--mono); resize: vertical; }
 .workspace-dialog .merge-state label { margin-top: 0; }
 .workspace-dialog .merge-state > .dialog-actions { margin-top: 8px; }
 .merge-summary { display: flex; align-items: center; gap: 8px; font-weight: 550; outline-offset: 3px; }

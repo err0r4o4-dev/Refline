@@ -14,6 +14,7 @@ import (
 
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/branch"
+	"refline/backend/internal/repository"
 )
 
 var _ branch.PullRequestProvider = (*API)(nil)
@@ -128,29 +129,32 @@ func TestLatestPullRequest(t *testing.T) {
 }
 
 func TestCreatePullRequest(t *testing.T) {
-	create := func(status int, body string) error {
-		_, err := reply(t, "POST", "/repos/acme/api/pulls", status, body, func(r *http.Request) {
+	create := func(status int, body string) (repository.PullRequest, error) {
+		return reply(t, "POST", "/repos/acme/api/pulls", status, body, func(r *http.Request) {
 			var sent map[string]any
 			json.NewDecoder(r.Body).Decode(&sent)
-			if len(sent) != 3 || sent["title"] != "REF-001 Login" || sent["head"] != "feature/x" || sent["base"] != "main" {
+			if len(sent) != 4 || sent["title"] != "REF-001 Login" || sent["body"] != "Task: REF-001\n\nSummary of changes" || sent["head"] != "feature/x" || sent["base"] != "main" {
 				t.Errorf("body = %v", sent)
 			}
-		}).CreatePullRequest(context.Background(), "token", "acme", "api", "feature/x", "main", "REF-001 Login")
-		return err
+		}).CreatePullRequest(context.Background(), "token", "acme", "api", "feature/x", "main", "REF-001 Login", "Task: REF-001\n\nSummary of changes")
 	}
 	for _, tc := range []struct {
 		status int
 		body   string
 		want   error
 	}{
-		{201, pullJSON(""), nil},
+		{201, pullJSON(`{"title":"REF-001\n Login"}`), nil},
 		{201, pullJSON(`{"base":{"ref":"other"}}`), apperr.ProviderUnavailable},
 		{201, `{}`, apperr.ProviderUnavailable},
 		{422, `{}`, apperr.ProviderRejected},
 		{403, `{}`, apperr.ProviderDenied},
 	} {
-		if err := create(tc.status, tc.body); !errors.Is(err, tc.want) {
+		pull, err := create(tc.status, tc.body)
+		if !errors.Is(err, tc.want) {
 			t.Errorf("%d %s = %v, want %v", tc.status, tc.body, err, tc.want)
+		}
+		if tc.want == nil && pull.Title != "REF-001 Login" {
+			t.Errorf("title = %q", pull.Title)
 		}
 	}
 }
@@ -172,16 +176,25 @@ func TestMergePullRequest(t *testing.T) {
 		sha, err := reply(t, "PUT", "/repos/acme/api/pulls/7/merge", tc.status, tc.body, func(r *http.Request) {
 			var sent map[string]any
 			json.NewDecoder(r.Body).Decode(&sent)
-			if sent["sha"] != headSHA || sent["merge_method"] != "squash" {
+			if sent["sha"] != headSHA || sent["merge_method"] != "squash" || sent["commit_title"] != "feat: REF-001 Login (#7)" || sent["commit_message"] != "Task: REF-001\n\nSummary" {
 				t.Errorf("body = %v", sent)
 			}
-		}).MergePullRequest(context.Background(), "token", "acme", "api", 7, "squash", headSHA)
+		}).MergePullRequest(context.Background(), "token", "acme", "api", 7, "squash", headSHA, "feat: REF-001 Login (#7)", "Task: REF-001\n\nSummary")
 		if !errors.Is(err, tc.want) || (tc.want == nil && sha != headSHA) {
 			t.Errorf("%d = %q, %v, want %v", tc.status, sha, err, tc.want)
 		}
 		if refused := apperr.Refused(err); err != nil && refused != (tc.status >= 400 && tc.status < 500) {
 			t.Errorf("%d refused = %t", tc.status, refused)
 		}
+	}
+	if _, err := reply(t, "PUT", "/repos/acme/api/pulls/7/merge", 200, `{"merged":true,"sha":"`+headSHA+`"}`, func(r *http.Request) {
+		var sent map[string]any
+		json.NewDecoder(r.Body).Decode(&sent)
+		if sent["sha"] != headSHA || sent["merge_method"] != "rebase" || sent["commit_title"] != nil || sent["commit_message"] != nil {
+			t.Errorf("rebase body = %v", sent)
+		}
+	}).MergePullRequest(context.Background(), "token", "acme", "api", 7, "rebase", headSHA, "ignored", "ignored"); err != nil {
+		t.Fatalf("rebase merge = %v", err)
 	}
 	if _, err := reply(t, "GET", "/repos/acme/api", 409, `{}`, nil).Repository(context.Background(), "token", "acme", "api"); !errors.Is(err, apperr.ProviderRejected) {
 		t.Fatalf("409 outside a merge = %v", err)

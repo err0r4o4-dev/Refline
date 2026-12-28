@@ -106,7 +106,7 @@ func TestNotificationsDisposable(t *testing.T) {
 	}
 	mergeHTTP := func(t *testing.T, id uuid.UUID) {
 		t.Helper()
-		f.member.call("POST", "branches/"+id.String()+"/merge", `{"method":"merge","head_sha":"`+headSHA+`"}`, 200, "Idempotency-Key", uuid.NewString())
+		f.member.call("POST", "branches/"+id.String()+"/merge", `{"method":"merge","head_sha":"`+headSHA+`","commit_title":"Merge login","commit_message":"Summary of changes"}`, 200, "Idempotency-Key", uuid.NewString())
 	}
 	suite := func(conclusion, head string, repo int64) string {
 		return fmt.Sprintf(`{"action":"completed","installation":{"id":11},"repository":{"id":%d},"check_suite":{"head_sha":"%s","conclusion":"%s"}}`, repo, head, conclusion)
