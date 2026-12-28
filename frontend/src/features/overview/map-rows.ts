@@ -37,7 +37,9 @@ export function mapRows({branches,tasks,repositories,scope,now,complete=true}:{b
     const group:MapGroup=groups.get(key)??{repository,baseName,rows:[]};
     groups.set(key,group);
     const task=byTask.get(branch.task_id);
-    const state=branchStateForTask(branch,joined.get(branch.task_id),task,complete);
+    const branchState=branchStateForTask(branch,joined.get(branch.task_id),task,complete);
+    // A finished merge follows its task to Completed. CI that failed or still runs stays visible.
+    const state:BranchState=task?.status==='done'&&branchState.key==='branchState.merged'?{tone:'done',key:'status.done'}:branchState;
     group.rows.push({branch,task,state,start:fraction(created),end:merged===null?null:fraction(merged),clipped:created<first});
   }
   const ordered=[...groups.values()].sort((a,b)=>Number(b.baseName===b.repository.default_branch)-Number(a.baseName===a.repository.default_branch));

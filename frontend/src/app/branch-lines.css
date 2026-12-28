@@ -23,7 +23,7 @@
 .map-tick { stroke: var(--border); stroke-dasharray: 2 5; }
 .map-tick-label { fill: var(--text-muted); font-size: 11.5px; }
 .map-lane { transition: opacity 150ms var(--ease-out); }
-.map-lane[data-tone='merged'] { opacity: .75; }
+.map-lane:is([data-tone='merged'], [data-tone='done']) { opacity: .75; }
 .map-lane[data-dimmed] { opacity: .22; }
 .map-row { height: 38px; align-items: center; border-radius: 8px; transition: background-color 150ms, opacity 120ms; }
 .map-row:hover, .map-row:focus-visible { background: var(--surface-muted); }

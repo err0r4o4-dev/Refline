@@ -2,7 +2,7 @@ import type { MessageKey } from '@/lib/i18n/messages/en';
 import type { Task } from '../tasks/task-model';
 import { mergeable,type BranchOperation } from './branch-operation';
 
-export type BranchTone='branch'|'open'|'merged'|'failed';
+export type BranchTone='branch'|'open'|'merged'|'done'|'failed';
 export type BranchState={tone:BranchTone;key:MessageKey;number?:number};
 export type BranchGroup='check'|'open'|'merged'|'deleted';
 
