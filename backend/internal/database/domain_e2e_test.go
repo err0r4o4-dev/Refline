@@ -60,16 +60,9 @@ func (f domainPullRequests) CreatePullRequest(ctx context.Context, token, owner,
 	return f.fixturePullRequests.CreatePullRequest(ctx, token, owner, repo, head, base, title, body)
 }
 
-// BranchProgress reports a branch that has moved from the commit at which it was created.
-func (f domainPullRequests) BranchProgress(_ context.Context, _, owner, repo, _, head string) (repository.BranchProgress, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	sha := f.refs[owner+"/"+repo+"/"+head]
-	return repository.BranchProgress{Ahead: sha != "" && sha != refSHA}, nil
-}
-
-func (f domainPullRequests) MergedInto(context.Context, string, string, string, string, string, time.Time) (bool, error) {
-	return false, nil
+// HasCommits reports a commit other than the one at which every branch is created.
+func (f domainPullRequests) HasCommits(_ context.Context, _, _, _, _, sha string) (bool, error) {
+	return sha != refSHA, nil
 }
 
 func (f domainGitHub) AuthorizeURL(state, verifier string) string {

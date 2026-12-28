@@ -486,7 +486,7 @@ func (s *MergeService) record(ctx context.Context, b *subject, action *sqlc.Bran
 		err = b.recordActivity(ctx, q, finished.RequestedBy, "branch.merge_failed", "failure", 0)
 	case finished.Kind == "delete" && finished.Status == "succeeded":
 		name := "branch.deleted"
-		if !finished.PullRequestID.Valid {
+		if !finished.PullRequestID.Valid && !b.row.MergedAt.Valid {
 			name = "branch.deleted_unmerged"
 		}
 		if b.row, err = q.MarkBranchDeleted(ctx, sqlc.MarkBranchDeletedParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID, DeletedSha: nullableText(o.deletedSHA)}); err == nil {

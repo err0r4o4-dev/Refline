@@ -44,12 +44,6 @@ type Changes struct {
 	FilesTruncated bool          `json:"files_truncated"`
 }
 
-// BranchProgress compares a branch with its base. Head is the commit of a branch without commits of its own, if GitHub names it.
-type BranchProgress struct {
-	Ahead bool
-	Head  string
-}
-
 // Check is one check run or commit status. State is failed, running or passed.
 type Check struct {
 	Name  string  `json:"name"`

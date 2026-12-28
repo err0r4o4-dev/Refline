@@ -12,6 +12,7 @@ import (
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/auth"
 	"refline/backend/internal/database/sqlc"
+	"refline/backend/internal/middleware"
 	"refline/backend/internal/repository"
 	"refline/backend/internal/task"
 )
@@ -22,11 +23,11 @@ const (
 	commitsReadTimeout = 4 * time.Second
 )
 
-// CommitsProvider compares a branch with its base branch.
+// CommitsProvider reads a branch and compares commits.
 type CommitsProvider interface {
-	BranchProgress(ctx context.Context, token, owner, repo, base, head string) (repository.BranchProgress, error)
-	// MergedInto reports whether the base has a merge commit of the commit head since then.
-	MergedInto(ctx context.Context, token, owner, repo, base, head string, since time.Time) (bool, error)
+	BranchRef(ctx context.Context, token, owner, repo, branch string) (string, error)
+	// HasCommits reports whether head, a branch or a commit, has commits that base does not have.
+	HasCommits(ctx context.Context, token, owner, repo, base, head string) (bool, error)
 }
 
 // Branches records what happened to a branch on GitHub without Refline.
@@ -41,24 +42,44 @@ func (s *Service) WithCommits(commits CommitsProvider, branches Branches) *Servi
 	return s
 }
 
-// comparison is what GitHub answered about a branch. landed means that the base has all commits of the branch.
+// comparison is what GitHub answered about a branch.
 type comparison struct {
-	ahead, landed bool
-	err           error
+	head   string // Empty when GitHub has no such branch.
+	ahead  bool   // The branch has commits that its base does not have.
+	landed bool   // The base has the newest work that Refline saw on the branch.
+	err    error
 }
 
-// compare asks GitHub once, and a second time only for a branch that moved without commits that Refline has seen. Such a
-// branch can also have followed its base, so only a merge commit proves a merge. A branch at its first commit has no work.
-func (s *Service) compare(ctx context.Context, target repository.BranchTarget, row sqlc.ClaimDueBranchesRow) comparison {
-	progress, err := s.commits.BranchProgress(ctx, target.Token, target.Remote.Owner, target.Remote.Name, row.BaseBranch, row.BranchName)
-	if err != nil || progress.Ahead || row.MergedAt.Valid || progress.Head == "" || progress.Head == row.BaseSha {
-		return comparison{ahead: progress.Ahead, err: err}
+// compare reads the branch and compares its commit with the base. An empty branch, a reset or a branch that only followed
+// its base has nothing ahead either, so only the arrival of work that was seen before proves a merge.
+func (s *Service) compare(ctx context.Context, target repository.BranchTarget, row sqlc.ClaimDueBranchesRow) (result comparison) {
+	head, err := s.commits.BranchRef(ctx, target.Token, target.Remote.Owner, target.Remote.Name, row.BranchName)
+	if err != nil && !errors.Is(err, apperr.ProviderNotFound) {
+		return comparison{err: err}
 	}
-	if row.HasCommits {
-		return comparison{landed: true}
+	result.head = head
+	hasCommits := func(sha string) (bool, error) {
+		return s.commits.HasCommits(ctx, target.Token, target.Remote.Owner, target.Remote.Name, row.BaseBranch, sha)
 	}
-	landed, err := s.commits.MergedInto(ctx, target.Token, target.Remote.Owner, target.Remote.Name, row.BaseBranch, progress.Head, row.CreatedAt)
-	return comparison{landed: landed, err: err}
+	if head != "" && head != row.BaseSha {
+		if result.ahead, result.err = hasCommits(head); result.err != nil || result.ahead {
+			return result
+		}
+	}
+	if !row.WorkSha.Valid || row.MergedAt.Valid {
+		return result
+	}
+	missing := false
+	if head != row.WorkSha.String {
+		missing, err = hasCommits(row.WorkSha.String)
+		if errors.Is(err, apperr.ProviderNotFound) {
+			// The commit or the base branch is gone, which proves no merge.
+			missing, err = true, nil
+		}
+		result.err = err
+	}
+	result.landed = result.err == nil && !missing
+	return result
 }
 
 // unread reports whether an error only means that GitHub or the current state gave no answer. The branch becomes due again.
@@ -94,6 +115,10 @@ func (s *Service) observe(ctx context.Context, actor, workspace uuid.UUID) (bool
 		if err != nil {
 			return changed, err
 		}
+		if reading.Err() != nil {
+			// A claim without time to read would only hide the branches from others.
+			break
+		}
 		claimed, err := s.q.ClaimDueBranches(ctx, sqlc.ClaimDueBranchesParams{WorkspaceID: workspace, RepositoryID: id, ClaimLimit: int32(left)})
 		if err != nil {
 			return changed, err
@@ -115,32 +140,51 @@ func (s *Service) observe(ctx context.Context, actor, workspace uuid.UUID) (bool
 
 // apply stores the result for one branch. A failed read is no result.
 func (s *Service) apply(ctx, reading context.Context, actor, workspace uuid.UUID, row sqlc.ClaimDueBranchesRow, result comparison) (bool, error) {
-	switch {
-	case errors.Is(result.err, apperr.ProviderNotFound):
-		// The base branch can be missing as well, so this is not yet a deletion.
-		gone, err := s.branches.RecordGone(reading, actor, row.ID)
-		if err != nil && !unread(reading, err) {
-			return false, err
-		}
-		return s.applyMerge(ctx, workspace, row.TaskID, gone)
-	case result.err != nil:
-		return false, nil
-	case result.ahead && (!row.HasCommits || row.MergedAt.Valid):
-		return s.start(ctx, workspace, row.TaskID, row.ID)
-	case !result.landed:
-		return false, nil
+	if result.err != nil {
+		return false, s.unanswered(reading, row.ID, result.err)
 	}
-	found, err := s.branches.FindMerge(reading, actor, row.ID)
+	if result.ahead {
+		if !row.HasCommits || row.MergedAt.Valid {
+			return s.start(ctx, workspace, row.TaskID, row.ID, result.head)
+		}
+		if result.head == row.WorkSha.String {
+			return false, nil
+		}
+		return false, s.q.SetBranchWork(ctx, sqlc.SetBranchWorkParams{WorkspaceID: workspace, ID: row.ID, WorkSha: result.head})
+	}
+	changed := false
+	if result.landed {
+		found, err := s.branches.FindMerge(reading, actor, row.ID)
+		if err != nil {
+			return false, s.unanswered(reading, row.ID, err)
+		}
+		if found {
+			changed, err = s.applyMerge(ctx, workspace, row.TaskID, true)
+		} else {
+			changed, err = s.merge(ctx, workspace, row)
+		}
+		if err != nil {
+			return changed, err
+		}
+	}
+	if result.head != "" {
+		return changed, nil
+	}
+	gone, err := s.branches.RecordGone(reading, actor, row.ID)
 	if err != nil {
-		if unread(reading, err) {
-			err = nil
-		}
-		return false, err
+		return changed, s.unanswered(reading, row.ID, err)
 	}
-	if found {
-		return s.applyMerge(ctx, workspace, row.TaskID, true)
+	moved, err := s.applyMerge(ctx, workspace, row.TaskID, gone)
+	return changed || moved, err
+}
+
+// unanswered logs why a branch has no result and returns only errors that are not about GitHub or the current state.
+func (s *Service) unanswered(ctx context.Context, branch uuid.UUID, err error) error {
+	if !unread(ctx, err) {
+		return err
 	}
-	return s.merge(ctx, workspace, row.TaskID, row.ID)
+	s.logger.Warn("branch not compared", "branch", branch, "error_class", middleware.ErrorClass(err))
+	return nil
 }
 
 // applyMerge moves the task when the last step stored the merge of a pull request.
@@ -150,13 +194,13 @@ func (s *Service) applyMerge(ctx context.Context, workspace, taskID uuid.UUID, c
 }
 
 // merge records a merge without a pull request and moves the task when all of its branches are merged.
-func (s *Service) merge(ctx context.Context, workspace, taskID, branch uuid.UUID) (bool, error) {
-	return s.evaluate(ctx, workspace, taskID, func(q *sqlc.Queries) (step, error) {
-		rows, err := q.MarkBranchMerged(ctx, sqlc.MarkBranchMergedParams{WorkspaceID: workspace, ID: branch})
+func (s *Service) merge(ctx context.Context, workspace uuid.UUID, row sqlc.ClaimDueBranchesRow) (bool, error) {
+	return s.evaluate(ctx, workspace, row.TaskID, func(q *sqlc.Queries) (step, error) {
+		rows, err := q.MarkBranchMerged(ctx, sqlc.MarkBranchMergedParams{WorkspaceID: workspace, ID: row.ID, WorkSha: row.WorkSha.String})
 		if err != nil || len(rows) == 0 {
 			return step{}, err
 		}
-		err = activity.Record(ctx, q, activity.Entry{Workspace: workspace, Action: "branch.merged", ResourceType: "branch", Resource: branch, Repository: rows[0].RepositoryID,
+		err = activity.Record(ctx, q, activity.Entry{Workspace: workspace, Action: "branch.merged", ResourceType: "branch", Resource: row.ID, Repository: rows[0].RepositoryID,
 			Outcome: "success", Metadata: map[string]string{"branch_name": rows[0].BranchName, "base_branch": rows[0].BaseBranch}})
 		return step{changed: true, merged: true}, err
 	})
@@ -164,7 +208,7 @@ func (s *Service) merge(ctx context.Context, workspace, taskID, branch uuid.UUID
 
 // start records the first commit of a branch, or new commits after a merge without a pull request, and moves its task out
 // of To do. Because this happens once, a person who moves the task back is not overruled.
-func (s *Service) start(ctx context.Context, workspace, taskID, branch uuid.UUID) (bool, error) {
+func (s *Service) start(ctx context.Context, workspace, taskID, branch uuid.UUID, work string) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -176,7 +220,7 @@ func (s *Service) start(ctx context.Context, workspace, taskID, branch uuid.UUID
 	} else if err != nil {
 		return false, err
 	}
-	marked, err := q.MarkBranchCommits(ctx, sqlc.MarkBranchCommitsParams{WorkspaceID: workspace, ID: branch})
+	marked, err := q.MarkBranchCommits(ctx, sqlc.MarkBranchCommitsParams{WorkspaceID: workspace, ID: branch, WorkSha: work})
 	if err != nil || marked == 0 {
 		return false, err
 	}

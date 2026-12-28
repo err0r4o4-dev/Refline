@@ -60,6 +60,7 @@ type Branch struct {
 	HasCommits         bool
 	CommitsCheckedAt   pgtype.Timestamptz
 	MergedAt           pgtype.Timestamptz
+	WorkSha            pgtype.Text
 }
 
 type BranchAction struct {

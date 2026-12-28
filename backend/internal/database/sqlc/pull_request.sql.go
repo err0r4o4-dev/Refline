@@ -293,7 +293,7 @@ func (q *Queries) LatestBranchAction(ctx context.Context, arg LatestBranchAction
 }
 
 const lockBranchesForPullRequest = `-- name: LockBranchesForPullRequest :many
-SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at, b.deleted_sha, b.restoring, b.has_commits, b.commits_checked_at, b.merged_at FROM branches b
+SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at, b.deleted_sha, b.restoring, b.has_commits, b.commits_checked_at, b.merged_at, b.work_sha FROM branches b
 JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id
 JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
 WHERE i.github_installation_id = $1 AND r.github_repo_id = $2
@@ -347,6 +347,7 @@ func (q *Queries) LockBranchesForPullRequest(ctx context.Context, arg LockBranch
 			&i.HasCommits,
 			&i.CommitsCheckedAt,
 			&i.MergedAt,
+			&i.WorkSha,
 		); err != nil {
 			return nil, err
 		}

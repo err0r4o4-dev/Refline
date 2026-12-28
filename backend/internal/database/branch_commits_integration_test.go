@@ -5,6 +5,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -24,46 +25,56 @@ import (
 	"refline/backend/migrations"
 )
 
-// fixtureCommits compares a branch with its base like GitHub. A branch that is neither pushed nor landed is at its first commit.
+// fixtureCommits answers like GitHub about the head of a branch and about the commits that its base has.
 type fixtureCommits struct {
-	lock   sync.Mutex
-	pushed map[string]bool
-	landed map[string]bool // The branch has moved, and its base has all of its commits.
-	joined map[string]bool // The base has a merge commit of the branch.
-	gone   map[string]bool // GitHub cannot compare the branch.
-	reads  map[string]int
-	err    error
-	hook   func()
+	lock     sync.Mutex
+	next     int
+	heads    map[string]string // By branch name. Without an entry, the branch is at its first commit.
+	inBase   map[string]bool   // By commit.
+	gone     map[string]bool   // GitHub has no such branch.
+	baseGone bool
+	reads    map[string]int
+	err      error
+	hook     func()
 }
 
-func (c *fixtureCommits) BranchProgress(_ context.Context, _, _, _, base, head string) (repository.BranchProgress, error) {
+func (c *fixtureCommits) BranchRef(_ context.Context, _, _, _, name string) (string, error) {
 	c.lock.Lock()
 	hook := c.hook
 	c.hook = nil
-	c.reads[head]++
-	progress, err := repository.BranchProgress{Head: refSHA}, c.err
-	switch {
-	case c.gone[head]:
-		err = apperr.ProviderNotFound
-	case c.pushed[head] && base == "main":
-		progress = repository.BranchProgress{Ahead: true}
-	case c.landed[head]:
-		progress.Head = headSHA
-	}
+	c.reads[name]++
+	head, gone, err := c.heads[name], c.gone[name], c.err
 	c.lock.Unlock()
 	if hook != nil {
 		hook()
 	}
-	return progress, err
+	switch {
+	case err != nil:
+		return "", err
+	case gone:
+		return "", apperr.ProviderNotFound
+	case head == "":
+		return refSHA, nil
+	}
+	return head, nil
 }
 
-func (c *fixtureCommits) MergedInto(_ context.Context, _, _, _, _, head string, _ time.Time) (bool, error) {
+func (c *fixtureCommits) HasCommits(_ context.Context, _, _, _, base, sha string) (bool, error) {
 	c.lock.Lock()
 	defer c.lock.Unlock()
-	if head != headSHA {
-		return false, apperr.ProviderUnavailable
+	if c.baseGone || base != "main" {
+		return false, apperr.ProviderNotFound
 	}
-	return len(c.joined) > 0, nil
+	return !c.inBase[sha], nil
+}
+
+// move puts a new commit at the head of the branch.
+func (c *fixtureCommits) move(name string, inBase bool) {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+	c.next++
+	sha := fmt.Sprintf("%040x", c.next)
+	c.heads[name], c.inBase[sha] = sha, inBase
 }
 
 func (c *fixtureCommits) set(change func()) {
@@ -75,7 +86,7 @@ func (c *fixtureCommits) set(change func()) {
 func TestBranchCommitsDisposable(t *testing.T) {
 	ci := &fixtureCI{states: map[string]string{}}
 	f := mergedFixture{mergeFixture: newMergeFixture(t, "REFLINE_GITHUB_BRANCH_COMMITS_TEST_DATABASE_URL"), ci: ci}
-	commits := &fixtureCommits{pushed: map[string]bool{}, landed: map[string]bool{}, joined: map[string]bool{}, gone: map[string]bool{}, reads: map[string]int{}}
+	commits := &fixtureCommits{heads: map[string]string{}, inBase: map[string]bool{}, gone: map[string]bool{}, reads: map[string]int{}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	f.settle = settle.NewService(f.pool, f.repositories, ci, logger).WithCommits(commits, f.service)
 	f.service.WithSettler(f.settle)
@@ -90,7 +101,7 @@ func TestBranchCommitsDisposable(t *testing.T) {
 		}
 		return value
 	}
-	push := func(id uuid.UUID) { head := name(id); commits.set(func() { commits.pushed[head] = true }) }
+	push := func(id uuid.UUID) { commits.move(name(id), false) }
 	reads := func(id uuid.UUID) int {
 		head := name(id)
 		commits.lock.Lock()
@@ -115,7 +126,6 @@ func TestBranchCommitsDisposable(t *testing.T) {
 	fresh := func(t *testing.T) uuid.UUID {
 		t.Helper()
 		f.exec("UPDATE branches SET has_commits=true, commits_checked_at=now()")
-		commits.set(func() { clear(commits.joined) })
 		return f.branch(t)
 	}
 	branch.NewCreationService(f.pool, f.repositories, f.pulls, logger).Register(router, require)
@@ -287,7 +297,7 @@ func TestBranchCommitsDisposable(t *testing.T) {
 	}
 	land := func(id uuid.UUID) {
 		head := name(id)
-		commits.set(func() { delete(commits.pushed, head); commits.landed[head] = true })
+		commits.set(func() { commits.inBase[commits.heads[head]] = true })
 	}
 	mergedAt := func(t *testing.T, id uuid.UUID) *time.Time {
 		t.Helper()
@@ -359,27 +369,64 @@ func TestBranchCommitsDisposable(t *testing.T) {
 		f.status(t, id, "in_progress")
 	})
 
-	t.Run("a branch that was reset to its first commit is not merged", func(t *testing.T) {
+	t.Run("discarded work is not merged", func(t *testing.T) {
+		first := working(t)
+		commits.set(func() { delete(commits.heads, name(first)) })
+		if look(t) || mergedAt(t, first) != nil {
+			t.Fatal("a reset to the first commit counts as merged")
+		}
+		later := working(t)
+		commits.move(name(later), true)
+		if look(t) || mergedAt(t, later) != nil {
+			t.Fatal("a reset to a newer commit of the base counts as merged")
+		}
+		f.status(t, later, "in_progress")
+	})
+
+	t.Run("a branch without seen commits that follows its base is not merged", func(t *testing.T) {
+		id := fresh(t)
+		commits.move(name(id), true)
+		if look(t) || mergedAt(t, id) != nil || shown(t, id) {
+			t.Fatal("a branch without work counts as merged")
+		}
+		f.status(t, id, "todo")
+	})
+
+	t.Run("the newest seen commit decides", func(t *testing.T) {
 		id := working(t)
-		head := name(id)
-		commits.set(func() { delete(commits.pushed, head) })
+		land(id)
+		push(id)
+		look(t)
+		commits.move(name(id), true)
+		due(id, "301 seconds")
 		if look(t) || mergedAt(t, id) != nil {
-			t.Fatal("discarded work counts as merged")
+			t.Fatal("only the older commits are in the base")
 		}
 	})
 
-	t.Run("unseen commits need a merge commit as proof", func(t *testing.T) {
-		id := fresh(t)
+	t.Run("a merge followed by a deletion keeps the merge", func(t *testing.T) {
+		id := working(t)
 		land(id)
-		if look(t) || mergedAt(t, id) != nil || shown(t, id) {
-			t.Fatal("a branch that only followed its base counts as merged")
-		}
-		commits.set(func() { commits.joined[name(id)] = true })
-		due(id, "26 seconds")
-		if !look(t) || mergedAt(t, id) == nil {
-			t.Fatal("the merge commit was not found")
+		leave(id)
+		if !look(t) || !deleted(id) || f.count("SELECT count(*) FROM branches WHERE id=$1 AND merged_at IS NOT NULL", id) != 1 {
+			t.Fatal("the merge or the deletion was not recorded")
 		}
 		f.status(t, id, "merged")
+	})
+
+	t.Run("deleting such a branch in Refline names it as merged", func(t *testing.T) {
+		id := working(t)
+		land(id)
+		look(t)
+		f.pulls.lock.Lock()
+		f.pulls.ahead = 0
+		f.pulls.lock.Unlock()
+		if _, _, err := f.service.Delete(f.ctx, f.member.id, id, uuid.New(), headSHA, ""); err != nil {
+			t.Fatal(err)
+		}
+		if f.events(id, "branch.deleted") != 1 || f.events(id, "branch.deleted_unmerged") != 0 {
+			t.Fatal("the activity calls the branch unmerged")
+		}
 	})
 
 	t.Run("a missed pull request explains the merge", func(t *testing.T) {
@@ -432,11 +479,12 @@ func TestBranchCommitsDisposable(t *testing.T) {
 
 	t.Run("an answer that proves no deletion changes nothing", func(t *testing.T) {
 		present := working(t)
-		commits.set(func() { commits.gone[name(present)] = true })
+		commits.set(func() { commits.baseGone = true })
 		f.exec("UPDATE branches SET updated_at=now()-interval '2 minutes' WHERE id=$1", present)
 		if look(t) || deleted(present) {
 			t.Fatal("a missing base branch counts as a deletion")
 		}
+		commits.set(func() { commits.baseGone = false })
 		recent := working(t)
 		leave(recent)
 		f.exec("UPDATE branches SET updated_at=now() WHERE id=$1", recent)
