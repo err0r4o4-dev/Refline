@@ -83,6 +83,18 @@ it('uses branch-level failed styling only when the matching merged branch is the
     .toEqual({tone:'merged',key:'branchState.merged'});
 });
 
+it('shows a merged branch of a completed task as Completed',()=>{
+  const state=(change:Partial<Task>,source=branch({pull_request:merged}))=>
+    mapRows({branches:[source],tasks:[{...task,merge_checks:null,...change} as Task],repositories:[repo],scope:'recent',now}).groups[0].rows[0].state;
+  expect(state({status:'done'})).toEqual({tone:'done',key:'status.done'});
+  expect(state({status:'done',merge_checks:'passed'})).toEqual({tone:'done',key:'status.done'});
+  expect(state({status:'merged'})).toEqual({tone:'merged',key:'branchState.merged'});
+  // CI that failed or still runs stays visible, and so does a branch that is not merged.
+  expect(state({status:'done',merge_checks:'failed'})).toEqual({tone:'failed',key:'branchState.failed'});
+  expect(state({status:'done',merge_checks:'waiting'})).toEqual({tone:'merged',key:'branchState.waiting'});
+  expect(state({status:'done'},branch())).toEqual({tone:'branch',key:'branchState.none'});
+});
+
 it('limits the map to the newest 12 and labels their actual base',()=>{
   const branches=Array.from({length:13},(_,index)=>branch({id:String(index).padStart(2,'0')}));
   const data=map(branches,'recent',[repo,{...repo,id:'other',default_branch:'trunk'}]);
