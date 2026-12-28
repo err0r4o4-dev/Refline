@@ -23,7 +23,7 @@ const tasks=[];
 const operations=[];
 const branchKeys=new Map();
 let taskRequests=0,taskConflict=false,tasksIncomplete=false,branchRequests=0,mergeReads=0;
-let overviewBranches,overviewTasks,overviewActivity,overviewMembers,overviewRemote;
+let overviewBranches,overviewTasks,overviewActivity,overviewMembers;
 let profileUnavailable=false,workspacesExpired=false;
 let availableRequests=0, remoteBranchRequests=0, invitationKey;
 const candidate={github_repo_id:'42',github_installation_id:'12',owner_name:'refline-fixture',repo_name:'long-repository-name-for-responsive-layout-verification',default_branch:'main',html_url:'https://github.com/refline-fixture/example'};
@@ -56,13 +56,6 @@ const fixture=createServer(async (req,res)=>{
   }
   if(req.method==='GET' && path.startsWith('/api/v1/branches/')){const operation=operations.find(item=>path.endsWith(item.id));if(operation)return reply(200,operation);}
   if (req.method==='GET' && path===`/api/v1/repositories/${repositories[0]?.id}/remote-branches`) {
-    if(overviewRemote){
-      const query=new URL(req.url,'http://localhost').searchParams;
-      const match=query.get('q');
-      if(match)return reply(200,{items:overviewRemote.filter(branch=>branch.name.includes(match)),next_cursor:null});
-      const next=query.get('cursor');
-      return reply(200,{items:next?overviewRemote.slice(3):overviewRemote.slice(0,3),next_cursor:next?null:'next'});
-    }
     if(remoteBranchRequests++===0){await new Promise(resolve=>setTimeout(resolve,350));return reply(502,{message:'Base branches unavailable'});}
     return reply(200,{items:[{name:'main',sha:'1234567890abcdef',protected:true},{name:'feature/001-'+'long-'.repeat(20)+'slug',sha:'abcdef1234567890',protected:false}],next_cursor:null});
   }
@@ -490,6 +483,7 @@ try {
     await send('Page.navigate',{url:`${sectionPath}/${section}${query}`});await waitFor(`location.pathname.endsWith('/${section}') && !!document.querySelector(${JSON.stringify(ready)})`);
     if(section==='my-tasks')assert(await evaluate('!document.querySelector(".task-row .task-repository")'));
     if(section==='overview'){
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".map-scope button")].map(button=>button.textContent)'),['Last 14 days','Open only']);
       for(const width of [1280,390,360]){
         await size(width);
         const layout=await evaluate(overviewLayout(['.stats','.map-panel','.map-axis','.map-row','.map-scope','.overview-grid']));
@@ -518,48 +512,17 @@ try {
       await screenshot('overview-390-th-reduced-motion');
       await send('Network.deleteCookies',locale);
       const splitName='fix/test-split';
-      overviewBranches.push({...live,id:'019abc00-0000-7000-8000-000000000299',branch_name:splitName,base_branch:'develop',created_at:new Date().toISOString(),pull_request:null});
+      overviewBranches=[overviewBranches[0],...[splitName,'fix/develop-second','fix/develop-third'].map((name,index)=>({...live,id:`019abc00-0000-7000-8000-00000000029${index}`,branch_name:name,base_branch:'develop',created_at:new Date().toISOString(),pull_request:null}))];
       await send('Page.reload');
-      await waitFor(`document.documentElement.lang==="en" && document.querySelectorAll(".map-row").length===${overviewCount}`);
-      overviewRemote=['main','develop','chore/'+'unlinked-'.repeat(15),overviewBranches[0].branch_name,splitName].map(name=>({name,sha:'abcdef1234567890',protected:false,author:null}));
-      await evaluate('document.querySelector(".map-scope button:last-child").focus();true');
-      await send('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',text:' ',windowsVirtualKeyCode:32});
-      await send('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32});
-      await waitFor('document.querySelector(".map-scope button:last-child").getAttribute("aria-pressed")==="true"');
-      await waitFor('document.querySelectorAll(".all-branch-row").length===3');
-      await evaluate('document.querySelector(".map-panel .load-more").click();true');
-      await waitFor('document.querySelectorAll(".all-branch-row").length===5 && !!document.querySelector("[data-connection=fork]")');
-      assert(await evaluate(`(()=>{
-        const base=document.querySelector('[data-branch="develop"]');
-        const lane=document.querySelector('[data-branch="${splitName}"]');
-        const start=lane.getPointAtLength(0);
-        const end=lane.getPointAtLength(lane.getTotalLength());
-        return lane.dataset.connection==='fork' && start.y===base.getPointAtLength(0).y && end.y>start.y;
-      })()`));
-      for(const theme of ['light','dark']){
-        await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme},{name:'prefers-reduced-motion',value:'reduce'}]});
-        await waitFor(`getComputedStyle(document.documentElement).colorScheme===${JSON.stringify(theme)}`);
-        for(const width of [1280,390,360]){
-          await size(width);
-          assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector(".all-branch-lines").getBoundingClientRect().width>0'),`All branches layout fails at ${width}`);
-          await screenshot(`overview-all-branches-${width}-${theme}`);
-        }
+      await waitFor('document.documentElement.lang==="en" && document.querySelectorAll(".map-list[aria-label=\'Base: develop\'] .map-row").length===3');
+      for(const width of [1280,390,360]){
+        await size(width);
+        assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1 && document.querySelectorAll(".map-list[aria-label=\'Base: main\'] .map-row").length===1'));
+        if(width===1280)await waitFor('document.querySelectorAll(".branch-map .map-lines").length===2');
+        else assert(await evaluate('[...document.querySelectorAll(".map-base-mobile")].some(label=>label.textContent==="develop" && label.getBoundingClientRect().height>0)'));
+        await screenshot(`overview-main-develop-${width}`);
       }
-      await evaluate('document.documentElement.style.zoom="2";true');
-      assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector(".all-branch-lines").getBoundingClientRect().width>0'));
-      await screenshot('overview-all-branches-zoom-360');
-      await evaluate('document.documentElement.style.zoom="1";true');
-      const searchBranch=`(value=>{const field=document.querySelector('.all-branch-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}));return true;})`;
-      await evaluate(`${searchBranch}('no-matching-branch')`);
-      await waitFor('document.querySelector(".map-panel").innerText.includes("Try another search.")');
-      await evaluate(`${searchBranch}(${JSON.stringify(splitName)})`);
-      await waitFor('document.querySelectorAll(".all-branch-row").length===2 && document.querySelector(".all-branch-row").innerText.includes("Recorded base")');
-      await evaluate(`${searchBranch}('develop')`);
-      await waitFor('document.querySelectorAll(".all-branch-row").length===1 && document.querySelector(".all-branch-label code").textContent==="develop"');
-      await evaluate('document.querySelector(".map-scope button:first-child").click();true');
-      await waitFor(`document.querySelectorAll(".map-row").length===${overviewCount}`);
-      overviewRemote=undefined;
-      console.log('PASS All branches keyboard, pagination, search, empty results, light/dark and 200% zoom (1280/390/360 CSS pixels)');
+      console.log('PASS default Overview draws one main branch and three develop branches at 1280/390/360 CSS pixels');
       overviewBranches=undefined;
       overviewTasks=undefined;
       overviewActivity=undefined;

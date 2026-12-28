@@ -15,7 +15,6 @@ import { NewTaskButton } from '../tasks/new-task-button';
 import { isLive } from '../branches/branch-state';
 import { localDay,taskStatusKeys,type Task } from '../tasks/task-model';
 import { attention } from './attention';
-import { AllBranchesMap } from './all-branches-map';
 import { BranchMap } from './branch-map';
 import { mapRows,type MapScope } from './map-rows';
 
@@ -26,8 +25,7 @@ export function OverviewPanel(props:PanelProps) {
   const {workspaceId,profile}=props;
   const t=useT();
   const base=`workspaces/${workspaceId}`;
-  const [scope,setScope]=useState<MapScope|'all'>('recent');
-  const [repositoryChoice,setRepositoryChoice]=useState('');
+  const [scope,setScope]=useState<MapScope>('recent');
   const [openedAt]=useState(Date.now);
   const tasks=usePages<Task>(['tasks',profile.user.id,workspaceId,'overview'],`${base}/tasks?limit=100`);
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`${base}/repositories`);
@@ -39,8 +37,6 @@ export function OverviewPanel(props:PanelProps) {
   const needs=attention(tasks.items,localDay(new Date(now)));
   const branchesIncomplete=branches.hasNextPage||branches.incomplete;
   const repositoriesIncomplete=repositories.hasNextPage||repositories.incomplete;
-  const activeRepositories=repositories.items.filter(repository=>repository.state==='active');
-  const allRepository=activeRepositories.find(repository=>repository.id===repositoryChoice)??activeRepositories[0];
   const openCount=branches.items.filter(branch=>isLive(branch)&&branch.pull_request?.state!=='merged').length;
   const mapLoading=branches.isPending||tasks.isPending||repositories.isPending;
   const mapError=branches.error??repositories.error;
@@ -68,21 +64,10 @@ export function OverviewPanel(props:PanelProps) {
       <header className="overview-section-head">
         <h2 id="branch-map-title">{t('map.title')}</h2>
         <div className="map-scope" role="group" aria-label={t('map.scope')}>
-          {(['recent','open','all'] as const).map(value=><button key={value} type="button" aria-pressed={scope===value} onClick={()=>setScope(value)}>{t(`map.${value}`)}</button>)}
+          {(['recent','open'] as const).map(value=><button key={value} type="button" aria-pressed={scope===value} onClick={()=>setScope(value)}>{t(`map.${value}`)}</button>)}
         </div>
       </header>
-      {scope==='all'?<>
-        <RequestError error={repositories.error} onRetry={()=>repositories.isFetchNextPageError?repositories.fetchNextPage():repositories.refetch()}/>
-        {repositories.isPending&&<LoadingState inline label={t('workspace.loadingRepositories')}/>}
-        {allRepository&&activeRepositories.length>1&&<div className="panel-toolbar all-branch-repositories"><label className="toolbar-button">{t('branchDlg.repository')}
-          <select value={allRepository.id} onChange={event=>setRepositoryChoice(event.target.value)}>
-            {activeRepositories.map(repository=><option key={repository.id} value={repository.id}>{repository.owner_name}/{repository.repo_name}</option>)}
-          </select>
-        </label></div>}
-        {allRepository&&<AllBranchesMap key={allRepository.id} repository={allRepository} userId={profile.user.id} branches={branches.items} recordsIncomplete={branchesIncomplete||!branches.isSuccess}/>}
-        {!allRepository&&repositories.isSuccess&&!repositoriesIncomplete&&<p className="item-meta">{t('branches.noRepositories')}</p>}
-        {repositoriesIncomplete&&<div className="map-notes"><p role="status">{t('map.repositoriesIncomplete')}</p><LoadMore query={repositories}/></div>}
-      </>:mapError?<RequestError error={mapError} onRetry={()=>branches.error?branches.refetch():repositories.refetch()}/>
+      {mapError?<RequestError error={mapError} onRetry={()=>branches.error?branches.refetch():repositories.refetch()}/>
         :mapLoading?<LoadingState inline label={t('common.loading')}/>
         :<>
           <BranchMap data={mapRows({branches:branches.items,tasks:tasks.items,repositories:repositories.items,scope,now,complete:!branchesIncomplete})}

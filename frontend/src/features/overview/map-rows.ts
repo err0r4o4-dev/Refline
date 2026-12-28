@@ -9,32 +9,37 @@ const limit=12;
 
 export type MapScope='recent'|'open';
 export type MapRow={branch:BranchOperation;task?:Task;state:BranchState;start:number;end:number|null;clipped:boolean};
-export type BranchMapData={rows:MapRow[];more:number;otherBase:number;baseName:string|null};
+export type MapGroup={repository:Repository;baseName:string;rows:MapRow[]};
+export type BranchMapData={groups:MapGroup[];more:number};
 
 export function mapRows({branches,tasks,repositories,scope,now,complete=true}:{branches:BranchOperation[];tasks:Task[];repositories:Repository[];scope:MapScope;now:number;complete?:boolean}):BranchMapData {
   const span=mapDays*dayMs;
   const first=now-span;
   const fraction=(time:number)=>Math.max(0,Math.min(1,(time-first)/span));
-  const bases=new Map(repositories.map(repository=>[repository.id,repository.default_branch]));
-  const baseNames=new Set(bases.values());
+  const byRepository=new Map(repositories.map(repository=>[repository.id,repository]));
   const byTask=new Map(tasks.map(task=>[task.id,task]));
   const joined=joinBranches(branches);
-  const rows:MapRow[]=[];
-  let otherBase=0;
+  const groups=new Map<string,MapGroup>();
+  let count=0;
 
   for(const branch of branches.filter(isLive).sort(byNewest)){
-    const base=bases.get(branch.repository_id);
-    if(!base)continue;
+    const repository=byRepository.get(branch.repository_id);
+    if(!repository)continue;
     const pull=branch.pull_request;
     const created=Date.parse(branch.created_at);
     const merged=pull?.state==='merged'?Date.parse(pull.merged_at??''):null;
     if(!Number.isFinite(created)||merged!==null&&(scope==='open'||!Number.isFinite(merged)||merged<first))continue;
-    if(branch.base_branch!==base){otherBase++;continue;}
+    if(++count>limit)continue;
+    const baseName=branch.base_branch;
+    const key=`${repository.id}/${baseName}`;
+    const group:MapGroup=groups.get(key)??{repository,baseName,rows:[]};
+    groups.set(key,group);
     const task=byTask.get(branch.task_id);
     const state=branchStateForTask(branch,joined.get(branch.task_id),task,complete);
-    rows.push({branch,task,state,start:fraction(created),end:merged===null?null:fraction(merged),clipped:created<first});
+    group.rows.push({branch,task,state,start:fraction(created),end:merged===null?null:fraction(merged),clipped:created<first});
   }
-  return {rows:rows.slice(0,limit),more:Math.max(0,rows.length-limit),otherBase,baseName:baseNames.size===1?[...baseNames][0]:null};
+  const ordered=[...groups.values()].sort((a,b)=>Number(b.baseName===b.repository.default_branch)-Number(a.baseName===a.repository.default_branch));
+  return {groups:ordered,more:Math.max(0,count-limit)};
 }
 
 export function laneEnd({end,clipped}:Pick<MapRow,'end'|'clipped'>,width:number):number {

@@ -12,14 +12,13 @@ const merged={...open,id:'merged',branch_name:'fix/merged',task_archived:true,pu
 const other={...open,id:'other',base_branch:'release'};
 const list=(items:unknown[],next_cursor:string|null=null)=>Response.json({items,next_cursor});
 
-function mount({branches=[open,merged],tasksMore=false,branchesMore=false,repositoriesMore=false,fail=false,remote}:{branches?:unknown[];tasksMore?:boolean;branchesMore?:boolean;repositoriesMore?:boolean;fail?:boolean;remote?:(query:URLSearchParams)=>Response}={}){
+function mount({branches=[open,merged],tasksMore=false,branchesMore=false,repositoriesMore=false,fail=false}:{branches?:unknown[];tasksMore?:boolean;branchesMore?:boolean;repositoriesMore?:boolean;fail?:boolean}={}){
   let branchCalls=0;
   const fetcher=vi.fn(async(input:RequestInfo|URL)=>{
     const route=String(input);
-    if(route.includes('/remote-branches'))return remote?.(new URL(route,'http://localhost').searchParams)??list([]);
     if(route.includes('/tasks?'))return list(tasksMore?[]:tasks,tasksMore?'next':null);
     if(route.endsWith('/repositories?cursor=next'))return list([{id:'legacy',default_branch:'main',state:'active'}]);
-    if(route.endsWith('/repositories'))return list([{id:'repo',default_branch:'main',state:'active',html_url:'https://github.com/acme/repo'}],repositoriesMore?'next':null);
+    if(route.endsWith('/repositories'))return list([{id:'repo',default_branch:'main',state:'active'}],repositoriesMore?'next':null);
     if(route.includes('/branches?')){
       if(branchCalls++===0&&fail)return Response.json({message:'GitHub unavailable'},{status:502});
       return list(branches,branchesMore?'next':null);
@@ -55,6 +54,8 @@ it('shows accessible rows without a measured drawing and links to a task or Bran
 it('filters to open branches with no extra request or request for My tasks',async()=>{
   const fetcher=mount();
   await screen.findByText('fix/merged');
+  const scopes=screen.getByRole('group',{name:'Branches shown'});
+  expect(within(scopes).getAllByRole('button').map(button=>button.textContent)).toEqual(['Last 14 days','Open only']);
   const toggle=screen.getByRole('button',{name:'Open only'});
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-pressed')).toBe('true');
@@ -65,72 +66,24 @@ it('filters to open branches with no extra request or request for My tasks',asyn
   expect(paths.some(path=>path.includes('assigned_to_me'))).toBe(false);
 });
 
-const remoteBranch=(name:string)=>({name,sha:`sha-${name}`,protected:false,author:null});
-
-it('draws one line per current GitHub branch with verified branch and merge connections',async()=>{
-  const branches=[{...open,base_branch:'develop'},{...merged,base_branch:'develop',pull_request:{...merged.pull_request,head_sha:'sha-fix/merged'}},{...other,id:'gone',branch_name:'fix/gone'}];
-  const fetcher=mount({branches,remote:()=>list(['develop','fix/open','fix/merged','main','chore/git#only'].map(remoteBranch))});
-  await screen.findByText('Branch map');
-  expect(fetcher.mock.calls.some(([url])=>String(url).includes('/remote-branches'))).toBe(false);
-  fireEvent.click(screen.getByRole('button',{name:'All branches'}));
-  const graph=await screen.findByRole('list',{name:'All branches'});
-  expect(within(graph).getAllByRole('listitem')).toHaveLength(5);
-  expect(within(graph).getByText('Default branch')).toBeTruthy();
-  expect(within(graph).getByText('Base: develop')).toBeTruthy();
-  expect(within(graph).getByText('Merged into develop')).toBeTruthy();
-  expect(within(graph).queryByText('fix/gone')).toBeNull();
-  const remoteOnly=within(graph).getByRole('link',{name:/chore\/git#only/});
-  expect(remoteOnly.getAttribute('href')).toBe('https://github.com/acme/repo/tree/chore/git%23only');
-  expect(within(remoteOnly).getByText('Base unknown')).toBeTruthy();
-  expect(graph.parentElement?.querySelectorAll('[data-connection="fork"]')).toHaveLength(2);
-  expect(graph.parentElement?.querySelectorAll('[data-connection="merge"]')).toHaveLength(1);
-  const lane=graph.parentElement?.querySelector('path[data-branch="fix/open"]');
-  expect(lane?.getAttribute('data-connection')).toBe('fork');
-  expect(lane?.getAttribute('d')).toMatch(/^M\S+ \S+C.*H97$/);
-  expect(graph.parentElement?.querySelectorAll('path[data-branch="fix/open"]')).toHaveLength(1);
+it('shows branches from main and develop in the initial dated map',async()=>{
+  const branchFromDevelop={...open,id:'develop-work',branch_name:'fix/test-develop',base_branch:'develop'};
+  mount({branches:[open,branchFromDevelop]});
+  expect(screen.getByRole('button',{name:'Last 14 days'}).getAttribute('aria-pressed')).toBe('true');
+  const main=await screen.findByRole('list',{name:'Base: main'});
+  const develop=screen.getByRole('list',{name:'Base: develop'});
+  expect(within(main).getByText('fix/open')).toBeTruthy();
+  expect(within(develop).getByText('fix/test-develop')).toBeTruthy();
+  expect(screen.queryByText(/on another base branch/)).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Open only'}));
+  expect(screen.getByRole('list',{name:'Base: develop'})).toBeTruthy();
 });
 
-it('paginates remote branches and searches across the repository',async()=>{
-  const fetcher=mount({remote:query=>query.get('q')?list([remoteBranch('release/1')]):query.get('cursor')?list([remoteBranch('develop')]):list([remoteBranch('main')],'next')});
-  fireEvent.click(screen.getByRole('button',{name:'All branches'}));
-  const graph=await screen.findByRole('list',{name:'All branches'});
-  fireEvent.click(screen.getByRole('button',{name:'Load more'}));
-  expect(await within(graph).findByText('develop')).toBeTruthy();
-  fireEvent.change(screen.getByRole('searchbox',{name:'Search branches'}),{target:{value:'release/'}});
-  expect(await screen.findByText('release/1')).toBeTruthy();
-  expect(screen.queryByText('develop')).toBeNull();
-  expect(fetcher.mock.calls.some(([url])=>String(url).endsWith('remote-branches?q=release%2F'))).toBe(true);
-});
-
-it('keeps the recorded base in view when the search only returns the child branch',async()=>{
-  mount({branches:[{...open,base_branch:'develop'}],remote:query=>list((query.get('q')?['fix/open']:['main','develop','fix/open']).map(remoteBranch))});
-  fireEvent.click(screen.getByRole('button',{name:'All branches'}));
-  await screen.findByText('fix/open');
-  fireEvent.change(screen.getByRole('searchbox',{name:'Search branches'}),{target:{value:'fix/open'}});
-  const label=await screen.findByText('Recorded base');
-  expect(label.closest('li')?.textContent).toContain('develop');
-  expect(label.closest('a')).toBeNull();
-  const graph=screen.getByRole('list',{name:'All branches'});
-  expect(within(graph).queryByText('main')).toBeNull();
-  expect(graph.parentElement?.querySelector('path[data-branch="fix/open"][data-connection="fork"]')).not.toBeNull();
-});
-
-it('recovers the remote graph without showing a merge for a changed head',async()=>{
-  let calls=0;
-  mount({branches:[{...merged,pull_request:{...merged.pull_request,head_sha:'old-head'}}],remote:()=>calls++===0?Response.json({message:'GitHub unavailable'},{status:502}):list(['main','fix/merged'].map(remoteBranch))});
-  fireEvent.click(screen.getByRole('button',{name:'All branches'}));
-  const map=screen.getByRole('region',{name:'Branch map'});
-  fireEvent.click(await within(map).findByRole('button',{name:'Retry'}));
-  expect(await within(map).findByText('Base: main')).toBeTruthy();
-  expect(within(map).queryByText('Merged into main')).toBeNull();
-  expect(map.querySelector('[data-connection="merge"]')).toBeNull();
-});
-
-it('explains omitted older branches, extra rows and different bases',async()=>{
+it('explains omitted older branches and extra rows',async()=>{
   mount({branchesMore:true,branches:[other,...Array.from({length:13},(_,i)=>({...open,id:`branch-${i}`,branch_name:`fix/${i}`}))]});
   expect(await screen.findByText('Older branches are not shown.')).toBeTruthy();
   expect(screen.getByRole('link',{name:'Showing the newest 12. See all branches'})).toBeTruthy();
-  expect(screen.getByRole('link',{name:'1 on another base branch'})).toBeTruthy();
+  expect(screen.queryByText(/on another base branch/)).toBeNull();
   expect(document.querySelectorAll('.map-row')).toHaveLength(12);
 });
 

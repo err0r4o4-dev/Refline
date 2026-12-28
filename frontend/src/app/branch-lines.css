@@ -12,6 +12,8 @@
 .stop-solid { fill: var(--tone); }
 
 .branch-map { --map-label: 300px; --map-state: 104px; --map-gap: 20px; position: relative; margin-inline: -12px; overflow-x: clip; }
+.branch-map + .branch-map { margin-top: 12px; }
+.map-base-mobile { display: none; }
 .map-axis, .map-row { display: grid; grid-template-columns: var(--map-label) minmax(0, 1fr) var(--map-state); gap: var(--map-gap); padding-inline: 12px; }
 .map-axis { height: 48px; align-items: end; padding-bottom: 5px; color: var(--accent-text); }
 .map-axis > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -45,27 +47,12 @@
 .map-note:active, .map-notes a:active { opacity: .75; }
 .map-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; color: var(--text-muted); font-size: .86rem; }
 .map-notes a { text-decoration: underline; }
-
-.all-branch-search, .all-branch-repositories { justify-content: flex-start; margin-bottom: 8px; }
-.all-branch-repositories > label { max-width: 100%; }
-.all-branch-repositories select { min-width: 0; max-width: 100%; }
-.all-branch-map { --all-branch-label: clamp(10rem, 36%, 19rem); position: relative; margin-bottom: 8px; }
-.all-branch-lines { position: absolute; inset: 0 0 0 var(--all-branch-label); width: calc(100% - var(--all-branch-label)); height: 100%; pointer-events: none; }
-.all-branch-row { display: grid; grid-template-columns: minmax(0, var(--all-branch-label)) 1fr; height: 4.25rem; }
-.all-branch-label { display: flex; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; padding: 5px 8px; border-radius: 6px; }
-.all-branch-label code { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: .86rem; line-height: 1.2; }
-.all-branch-label small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
-.all-branch-row[data-default] code { color: var(--accent-text); }
-a.all-branch-label { transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out), opacity 120ms; }
-a.all-branch-label:is(:hover, :focus-visible) { background: var(--surface-muted); color: var(--accent-text); }
-a.all-branch-label:focus-visible { outline-offset: -2px; }
-a.all-branch-label:active { opacity: .75; }
 @media (max-width: 1100px) {
   .branch-map { --map-label: 220px; }
 }
 @media (max-width: 767px) {
-  .all-branch-map { --all-branch-label: 56%; }
   .map-axis, .map-lines { display: none; }
+  .map-base-mobile { display: block; padding: 4px 12px; color: var(--accent-text); font-size: .86rem; overflow-wrap: anywhere; }
   .map-row { grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; height: auto; min-height: 48px; padding-block: 7px; }
   .map-row > .branch-glyph { display: block; grid-row: 1 / 3; align-self: start; margin-top: 2px; }
   .map-name, .map-state { grid-column: 2; }

@@ -13,7 +13,10 @@ const branch=(change:Partial<BranchOperation>={}):BranchOperation=>({
 } as BranchOperation);
 const pull=(state:'merged'|'closed',merged_at:string|null=null)=>({state,merged_at,number:7} as NonNullable<BranchOperation['pull_request']>);
 const merged=pull('merged','2026-12-24T12:00:00Z');
-const map=(branches:BranchOperation[],scope:MapScope='recent',repositories=[repo])=>mapRows({branches,tasks:[task],repositories,scope,now});
+const map=(branches:BranchOperation[],scope:MapScope='recent',repositories=[repo])=>{
+  const data=mapRows({branches,tasks:[task],repositories,scope,now});
+  return {...data,rows:data.groups.flatMap(group=>group.rows)};
+};
 
 it('lists live branches newest first, including multiple branches of one task',()=>{
   const older=branch({id:'older'});
@@ -23,15 +26,21 @@ it('lists live branches newest first, including multiple branches of one task',(
 
 it('omits unconfirmed creations, deletions and branches of unloaded repositories',()=>{
   const hidden=[branch({status:'pending'}),branch({status:'failed'}),branch({status:'unknown'}),branch({status:'conflict'}),branch({deleted_at:'2026-12-21'}),branch({repository_id:'missing',base_branch:'other'})];
-  expect(map(hidden)).toEqual({rows:[],baseName:'main',more:0,otherBase:0});
+  expect(map(hidden)).toEqual({groups:[],rows:[],more:0});
 });
 
-it('counts other bases in the selected scope and leaves out old or undated merges',()=>{
-  const open=branch({base_branch:'develop'});
-  const closed=branch({base_branch:'develop',pull_request:merged});
+it('includes non-default bases and leaves out old or undated merges',()=>{
+  const open=branch({id:'open',base_branch:'develop'});
+  const closed=branch({id:'closed',base_branch:'develop',pull_request:merged});
   const outside=[branch({pull_request:pull('merged','2026-12-13T12:00:00Z')}),branch({pull_request:pull('merged')})];
-  expect(map([open,closed,...outside])).toMatchObject({rows:[],otherBase:2});
-  expect(map([open,closed,...outside],'open')).toMatchObject({rows:[],otherBase:1});
+  expect(map([open,closed,...outside]).groups).toMatchObject([{baseName:'develop',rows:[{branch:open},{branch:closed}]}]);
+  expect(map([open,closed,...outside],'open').groups).toMatchObject([{baseName:'develop',rows:[{branch:open}]}]);
+});
+
+it('keeps the same base name distinct across repositories',()=>{
+  const legacy={...repo,id:'legacy'};
+  const data=map([branch(),branch({id:'legacy-work',repository_id:legacy.id})],'recent',[repo,legacy]);
+  expect(data.groups.map(group=>`${group.repository.id}/${group.baseName}`).sort()).toEqual(['legacy/main','repo/main']);
 });
 
 it('draws an older open branch from the left and treats a closed PR as unmerged',()=>{
@@ -60,18 +69,18 @@ it('uses branch-level failed styling only when the matching merged branch is the
   const source=branch({pull_request:merged});
   expect(map([source]).rows[0].state).toEqual({tone:'failed',key:'branchState.failed'});
   const incomplete=mapRows({branches:[source],tasks:[task],repositories:[repo],scope:'recent',now,complete:false});
-  expect(incomplete.rows[0].state).toEqual({tone:'merged',key:'branchState.taskFailed'});
+  expect(incomplete.groups[0].rows[0].state).toEqual({tone:'merged',key:'branchState.taskFailed'});
   const legacy={...repo,id:'legacy'};
   expect(map([branch({repository_id:legacy.id,pull_request:merged})],'recent',[repo,legacy]).rows[0].state)
     .toEqual({tone:'merged',key:'branchState.merged'});
 });
 
-it('limits the map to the newest 12 and labels the base only when repositories agree',()=>{
+it('limits the map to the newest 12 and labels their actual base',()=>{
   const branches=Array.from({length:13},(_,index)=>branch({id:String(index).padStart(2,'0')}));
   const data=map(branches,'recent',[repo,{...repo,id:'other',default_branch:'trunk'}]);
   expect(data.rows).toHaveLength(12);
   expect(data.rows.at(-1)?.branch.id).toBe('01');
-  expect(data).toMatchObject({more:1,baseName:null});
+  expect(data).toMatchObject({more:1,groups:[{baseName:'main'}]});
 });
 
 it.each([

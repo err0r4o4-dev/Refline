@@ -5,35 +5,50 @@ import { useEffect,useRef,useState } from 'react';
 import { useLocale,useT } from '@/lib/i18n/provider';
 import { BranchGlyph } from '../branches/branch-drawing';
 import { formatTimestamp } from '../tasks/task-model';
-import { dayMs,laneEnd,lanePath,mapDays,type BranchMapData } from './map-rows';
+import { dayMs,laneEnd,lanePath,mapDays,type BranchMapData,type MapRow } from './map-rows';
 
 export function BranchMap({data,incomplete,repositoriesIncomplete,workspaceId,now}:{data:BranchMapData;incomplete:boolean;repositoriesIncomplete:boolean;workspaceId:string;now:number}) {
+  const t=useT();
+  const base=`/workspaces/${workspaceId}`;
+  const multipleRepos=new Set(data.groups.map(group=>group.repository.id)).size>1;
+  return <>
+    {data.groups.length?<div className="branch-timelines">
+      {data.groups.map(({repository,baseName,rows})=><BranchTimeline key={`${repository.id}/${baseName}`} rows={rows}
+        label={multipleRepos?`${repository.owner_name}/${repository.repo_name} · ${baseName}`:baseName}
+        showMobileLabel={data.groups.length>1||baseName!==repository.default_branch} base={base} now={now}/>)}
+    </div>:<Link className="map-note" href={`${base}/board`}>{t(incomplete||repositoriesIncomplete?'map.emptyLoaded':'map.empty')}</Link>}
+    {(incomplete||data.more>0)&&<div className="map-notes">
+      {incomplete&&<p>{t('map.incomplete')}</p>}
+      {data.more>0&&<Link href={`${base}/branches`}>{t('map.more')}</Link>}
+    </div>}
+  </>;
+}
+
+function BranchTimeline({rows,label,showMobileLabel,base,now}:{rows:MapRow[];label:string;showMobileLabel:boolean;base:string;now:number}) {
   const t=useT();
   const {locale}=useLocale();
   const track=useRef<HTMLDivElement>(null);
   const [width,setWidth]=useState(0);
   const [hovered,setHovered]=useState<string|null>(null);
   const [focused,setFocused]=useState<string|null>(null);
-  const hasRows=data.rows.length>0;
   useEffect(()=>{
-    if(!hasRows||!track.current||typeof ResizeObserver==='undefined')return;
+    if(!track.current||typeof ResizeObserver==='undefined')return;
     const observer=new ResizeObserver(([entry])=>setWidth(entry.contentRect.width));
     observer.observe(track.current);
     return ()=>observer.disconnect();
-  },[hasRows]);
+  },[]);
   const active=hovered??focused;
-  const base=`/workspaces/${workspaceId}`;
   const formatter=new Intl.DateTimeFormat(locale,{month:'short',day:'numeric'});
   const tickStep=width<210?7:width<420?4:2;
   const tickCount=Math.floor((mapDays-1)/tickStep);
   const ticks=Array.from({length:tickCount+1},(_,index)=>(tickCount-index)*tickStep);
-  const height=48+38*data.rows.length;
-  const lanes=data.rows.map((row,index)=>({row,path:lanePath(row,index,width),x:laneEnd(row,width),y:row.end===null?67+38*index:36}));
+  const height=48+38*rows.length;
+  const lanes=rows.map((row,index)=>({row,path:lanePath(row,index,width),x:laneEnd(row,width),y:row.end===null?67+38*index:36}));
 
-  return <>
-    {hasRows?<div className="branch-map">
+  return <div className="branch-map">
+      {showMobileLabel&&<code className="map-base-mobile" aria-hidden="true">{label}</code>}
       <div className="map-axis" aria-hidden="true">
-        <code title={data.baseName??undefined}>{data.baseName??t('map.defaultBranch')}</code>
+        <code title={label}>{label}</code>
         <div ref={track} className="map-track"/>
       </div>
       {width>8&&<svg className="map-lines" aria-hidden="true" focusable="false" width={width} height={height}>
@@ -53,8 +68,8 @@ export function BranchMap({data,incomplete,repositoriesIncomplete,workspaceId,no
           {row.state.tone==='failed'&&<path className="lane lane-cross" d={`M${x-2.2} ${y-2.2}l4.4 4.4m0-4.4l-4.4 4.4`}/>}
         </g>)}
       </svg>}
-      <ul className="map-list">
-        {data.rows.map(({branch,task,state,end})=><li key={branch.id}>
+      <ul className="map-list" aria-label={t('map.base',{base:label})}>
+        {rows.map(({branch,task,state,end})=><li key={branch.id}>
           <Link className="map-row" href={branch.task_archived||task?.archived_at?`${base}/branches`:`${base}/board?task=${encodeURIComponent(branch.task_id)}`}
             onPointerEnter={()=>setHovered(branch.id)} onPointerLeave={()=>setHovered(null)}
             onFocus={()=>setFocused(branch.id)} onBlur={()=>setFocused(null)}>
@@ -65,11 +80,5 @@ export function BranchMap({data,incomplete,repositoriesIncomplete,workspaceId,no
           </Link>
         </li>)}
       </ul>
-    </div>:<Link className="map-note" href={`${base}/board`}>{t(incomplete||repositoriesIncomplete?'map.emptyLoaded':'map.empty')}</Link>}
-    {(incomplete||data.more>0||data.otherBase>0)&&<div className="map-notes">
-      {incomplete&&<p>{t('map.incomplete')}</p>}
-      {data.more>0&&<Link href={`${base}/branches`}>{t('map.more')}</Link>}
-      {data.otherBase>0&&<Link href={`${base}/branches`}>{t('map.otherBase',{count:data.otherBase})}</Link>}
-    </div>}
-  </>;
+    </div>;
 }
