@@ -11,6 +11,7 @@ import { useActive } from '@/lib/use-active';
 import { usePages } from '@/lib/use-pages';
 import { ActivityItem } from '../activity/activity-feed';
 import type { Activity,Member,PanelProps,Repository } from '../auth/api';
+import { repositoryPace } from '../branches/branch-state';
 import { useFirstCommits } from '../branches/use-first-commits';
 import { useWorkspaceBranches } from '../branches/use-workspace-branches';
 import { NewTaskButton } from '../tasks/new-task-button';
@@ -31,9 +32,9 @@ export function OverviewPanel(props:PanelProps) {
   // The same pace as the board. It stops while nobody uses the page.
   const refresh=useActive()&&30_000;
   const tasks=usePages<Task>(['tasks',profile.user.id,workspaceId,'overview'],`${base}/tasks?limit=100`,true,refresh);
-  const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`${base}/repositories`);
+  const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`${base}/repositories`,true,refresh&&repositoryPace);
   const branches=useWorkspaceBranches(workspaceId,profile.user.id,refresh);
-  useFirstCommits({...props,branches:branches.items});
+  useFirstCommits({...props,branches:branches.items,repositories:{items:repositories.items,complete:repositories.isSuccess&&!repositories.hasNextPage&&!repositories.incomplete}});
   const activity=usePages<Activity>(['activity',profile.user.id,workspaceId,''],`${base}/activity`);
   const members=usePages<Member>(['members',profile.user.id,workspaceId],`${base}/members`);
   const now=Math.max(openedAt,tasks.dataUpdatedAt,branches.dataUpdatedAt);

@@ -1,4 +1,5 @@
 import type { MessageKey } from '@/lib/i18n/messages/en';
+import type { Repository } from '../auth/api';
 import type { Task } from '../tasks/task-model';
 import { mergeable,type BranchOperation } from './branch-operation';
 
@@ -25,9 +26,17 @@ export function branchGroup(branch:BranchOperation):BranchGroup {
 // Created and not deleted, so GitHub has confirmed that it exists.
 export function isLive(branch:BranchOperation):boolean {return branch.status==='created'&&!branch.deleted_at;}
 
+// The list leaves out disconnected repositories, so only a complete one shows that a repository is gone.
+export type KnownRepositories={items:Pick<Repository,'id'|'state'>[];complete:boolean};
+
+// An open page reads its repositories again at this pace, so that it notices when one returns.
+export const repositoryPace=120_000;
+
 // Someone can push to, merge or delete the branch on GitHub. The server skips the other branches too.
-export function awaitsGitHub(branch:BranchOperation):boolean {
-  return isLive(branch)&&!branch.task_archived&&branch.pull_request?.state!=='merged';
+export function awaitsGitHub(branch:BranchOperation,repositories:KnownRepositories):boolean {
+  const repository=repositories.items.find(item=>item.id===branch.repository_id);
+  const readable=repository?repository.state==='active':!repositories.complete;
+  return readable&&isLive(branch)&&!branch.task_archived&&branch.pull_request?.state!=='merged';
 }
 
 // The API reports CI per task, so only the caller knows whether the checks belong to this branch.

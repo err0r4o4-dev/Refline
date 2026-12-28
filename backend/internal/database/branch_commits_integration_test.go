@@ -84,6 +84,27 @@ func (c *fixtureCommits) set(change func()) {
 	change()
 }
 
+// watchedBranches runs a hook around each answer about a branch.
+type watchedBranches struct {
+	settle.Branches
+	found, gone func(context.Context)
+}
+
+func (w watchedBranches) FindMerge(ctx context.Context, actor, id uuid.UUID) (bool, error) {
+	found, err := w.Branches.FindMerge(ctx, actor, id)
+	if w.found != nil {
+		w.found(ctx)
+	}
+	return found, err
+}
+
+func (w watchedBranches) RecordGone(ctx context.Context, actor, id uuid.UUID) (bool, error) {
+	if w.gone != nil {
+		w.gone(ctx)
+	}
+	return w.Branches.RecordGone(ctx, actor, id)
+}
+
 func TestBranchCommitsDisposable(t *testing.T) {
 	ci := &fixtureCI{states: map[string]string{}}
 	f := mergedFixture{mergeFixture: newMergeFixture(t, "REFLINE_GITHUB_BRANCH_COMMITS_TEST_DATABASE_URL"), ci: ci}
@@ -450,7 +471,7 @@ func TestBranchCommitsDisposable(t *testing.T) {
 
 	t.Run("a request without time to read claims nothing", func(t *testing.T) {
 		id := fresh(t)
-		short, cancel := context.WithTimeout(f.ctx, 900*time.Millisecond)
+		short, cancel := context.WithTimeout(f.ctx, 1800*time.Millisecond)
 		defer cancel()
 		if _, err := f.settle.Refresh(repository.WithLookupMemo(short), f.member.id, f.space); err != nil {
 			t.Fatal(err)
@@ -485,6 +506,163 @@ func TestBranchCommitsDisposable(t *testing.T) {
 		}
 		if f.events(id, "branch.deleted_unmerged") != 1 || f.events(id, "branch.deleted") != 0 {
 			t.Fatal("the activity hides the lost commits")
+		}
+	})
+
+	// watch runs one check with a hook around the answers about branches.
+	watch := func(t *testing.T, ctx context.Context, branches watchedBranches) bool {
+		t.Helper()
+		branches.Branches = f.service
+		service := settle.NewService(f.pool, f.repositories, ci, logger).WithCommits(commits, branches)
+		changed, err := service.Refresh(repository.WithLookupMemo(ctx), f.member.id, f.space)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changed
+	}
+
+	t.Run("a push during the check stops the merge", func(t *testing.T) {
+		id := working(t)
+		land(id)
+		if watch(t, f.ctx, watchedBranches{found: func(context.Context) { push(id) }}) || mergedAt(t, id) != nil {
+			t.Fatal("a branch with new commits counts as merged")
+		}
+		f.status(t, id, "in_progress")
+	})
+
+	t.Run("branches that vanished together are recorded side by side", func(t *testing.T) {
+		first := working(t)
+		second := f.branch(t)
+		leave(first)
+		leave(second)
+		var group sync.WaitGroup
+		group.Add(2)
+		both := make(chan struct{})
+		go func() { group.Wait(); close(both) }()
+		changed := watch(t, f.ctx, watchedBranches{gone: func(context.Context) {
+			group.Done()
+			select {
+			case <-both:
+			case <-time.After(time.Second):
+				t.Error("one deletion waited for the other")
+			}
+		}})
+		if !changed || !deleted(first) || !deleted(second) {
+			t.Fatal("a deletion was not recorded")
+		}
+	})
+
+	t.Run("the reads leave time to store the results", func(t *testing.T) {
+		id := working(t)
+		land(id)
+		short, cancel := context.WithTimeout(f.ctx, 4*time.Second)
+		defer cancel()
+		end, _ := short.Deadline()
+		var reading time.Time
+		if !watch(t, short, watchedBranches{found: func(ctx context.Context) { reading, _ = ctx.Deadline() }}) {
+			t.Fatal("the merge was not recorded")
+		}
+		if reading.IsZero() || end.Sub(reading) < time.Second {
+			t.Fatalf("the reads end %s before the request", end.Sub(reading))
+		}
+	})
+
+	t.Run("a deletion that is confirmed later has the right name", func(t *testing.T) {
+		for _, test := range []struct {
+			ahead       int
+			event, not string
+		}{{0, "branch.deleted", "branch.deleted_unmerged"}, {1, "branch.deleted_unmerged", "branch.deleted"}} {
+			id := working(t)
+			land(id)
+			look(t)
+			confirm := ""
+			if test.ahead > 0 {
+				confirm = name(id)
+			}
+			f.pulls.lock.Lock()
+			f.pulls.ahead, f.pulls.loseResponse = test.ahead, true
+			f.pulls.lock.Unlock()
+			key := uuid.New()
+			if lost, _, err := f.service.Delete(f.ctx, f.member.id, id, key, headSHA, confirm); err != nil || lost.Action.Status != "unknown" {
+				t.Fatalf("lost = %+v, %v", lost, err)
+			}
+			if again, _, err := f.service.Delete(f.ctx, f.member.id, id, key, headSHA, confirm); err != nil || again.Action.Status != "succeeded" {
+				t.Fatalf("replay = %+v, %v", again, err)
+			}
+			if f.events(id, test.event) != 1 || f.events(id, test.not) != 0 {
+				t.Fatalf("%d commits ahead: the activity is not %s", test.ahead, test.event)
+			}
+		}
+	})
+
+	t.Run("a merge that fails to be stored holds back the deletion", func(t *testing.T) {
+		id := working(t)
+		land(id)
+		leave(id)
+		f.exec("CREATE FUNCTION refuse_merge() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$")
+		f.exec("CREATE TRIGGER refuse_merge BEFORE INSERT ON activity_logs FOR EACH ROW WHEN (NEW.action = 'branch.merged') EXECUTE FUNCTION refuse_merge()")
+		changed, err := f.settle.Refresh(repository.WithLookupMemo(f.ctx), f.member.id, f.space)
+		f.exec("DROP TRIGGER refuse_merge ON activity_logs")
+		f.exec("DROP FUNCTION refuse_merge()")
+		if err == nil || changed || deleted(id) {
+			t.Fatalf("refresh = %t, %v, deleted %t", changed, err, deleted(id))
+		}
+		due(id, "301 seconds")
+		if !look(t) || !deleted(id) || f.count("SELECT count(*) FROM branches WHERE id=$1 AND merged_at IS NOT NULL", id) != 1 {
+			t.Fatal("the next check did not record both")
+		}
+	})
+
+	t.Run("work of a vanished branch that is merged elsewhere does not merge it", func(t *testing.T) {
+		id := working(t)
+		work := commits.heads[name(id)]
+		leave(id)
+		f.exec("UPDATE branches SET updated_at=now() WHERE id=$1", id)
+		if look(t) || deleted(id) {
+			t.Fatal("a branch that just changed was recorded as deleted")
+		}
+		commits.set(func() { commits.inBase[work] = true })
+		leave(id)
+		due(id, "301 seconds")
+		if !look(t) || !deleted(id) || f.count("SELECT count(*) FROM branches WHERE id=$1 AND merged_at IS NOT NULL", id) != 0 {
+			t.Fatal("the merge of the other branch counts for this one")
+		}
+		f.status(t, id, "in_progress")
+	})
+
+	t.Run("recording a vanished branch with new commits names them as unmerged", func(t *testing.T) {
+		id := working(t)
+		land(id)
+		look(t)
+		leave(id)
+		if _, _, err := f.service.Delete(f.ctx, f.member.id, id, uuid.New(), headSHA, ""); err != nil {
+			t.Fatal(err)
+		}
+		if f.events(id, "branch.deleted_unmerged") != 1 || f.events(id, "branch.deleted") != 0 {
+			t.Fatal("the activity hides the lost commits")
+		}
+	})
+
+	t.Run("a failed comparison does not hold back a confirmed deletion", func(t *testing.T) {
+		id := working(t)
+		land(id)
+		look(t)
+		f.pulls.lock.Lock()
+		f.pulls.loseResponse = true
+		f.pulls.lock.Unlock()
+		key := uuid.New()
+		if lost, _, err := f.service.Delete(f.ctx, f.member.id, id, key, headSHA, name(id)); err != nil || lost.Action.Status != "unknown" {
+			t.Fatalf("lost = %+v, %v", lost, err)
+		}
+		f.pulls.lock.Lock()
+		f.pulls.compare = func(string) (repository.Changes, error) { return repository.Changes{}, apperr.ProviderUnavailable }
+		f.pulls.lock.Unlock()
+		again, _, err := f.service.Delete(f.ctx, f.member.id, id, key, headSHA, name(id))
+		f.pulls.lock.Lock()
+		f.pulls.compare = nil
+		f.pulls.lock.Unlock()
+		if err != nil || again.Action.Status != "succeeded" || f.events(id, "branch.deleted_unmerged") != 1 {
+			t.Fatalf("replay = %+v, %v", again, err)
 		}
 	})
 

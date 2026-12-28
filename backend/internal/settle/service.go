@@ -127,5 +127,8 @@ func (s *Service) evaluate(ctx context.Context, workspace, id uuid.UUID, first f
 		}
 		moved = moved || completed
 	}
-	return done.changed || moved, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return done.changed || moved, nil
 }

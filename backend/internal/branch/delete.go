@@ -84,6 +84,16 @@ func (s *MergeService) losesCommits(ctx context.Context, b *subject, head string
 	return changes.TotalCommits > 0, err
 }
 
+// landed reports whether a branch that was merged without a pull request loses nothing with head. It only decides the name
+// of the activity, so a comparison without an answer counts as a loss and does not stop the deletion.
+func (s *MergeService) landed(ctx context.Context, b *subject, head string) bool {
+	if !b.row.MergedAt.Valid {
+		return false
+	}
+	lost, err := s.losesCommits(ctx, b, head)
+	return err == nil && !lost
+}
+
 // Delete deletes a branch on GitHub, or records that it is already gone. head is the commit that the user saw.
 // confirmName must be the name of the branch when commits would be lost.
 func (s *MergeService) Delete(ctx context.Context, actor, id, key uuid.UUID, head, confirmName string) (ActionResult, bool, error) {
@@ -191,8 +201,9 @@ func (s *MergeService) Delete(ctx context.Context, actor, id, key uuid.UUID, hea
 		result, _, err := s.replay(ctx, actor, b, key, hash)
 		return result, false, err
 	}
+	landed := s.landed(ctx, b, head)
 	o := s.deleteRef(ctx, b, expected, moved)
-	o.deletedSHA, o.landed = expected, confirmName == ""
+	o.deletedSHA, o.landed = expected, landed
 	return s.conclude(ctx, actor, b, action, o)
 }
 

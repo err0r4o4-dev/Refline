@@ -3,6 +3,7 @@ package settle
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -51,7 +52,7 @@ type comparison struct {
 	head   string // Empty when GitHub has no such branch.
 	ahead  bool   // The branch has commits that its base does not have.
 	landed bool   // The base has the newest work that Refline saw on the branch.
-	moved  bool   // The branch no longer has that work, and neither does the base.
+	moved  bool   // Neither the branch, if it still exists, nor the base has that work.
 	err    error
 }
 
@@ -84,7 +85,7 @@ func (s *Service) compare(ctx context.Context, target repository.BranchTarget, r
 		result.err = err
 	}
 	result.landed = result.err == nil && !missing
-	result.moved = result.err == nil && missing && !gone && head != ""
+	result.moved = result.err == nil && missing && !gone
 	return result
 }
 
@@ -139,22 +140,21 @@ func (s *Service) observe(ctx context.Context, actor, workspace uuid.UUID) (bool
 			return changed, err
 		}
 		left -= len(claimed)
-		results := make([]comparison, len(claimed))
+		stored, failures := make([]bool, len(claimed)), make([]error, len(claimed))
 		var group sync.WaitGroup
 		for i, row := range claimed {
-			group.Go(func() { results[i] = s.compare(reading, target, row) })
+			group.Go(func() {
+				stored[i], failures[i] = s.apply(ctx, reading, actor, workspace, target, row, s.compare(reading, target, row))
+			})
 		}
 		group.Wait()
-		for i, row := range claimed {
-			stored, err := s.apply(ctx, reading, actor, workspace, row, results[i])
-			changed, failed = changed || stored, errors.Join(failed, err)
-		}
+		changed, failed = changed || slices.Contains(stored, true), errors.Join(failed, errors.Join(failures...))
 	}
 	return changed, failed
 }
 
 // apply stores the result for one branch. A failed read is no result.
-func (s *Service) apply(ctx, reading context.Context, actor, workspace uuid.UUID, row sqlc.ClaimDueBranchesRow, result comparison) (bool, error) {
+func (s *Service) apply(ctx, reading context.Context, actor, workspace uuid.UUID, target repository.BranchTarget, row sqlc.ClaimDueBranchesRow, result comparison) (bool, error) {
 	if result.err != nil {
 		return false, s.unanswered(reading, row.ID, result.err)
 	}
@@ -169,7 +169,10 @@ func (s *Service) apply(ctx, reading context.Context, actor, workspace uuid.UUID
 	}
 	if result.moved {
 		// The work can still reach the base through another branch, which is no merge of this one.
-		return false, s.q.ClearBranchWork(ctx, sqlc.ClearBranchWorkParams{WorkspaceID: workspace, ID: row.ID, WorkSha: row.WorkSha.String})
+		err := s.q.ClearBranchWork(ctx, sqlc.ClearBranchWorkParams{WorkspaceID: workspace, ID: row.ID, WorkSha: row.WorkSha.String})
+		if err != nil || result.head != "" {
+			return false, err
+		}
 	}
 	changed := false
 	if result.landed {
@@ -181,6 +184,15 @@ func (s *Service) apply(ctx, reading context.Context, actor, workspace uuid.UUID
 		if found {
 			changed, err = s.applyMerge(ctx, workspace, row.TaskID, true)
 		} else {
+			// The search for a pull request takes time, in which someone can push. Only a branch that did not move is merged.
+			var head string
+			head, err = s.commits.BranchRef(reading, target.Token, target.Remote.Owner, target.Remote.Name, row.BranchName)
+			if err != nil && !errors.Is(err, apperr.ProviderNotFound) {
+				return false, s.unanswered(reading, row.ID, err)
+			}
+			if head != result.head {
+				return false, nil
+			}
 			changed, recorded, err = s.merge(ctx, workspace, row)
 		}
 		if err != nil || !recorded {
@@ -232,7 +244,7 @@ func (s *Service) merge(ctx context.Context, workspace uuid.UUID, row sqlc.Claim
 			Outcome: "success", Metadata: map[string]string{"branch_name": rows[0].BranchName, "base_branch": rows[0].BaseBranch}})
 		return step{changed: true, merged: true}, err
 	})
-	return changed, recorded, err
+	return changed, recorded && err == nil, err
 }
 
 // start records the first commit of a branch, or new commits after a merge without a pull request, and moves its task out

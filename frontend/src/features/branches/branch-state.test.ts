@@ -1,5 +1,6 @@
 import { describe,expect,it } from 'vitest';
 import { awaitsGitHub,branchGroup,branchState,branchSteps,isLive,joinBranches,mainBranch } from './branch-state';
+import type { Repository } from '../auth/api';
 import type { BranchOperation } from './branch-operation';
 
 type Pull=NonNullable<BranchOperation['pull_request']>;
@@ -43,8 +44,17 @@ it('treats a merge without a pull request as merged, unless a pull request is op
 });
 
 it('keeps asking GitHub about every branch that can still change there',()=>{
-  for(const change of [{},{has_commits:true},{pull_request:pull('open')},{has_commits:true,merged_at:day(21)}] as const)expect(awaitsGitHub(branch(change))).toBe(true);
-  for(const change of [{task_archived:true},{deleted_at:day(21)},{status:'unknown'},{pull_request:pull('merged')}] as const)expect(awaitsGitHub(branch(change))).toBe(false);
+  for(const change of [{},{has_commits:true},{pull_request:pull('open')},{has_commits:true,merged_at:day(21)}] as const)expect(awaitsGitHub(branch(change),{items:[],complete:false})).toBe(true);
+  for(const change of [{task_archived:true},{deleted_at:day(21)},{status:'unknown'},{pull_request:pull('merged')}] as const)expect(awaitsGitHub(branch(change),{items:[],complete:false})).toBe(false);
+});
+
+it('stops asking about branches of a repository that Refline cannot read',()=>{
+  const repositories=(state:string,complete=true)=>({items:[{id:'repo',state}] as Repository[],complete});
+  expect(awaitsGitHub(branch(),repositories('active'))).toBe(true);
+  expect(awaitsGitHub(branch(),repositories('unavailable'))).toBe(false);
+  // The list has no disconnected repositories. While it is incomplete, a missing one can still be active.
+  expect(awaitsGitHub(branch({repository_id:'other'}),repositories('active'))).toBe(false);
+  expect(awaitsGitHub(branch({repository_id:'other'}),repositories('active',false))).toBe(true);
 });
 
 it('counts a branch as live only while GitHub has it',()=>{
