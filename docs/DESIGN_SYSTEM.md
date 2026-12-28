@@ -1,6 +1,6 @@
 # Refline Design System
 
-Status — visual and interaction specification. The user approved the Refline name, orange identity and supplied the preferred dark board and logo reference on December 20, 2026. The [interactive mockup](mockups/index.html) and [branch mark](mockups/refline-mark.svg) implement that direction for review. On the same day the user supplied 18 screen designs (`Refline-18-Screens`, kept outside the repository) as the latest reference. Screens follow them where the API provides the data.
+The user approved the orange identity and branch mark on December 20, 2026. The [December 28 redesign mockup](mockups/overview-board.html) and [approved spec](superpowers/specs/2026-12-28-ui-redesign-design.md) set the current direction for pages and forms. Screens follow the approved design where the API provides the data.
 
 ## Direction
 
@@ -16,18 +16,20 @@ Modern Developer + Minimal SaaS. The app should feel clean, premium, compact and
 
 ## Semantic design tokens
 
-These are proposed production token values based on the agreed palette. Verify contrast on rendered components before release.
+The values below match the frontend theme tokens.
 
 | Token | Light | Dark |
 | --- | --- | --- |
-| canvas | #FAFAFA | #090B0E |
-| surface | #FFFFFF | #101215 |
-| surface-muted | #F1F1F3 | #1C1E22 |
+| canvas | #F7F8FA | #181B21 |
+| surface | #FFFFFF | #21252D |
+| raise | #FFFFFF | #2A2F39 |
+| surface-muted | #EEF0F4 | #2B3039 |
 | text | #18181B | #F4F4F5 |
 | text-muted | #62666F | #A1A1AA |
-| border | #E6E6E9 | #26292E |
-| control-border | #8A8D95 | #666A73 |
+| border | #E0E1E6 | #30353F |
+| control-border | #8A8D95 | #7F8490 |
 | accent | #FF6B35 | #FF6B1A |
+| main-line | #E65520 | #FF6B1A |
 | accent-foreground | #21140E | #21140E |
 | accent-text | #AC350B | #FF9865 |
 | focus | #2563EB | #93B4FF |
@@ -51,7 +53,7 @@ Use dark foreground on orange primary controls. Use a contrast-safe accent-text 
 | Body | 14px, 15px on touch and narrow screens |
 | Metadata | 11–13px, readable contrast |
 | Control height | 32px, 28px in toolbars, 44px on touch and narrow screens |
-| Page edge | `--edge`: 20px, 16px below 768px. Top, left and right of every page, the topbar, the task detail, dialogs and the workspace banner |
+| Page edge | Shell content inset is 28px vertically and 36px horizontally on desktop, 16px below 768px. Outside the shell, `--edge` is 20px on desktop and 16px on narrow screens |
 | Heading to content | `--stack`: 16px |
 | Between blocks and cards | `--gap`: 12px |
 | Inside cards | `--inset`: 14px |
@@ -60,22 +62,24 @@ Use dark foreground on orange primary controls. Use a contrast-safe accent-text 
 | Icons | Lucide, 16px default |
 | Motion | 150–200ms subtle state and dialog transitions |
 
-Avoid decorative gradients, heavy shadows, excessive badges and redundant text. Use shadows for dialogs or meaningful separation only.
+Draw the 44px workspace grid behind the content with a low-contrast tint. Use `--lift` for panels on the canvas and `--float` for popovers and the raised task detail. Use borders between rows and between sections in Settings.
+
+Use orange for the base line and status colours for the branch lines and nodes. A solid line shows confirmed GitHub state. A dashed line marks a planned or unconfirmed step. Circles mark status or a point where a branch leaves or returns to its base. Keep state available as text and use branch glyphs when there is no room for a time axis. The small branch glyphs draw their base line in `accent`, as in the mockup; larger drawings use `main-line`. Outline icons use a 1.8 stroke. A branch without commits is grey. It is blue from its first pushed commit until its pull request is merged, and the text tells whether a pull request is open.
 
 ## App shell and board
 
-Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with search and theme switch, a board/list/archived toolbar, four Kanban columns (To do, In progress, Merged, Done) and an optional right detail panel. The sidebar contains Overview, My tasks, Project board, Branches, Members, Activity and Settings. Keep the project board the primary work surface.
+The desktop shell has a collapsible sidebar, workspace breadcrumb, topbar, board toolbar, four Kanban columns (To do, In progress, Merged, Done) and a right detail panel. The sidebar contains Overview, My tasks, Project board, Branches, Members, Activity and Settings.
 
-- Desktop sidebar approximately 204–224px. Detail panel approximately 300–360px where space permits.
+- The desktop sidebar is 204px wide or 56px as a rail. Keep its saved choice when opening another workspace page. At 1280px and above, show task details beside the board. Use the responsive detail dialog below that width, with an explicit full-view action.
 - Reserve the accent for primary actions, the selected item and link arrows. Active navigation, toggles and filters use neutral surfaces.
-- The workspace list opens with the workspace last opened in this browser, then all workspaces as a grid or list with search.
-- Group navigation into Workspace (Overview, My tasks, Project board, Activity) and Development (Branches, Members). Anchor Settings and the profile at the bottom of the sidebar. Manage repositories from Settings under Integrations.
+- The workspace list opens with the last opened workspace, followed by invitations and all workspaces. The list offers search and a grid/list toggle.
+- Group navigation into Workspace (Overview, My tasks, Project board, Activity) and Development (Branches, Members, Settings). Anchor the profile at the bottom of the sidebar. Manage repositories from Settings under Integrations.
 - Show the repository select on task pages and Branches only. The topbar button switches between light and dark; Settings offers Light, Dark and System.
 - Group My tasks into Overdue, Today, Upcoming, No due date and Completed. Show counts that cover only loaded pages with a plus sign.
 - Do not show controls or figures that the API cannot back.
 - Keep the topbar above both the board and the detail panel. Place repository context at the left and global task search and theme controls at the right. Put Board/List/Archived, Filter and Sort above the four status columns. The board and its list start with the newest task first, and My Tasks starts with the due date. The Archived view has no Sort, because the task archived last comes first.
 - A card in Merged shows the CI state of the merge commit as text with an icon. Running CI has a spinner and no button. Every other state has a Move to Done button, and running or failed CI asks for confirmation first.
-- Show the selected task and its detail panel alongside the board when viewport width permits. Put task properties first, followed by a dotted branch diagram, base branch and branch-name previews, and the primary branch creation action.
+- Place the task title and description above the properties, Branch, Changes and Archive. Keep the detail header and action row visible while the middle scrolls. Changes appears for a single eligible open branch when the branch list is complete.
 - Keep selected task clearly outlined with the brand accent.
 - Task cards show ID, title, task type, priority, branch state/name when relevant and assignees. Use a colored edge and readable text badge for classified tasks. Feature is green, Fix red, Hotfix orange, Refactor purple, Docs blue, Test yellow and Chore gray. Unclassified tasks use the neutral card surface.
 - Use compact priority bars, assignee avatars, status counts and a per-column Add task action. Use the validated default branch naming format and show suggested versus confirmed branch state. Comment counts belong to a future comments feature outside MVP scope.
@@ -84,7 +88,8 @@ Desktop reference shows a persistent sidebar, repository breadcrumb, topbar with
 - Branch suggestions use an explicit pending or suggested label until creation is verified.
 - The Git Branch section presents base selection, proposed name, optional simple branch diagram, regenerate and create actions.
 - Board/List/Archived switch, filters and New task remain discoverable.
-- Show the workspace repository name in the sidebar and use it to filter task and branch pages. Legacy multi-repository workspaces may select among their existing associations. In Settings > Integrations, display the bound repository and its connection status. Offer reconnection when needed; omit the add-repository action. Show search and repository-state filters only for legacy workspaces with multiple visible repositories.
+- Show the repository selector in task and branch views for legacy workspaces with multiple associations. Settings > Integrations shows the bound repository and its connection status, with reconnection when needed.
+- Overview shows status counts, the Branch Map, Needs attention and Recent activity. The map keeps a merge for 14 days, also after its branch is deleted, and hides unmerged work that was deleted. Vertical lines stay 8px apart, so a line can sit slightly beside its exact date. Status counts and the map refresh every 30 seconds while the page is in use. The map flags incomplete lists and lets the user load more repository data. An aggregate CI result stays labeled as a task result when several branches could be its source. Branches opens to the groups Needs a check, Open, Merged and Deleted.
 
 ## Popup input rules
 

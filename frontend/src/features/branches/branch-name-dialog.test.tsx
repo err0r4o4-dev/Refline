@@ -146,3 +146,38 @@ it('asks before a typed or generated name is discarded, but not for the prefille
   fireEvent.click(screen.getByRole('button',{name:'Discard'}));
   expect(onDismiss).toHaveBeenCalledTimes(2);
 });
+
+const art=()=>document.querySelector('.branch-art-form')?.getAttribute('data-state');
+const operationOf=(status:components['schemas']['Branch']['status'])=>({id:'operation',status,repository_id:'repo',branch_name:'fix/024-login',base_branch:'main',html_url:null}) as components['schemas']['Branch'];
+
+it('draws a branch from main only after GitHub has confirmed it',async()=>{
+  let answer:(value:components['schemas']['Branch'])=>void=()=>{};
+  const onCreate=vi.fn(()=>new Promise<components['schemas']['Branch']>(resolve=>{answer=resolve;})),onRefresh=vi.fn(async()=>operationOf('created'));
+  render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={onCreate} onRefresh={onRefresh}/>);
+  const name=screen.getByLabelText('Branch name');
+  expect(art()).toBe('empty');
+  fireEvent.change(name,{target:{value:'Bad Name'}});
+  expect(art()).toBe('empty');
+  fireEvent.change(name,{target:{value:'fix/024-login'}});
+  expect(art()).toBe('planned');
+  fireEvent.click(screen.getByRole('button',{name:'Create branch'}));
+  expect(art()).toBe('planned');
+  await act(async()=>answer(operationOf('unknown')));
+  expect(art()).toBe('unconfirmed');
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Check status'}));});
+  expect(art()).toBe('created');
+});
+
+it.each([['pending','unconfirmed'],['failed','empty']] as const)('draws no branch for a creation that is %s',async(status,state)=>{
+  render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={async()=>operationOf(status)} onRefresh={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/024-login'}});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Create branch'}));});
+  expect(art()).toBe(state);
+});
+
+it.each([['a lost answer',new Error('Connection lost'),'unconfirmed'],['a refusal',new APIError(403,'Forbidden','forbidden'),'planned']] as const)('says what is known about main after %s',async(_,error,state)=>{
+  render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={()=>Promise.reject(error)} onRefresh={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/024-login'}});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Create branch'}));});
+  expect(art()).toBe(state);
+});

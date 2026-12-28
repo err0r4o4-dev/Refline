@@ -12,7 +12,7 @@ type MergeView=components['schemas']['MergeView'];
 type Reply={status?:number;body:unknown}|Error;
 
 const head='1'.repeat(40);
-const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,restorable_sha:null,task_archived:false,
+const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,has_commits:true,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,restorable_sha:null,task_archived:false,
   pull_request:{number:7,state:'merged',head_sha:head,html_url:'https://github.com/acme/api/pull/7',merged_at:'2026-12-21T00:00:00Z',merged_by:'user'}};
 const result=(status:Result['action']['status'],error_code:string|null=null):Reply=>({body:{action:{id:'action',kind:'delete',status,error_code},branch} satisfies Result});
 let posts:Reply[],views:Reply[];
@@ -335,4 +335,28 @@ it.each([
   expect(screen.getByText(/An open pull request uses this branch/)).toBeTruthy();
   expect(screen.getByRole('link',{name:'View pull request'})).toBeTruthy();
   expect(button()).toBeNull();
+});
+
+const art=()=>document.querySelector('.branch-art-form')?.getAttribute('data-state');
+
+it('draws a deletion without an answer as unconfirmed',async()=>{
+  expect(art()).toBe('gone');
+  posts=[new TypeError('Failed to fetch'),result('unknown','github_outcome_unknown'),result('succeeded')];
+  await click('Delete branch');
+  expect(art()).toBe('unconfirmed');
+  await click('Delete branch');
+  expect(art()).toBe('unconfirmed');
+  await click('Check status');
+  expect(art()).toBe('gone');
+});
+
+it('keeps the drawing of the plan after a refusal',async()=>{
+  posts=[result('failed','branch_protected')];
+  await click('Delete branch');
+  expect(art()).toBe('gone');
+});
+
+it('draws a branch that an open pull request keeps as open',async()=>{
+  await unmerged([view({branch:{...fresh,pull_request:{...branch.pull_request!,state:'open'}}})]);
+  expect(art()).toBe('open');
 });

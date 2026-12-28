@@ -55,8 +55,9 @@ it('shows the profile picture in profile settings',async()=>{
   await expectPictures(()=>[screen.getByRole('link',{name:/View GitHub profile/}).parentElement!.parentElement!]);
 });
 
-it.each(['overview','my-tasks','board','activity'] as const)('shows member pictures in the %s heading',async section=>{
+it.each(['overview','my-tasks','board','activity'] as const)('shows member pictures in the workspace switcher on %s',async section=>{
   mount(section);
+  fireEvent.click(within(screen.getByRole('complementary',{name:'Sidebar'})).getByRole('button',{name:'Workspace'}));
   await expectPictures(()=>screen.getAllByRole('group',{name:'Workspace members'}));
 });
 
@@ -76,8 +77,9 @@ it('shows member pictures on workspace cards',async()=>{
   await expectPictures(()=>[screen.getByRole('group',{name:'Members of CodeEnd Studio'})]);
 });
 
-it.each(['overview','my-tasks','board','activity'] as const)('names a member on click in the %s heading',async section=>{
+it.each(['overview','my-tasks','board','activity'] as const)('names a member on click in the %s workspace switcher',async section=>{
   mount(section);
+  fireEvent.click(within(screen.getByRole('complementary',{name:'Sidebar'})).getByRole('button',{name:'Workspace'}));
   const button=await screen.findByRole('button',{name:'title',pressed:false});
   fireEvent.click(button);
   expect(button.getAttribute('aria-pressed')).toBe('true');

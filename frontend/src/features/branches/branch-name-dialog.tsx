@@ -14,11 +14,15 @@ import { usePages } from '@/lib/use-pages';
 import { APIError,type Repository } from '../auth/api';
 import type { Options } from '../tasks/task-dialog';
 import { type Task } from '../tasks/task-model';
+import { answerLost } from './app-approval';
+import { BranchArt,type ArtState } from './branch-drawing';
 import { BranchOperationCard,type BranchCreate,type BranchOperation } from './branch-operation';
 
 export type SuggestionInput=components['schemas']['BranchSuggestionCreate'];
 export type Suggestion=components['schemas']['BranchSuggestion'];
 const safeName=/^[a-z0-9]+(?:[-_]+[a-z0-9]+)*(?:\/[a-z0-9]+(?:[-_]+[a-z0-9]+)*)*$/;
+
+const operationArt:Record<BranchOperation['status'],ArtState>={created:'created',pending:'unconfirmed',unknown:'unconfirmed',failed:'empty',conflict:'empty'};
 
 function validName(name:string) {
   return !!name&&name.length<=128&&safeName.test(name)&&name!=='head'&&!name.startsWith('refs/');
@@ -83,15 +87,16 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
     setReview(next);void confirm(next);
   }
   if(review)return <Dialog title={operation?t('branchDlg.statusTitle'):t('branchDlg.create')} busy={creating} onDismiss={onDismiss}>
+    <BranchArt state={operation?operationArt[operation.status]:answerLost(creationError)?'unconfirmed':'planned'} name={review.input.branch_name} base={review.input.base_branch}/>
     {operation?<BranchOperationCard branch={operation} repository={review.repository} onRefresh={async()=>{setOperation(await onRefresh(operation.id));}}/>:<>
       <dl className="branch-review"><dt>{t('branchDlg.repository')}</dt><dd>{review.repository}</dd><dt>{t('branchDlg.base')}</dt><dd><code>{review.input.base_branch}</code></dd><dt>{t('branchDlg.name')}</dt><dd><code>{review.input.branch_name}</code></dd></dl>
-      
       <RequestError error={creationError}/>
       {creationError&&<p className="item-meta">{t('branchDlg.retryHint')}</p>}
     </>}
     <div className="dialog-actions"><button type="button" className="secondary-button" autoFocus disabled={creating} onClick={onDismiss}>{t('common.close')}</button>{!operation&&<button type="button" className="primary-button" disabled={creating} onClick={()=>void confirm(review)}>{creating?t('common.creating'):t('branchDlg.retry')}</button>}</div>
   </Dialog>;
   return <Dialog title={t('branchDlg.title',{id:task.display_id})} busy={busy} onDismiss={guard.dismiss}>
+    <BranchArt state={valid&&!nameTaken?'planned':'empty'} name={name} base={base}/>
     <fieldset disabled={busy} className="task-form-fields">
       <label htmlFor="branch-repository">{t('branchDlg.repository')}</label>
       <select id="branch-repository" value={repository} onChange={event=>{setRepository(event.target.value);setBaseChoice(null);setNotice('');}}>

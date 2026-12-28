@@ -4,7 +4,7 @@ import { afterEach,expect,it,vi } from 'vitest';
 import { BranchOperationCard,switchCommand,type BranchOperation } from './branch-operation';
 
 afterEach(cleanup);
-const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null,restorable_sha:null,task_archived:false};
+const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',has_commits:true,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null,restorable_sha:null,task_archived:false};
 
 it('shows repository context and checkout guidance for a confirmed creation',()=>{
   render(<BranchOperationCard branch={branch}/>);

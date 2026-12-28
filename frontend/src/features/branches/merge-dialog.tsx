@@ -15,11 +15,13 @@ import { api,APIError,withCurrentSession,type Profile } from '../auth/api';
 import type { Task } from '../tasks/task-model';
 import { AppApproval,explain,mayNeedApproval } from './app-approval';
 import { isSafeName,switchCommand,type BranchOperation } from './branch-operation';
+import { BranchArt,type ArtState } from './branch-drawing';
 import { CheckResults } from './check-results';
 import { githubURL } from './github-url';
 
 type MergeView=components['schemas']['MergeView'];
-type MergeChanges=components['schemas']['MergeChanges'];
+type MergeChecks=components['schemas']['MergeChecks'];
+export type MergeChanges=components['schemas']['MergeChanges'];
 type ActionResult=components['schemas']['BranchActionResult'];
 type Method=components['schemas']['BranchMerge']['method'];
 type Change={path:'pull-request';body:components['schemas']['PullRequestCreate']}|{path:'merge';body:components['schemas']['BranchMerge']};
@@ -30,6 +32,8 @@ function pullRequestTitle({task_type:type,display_id,title}:Task) {
   const prefix=type==='feature'?'feat: ':type==='hotfix'?'fix: ':type?`${type}: `:'';
   return `${prefix}${display_id} ${title}`.slice(0,256);
 }
+// The details of a task show the same commits and files.
+export const changesKey=(userId:string,branchId:string)=>['branch-changes',userId,branchId] as const;
 const pollInterval=2000,pollLimit=20000;
 // Each full reading costs several GitHub calls, so it is slower.
 const followInterval=10000;
@@ -37,6 +41,17 @@ const followInterval=10000;
 const startLimit=2*60000;
 
 function failure(code:string|null) {return explain(new APIError(409,'merge.error.github_rejected',code??''));}
+
+// A pull request that waits for its merge keeps the line open. Only a confirmed merge returns it to the base branch.
+export function mergeArt(state:'loading'|'unresolved'|'none'|'open'|'merged'|'again',mergeability?:MergeView['mergeability'],checks?:MergeChecks['state']):ArtState {
+  switch(state){
+    case 'loading':return 'base';
+    case 'unresolved':return 'unconfirmed';
+    case 'none':case 'again':return 'unopened';
+    case 'merged':return 'merged';
+    case 'open':return mergeability==='conflict'?'conflict':checks==='failed'?'failed':'open';
+  }
+}
 
 export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,onDone,onDelete,onChanged,onDismiss}:{branch:BranchOperation;task:Task;remaining:number;canWrite:boolean;profile:Profile;onProfile:(profile:Profile)=>void;onDone:()=>void;onDelete:(branch:BranchOperation)=>void;onChanged:()=>Promise<void>;onDismiss:()=>void}) {
   const t=useT();
@@ -86,7 +101,11 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
     if(shownHead)setRecent(true);
   }
   const starting=!!checks&&(checks.state==='none'||(checks.state==='unavailable'&&!checks.denied)||(recent&&checks.state==='passed'))&&settledHead!==head;
+  const canOpen=canWrite&&(state==='none'||state==='again')&&view?.mergeability==='none'&&!!view.head_sha&&view.changes?.total_commits!==0;
   const local=switchCommand(current);
+
+  // The details behind the dialog need no request of their own for what was just read.
+  useEffect(()=>{if(view?.changes)client.setQueryData(changesKey(profile.user.id,branch.id),view);},[view,client,profile.user.id,branch.id]);
 
   // Reading the view can discover a change made on GitHub, so the lists behind the dialog need it too.
   useEffect(()=>{
@@ -198,7 +217,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
     :state==='open'?t(view?.mergeability==='conflict'?'merge.conflict':'merge.clean',{base}):'';
 
   return <Dialog title={t('merge.title',{base})} busy={!!busy} onDismiss={onDismiss} className="merge-dialog">
-    <p className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></p>
+    <BranchArt state={state==='none'&&!view?.head_sha?'gone':mergeArt(state,view?.mergeability,checks?.state)} name={branch.branch_name} base={base}/>
     {query.isPending&&<LoadingState inline label={t('merge.loading')}/>}
     {!view&&<RequestError error={query.error&&explain(query.error)} onRetry={()=>void reload()}/>}
     {!view&&mayNeedApproval(query.error)&&<AppApproval branch={branch} userId={profile.user.id}/>}
@@ -213,10 +232,9 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
       {view.changes&&view.changes.total_commits>0&&<Changes changes={view.changes}/>}
       {checks&&<CheckResults checks={checks} canMerge={canWrite&&view.mergeability==='clean'&&!!view.methods.length} waiting={opened&&starting&&checks.state==='none'}/>}
       {checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
-      {canWrite&&(state==='none'||state==='again')&&view.mergeability==='none'&&!!view.head_sha&&view.changes?.total_commits!==0&&<form onSubmit={event=>{event.preventDefault();if(title.trim())void submit({path:'pull-request',body:{title:title.trim()}});}}>
+      {canOpen&&<form id="open-pull-request" onSubmit={event=>{event.preventDefault();if(title.trim())void submit({path:'pull-request',body:{title:title.trim()}});}}>
         <label htmlFor="pull-request-title">{t('merge.prTitle')}</label>
         <input id="pull-request-title" value={title} maxLength={256} disabled={!!busy} autoComplete="off" onChange={event=>setTitle(event.target.value)}/>
-        <div className="dialog-actions"><button type="submit" className="primary-button" aria-busy={!!busy} disabled={!!busy||!title.trim()}>{busy&&spinner}{t(busy?'merge.opening':'merge.open')}</button></div>
       </form>}
       {canWrite&&state==='open'&&!!view.methods.length&&<><label htmlFor="merge-method">{t('merge.method')}</label>
         <select id="merge-method" value={method} disabled={!!busy} onChange={event=>setChosen(event.target.value as Method)}>{view.methods.map(value=><option key={value} value={value}>{t(methodKeys[value])}</option>)}</select></>}
@@ -226,6 +244,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
       <div className="dialog-actions">
         {link&&<a className="secondary-button" href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/>{t(view.mergeability==='conflict'?'merge.resolveOnGithub':'merge.viewPullRequest')}</a>}
         {state==='unresolved'&&<button type="button" className="secondary-button" disabled={query.isFetching} onClick={()=>void reload()}>{query.isFetching&&spinner}{t('branchOp.check')}</button>}
+        {canOpen&&<button type="submit" form="open-pull-request" className="primary-button" aria-busy={!!busy} disabled={!!busy||!title.trim()}>{busy&&spinner}{t(busy?'merge.opening':'merge.open')}</button>}
         {canWrite&&state==='open'&&<button type="button" className="primary-button" aria-busy={!!busy} disabled={!!busy||query.isFetching||view.mergeability!=='clean'||!method} onClick={()=>{if(method)void submit({path:'merge',body:{method,head_sha:view.head_sha}});}}>{busy&&spinner}{busy?t('merge.merging'):t('merge.confirm',{base})}</button>}
         {canWrite&&state==='merged'&&!current.deleted_at&&<button type="button" className="secondary-button" data-tone="danger" onClick={()=>onDelete(current)}><Icon name="trash"/>{t('deleteBranch.action')}</button>}
         {canWrite&&state==='merged'&&task.status!=='done'&&task.merge_checks!=='waiting'&&<button type="button" className="primary-button" onClick={onDone}><Icon name="check"/>{t('merge.moveDone')}</button>}
@@ -234,11 +253,11 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   </Dialog>;
 }
 
-export function Changes({changes}:{changes:MergeChanges}) {
+export function Changes({changes,folded=false}:{changes:MergeChanges;folded?:boolean}) {
   const t=useT();
   const {commits,files,total_commits,total_files,files_truncated}=changes;
   return <>
-    <details className="merge-changes" open><summary>{t(total_commits===1?'merge.commits.one':'merge.commits.many',{count:total_commits})}</summary>
+    <details className="merge-changes" open={!folded}><summary>{t(total_commits===1?'merge.commits.one':'merge.commits.many',{count:total_commits})}</summary>
       <ul>{commits.map(commit=><li key={commit.sha}><span>{commit.title}</span><span className="item-meta">{commit.author&&`${commit.author} · `}<code>{commit.sha.slice(0,7)}</code></span></li>)}</ul>
       {total_commits>commits.length&&<p className="item-meta">{t('merge.truncated',{shown:commits.length})}</p>}
     </details>

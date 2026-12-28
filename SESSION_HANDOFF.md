@@ -1,5 +1,111 @@
 # SESSION HANDOFF BRIEF
 
+Handoff ID: HND-20261228-082742
+Timestamp: 2026-12-28T08:27:42+07:00
+Branch/Workspace: `feat/ui-redesign` at `a1799fa`, three commits ahead of `origin/feat/ui-redesign`, `D:\!Project\Refline(Web_Application)`
+
+## 1. Objective And Authorization
+
+Active task: the UI redesign and Overview Branch Map entry in [TODO.md](TODO.md), with the follow-up to remove the All branches control. The user approved the frontend changes and two specific updates of the local Docker frontend on port 3100. This handoff preserves that record. Any future Git write, deployment or delegation needs authorization for its own scope.
+
+## 2. Completed And Verified Work
+
+- Overview and the shared shell were aligned to [overview-board.html](docs/mockups/overview-board.html). Earlier evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md#overview-mockup-alignment-2026-12-28). My tasks omits the repeated repository name under each task. That change is already in `a1799fa`.
+- The current working tree shows separate dated lanes for `main`, `develop` and other recorded bases in Last 14 days and Open only. The All branches mode, component and tests specific to that mode were removed per the final request. The regression test checks that there are exactly two scope buttons. The changes are in `frontend/src/features/overview/`, `frontend/src/app/branch-lines.css`, the English and Thai message dictionaries and `tests/auth-visual.mjs`. Nothing is staged.
+- Docker Compose project `refline` serves the updated frontend at `http://localhost:3100`, container `29f56099fb2e`, image `sha256:f4694a4a020ceb1a1b44f3df0ebc5a5a0a8235d0a6a315af9286c4741e696120`. The prior image is tagged `refline-frontend:rollback-branch-filter-73e32a2ca842`. The API and PostgreSQL container IDs were unchanged. The served CSS confirmed the grouped timeline and both health endpoints returned HTTP 200.
+
+Verification for the deployed frontend source, run before this handoff:
+
+| Check | Result |
+| --- | --- |
+| `node node_modules/vitest/vitest.mjs run src/features/overview/overview-panel.test.tsx src/features/overview/map-rows.test.ts` from `frontend/` | PASS, 23 tests |
+| `node node_modules/vitest/vitest.mjs run --maxWorkers 4` from `frontend/` | PASS, 768 tests in 54 files |
+| ESLint, `next typegen`, `tsc --noEmit`, `next build`, `node --check tests/auth-visual.mjs`, `git diff --check` | PASS |
+| `node tests/auth-visual.mjs <Chrome executable>` with frontend port 13114 and fixture API port 18114 | PASS, including exactly two scope buttons and one `main` row plus three `develop` rows at 1280, 390 and 360 CSS pixels. Evidence in `C:\Users\title\AppData\Local\Temp\refline-auth-visual-c9TkkF`. |
+
+## 3. Pending Work
+
+The requested UI and local update are complete. Await the next request. The frontend diff remains uncommitted. Use [TODO.md](TODO.md) for other work and [the VM handoff](SESSION_HANDOFF_VM_DEPLOYMENT.md) for that environment.
+
+## 4. Verified Decisions
+
+Overview groups tracked branch operations by repository and recorded base. It keeps the 12-row limit and uses the existing workspace branches API. The Branches page still owns the GitHub branch catalog. The local frontend container copies source into its image, so refreshing a browser alone cannot pick up workspace edits. The final update used `docker compose -p refline -f compose.yaml up -d --no-deps --no-build --pull never frontend` after building the frontend image.
+
+## 5. Known Failures And Limits
+
+Chrome used a disposable local fixture and touch emulation. The user's authenticated workspace, physical devices and a screen reader were outside this verification. The earlier full-stack check with 143 exchanges and 54 of 54 OpenAPI operations is historical. It was run on the mockup alignment build. Docker's first build during the preceding update failed to find its credential helper, then succeeded with the installed Docker CLI directory on the command's PATH. No checks were rerun solely for this handoff, apart from reviewing the Git state and diff.
+
+## 6. Resume Boundary
+
+Next authorized action: await new scope. Preserve current changes. Before another local update, confirm the service, image and rollback target and obtain the required approval. The current brief does not authorize a commit, push, VM release or use of previously approved reviewers.
+
+---
+
+## Historical brief superseded by HND-20261228-082742
+
+The following brief recorded the state before UI implementation.
+
+# SESSION HANDOFF BRIEF (historical)
+
+Handoff ID: HND-20261228-051941
+Timestamp: 2026-12-28T05:19:41+07:00
+Branch/Workspace: `feat/ui-redesign` at `76485d0`, created from `develop` and not pushed, `D:\!Project\Refline(Web_Application)`
+
+This brief covers the UI redesign. The move to the VM has its own brief: [SESSION_HANDOFF_VM_DEPLOYMENT.md](SESSION_HANDOFF_VM_DEPLOYMENT.md).
+
+## 1. Objective And Authorization
+
+Active Task ID: Task 1 of the [plan](docs/superpowers/plans/2026-12-28-ui-redesign.md), not started. [TODO.md](TODO.md) has no entry yet. Task 1 adds it.
+
+Objective: give every page and form of Refline the look "circles and branch map", as in the approved [design](docs/superpowers/specs/2026-12-28-ui-redesign-design.md).
+
+Authorized scope, by the user on 2026-12-28:
+
+- The design and the plan are approved, including the Decisions of the plan.
+- Implementation of all 13 tasks in the Native way: Main does every task in one session (`superpowers:executing-plans`), then one reviewer subagent checks the whole branch at the end.
+- Creating the branch `feat/ui-redesign`. This is done.
+
+## 2. Completed And Verified Work
+
+- The plan is written, and the status line of the design says approved. Both are committed in `76485d0`, not by Claude.
+- The contrast of the colours in the design was calculated. The orange of the base line fails in Light, so the plan adds `--main-line`.
+- No application code, test or other document was changed. The working tree was clean before this handoff.
+
+Test Results: none. The first baseline run of lint, type check and tests was stopped by the user before it gave a result. No log exists, and no check process was left running. The visual check and the build were not started.
+
+## 3. Pending Work
+
+All 13 tasks of the plan, beginning with Task 1, Step 1 (baseline). The plan holds the acceptance of each task. Do not copy it here.
+
+## 4. Verified Decisions
+
+- The four decisions named to the user with the plan: `#E65520` for the base line in Light only, cards show only branches that GitHub confirmed, dashed lines for what is planned or unconfirmed, and Task type stays a select.
+- `docs/openapi.yaml` is JSON inside, so `JSON.parse` reads it.
+- The plan has no commit steps. The helper `task-done` of the skill writes a commit range, which stays empty without commits. The final review then needs the diff of the working tree, not a range of commits.
+- One existing test counts all requests of the board (`requests only the list of %s again every 30 seconds`). The plan changes it on purpose in Task 5.
+
+## 5. Known Failures And Limits
+
+- The user stopped the work during setup and gave no reason. Do not assume that something was wrong with the plan.
+- The state of the gates before the work is unknown until the baseline runs.
+- `tests/auth-visual.mjs` needs a build and the free ports 3100 and 8100. `tests/domain-e2e.ps1` needs Docker. Neither the ports nor Docker were checked.
+- The commits `b2ade62` and `7396117` of earlier briefs were replaced by `08e2bca` and `954f7c8`. Before any push, read section 5 of the VM brief.
+- Leave the VM deployment documents alone, because another session works on them. Check `git status` before any edit.
+
+## 6. Resume Boundary
+
+Next Authorized Action: when the user asks to continue, load `superpowers:executing-plans` and `superpowers:test-driven-development`, run the baseline, then do Task 1.
+
+Required Approval: every commit, push, merge and pull request, any subagent beyond the one final reviewer, and the release. This handoff records evidence, not authorization.
+
+---
+
+## Historical brief — superseded by HND-20261228-051941
+
+The following brief describes the design before its approval. Its status and resume boundary are superseded.
+
+# SESSION HANDOFF BRIEF (historical)
+
 Handoff ID: HND-20261228-050710
 Timestamp: 2026-12-28T05:07:10+07:00
 Branch/Workspace: `develop` at `7396117` (two commits ahead of `origin/develop`), `D:\!Project\Refline(Web_Application)`

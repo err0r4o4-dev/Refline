@@ -79,6 +79,7 @@ type Operation struct {
 	BranchName   string    `json:"branch_name"`
 	Status       string    `json:"status"`
 	RemoteSHA    *string   `json:"remote_sha"`
+	HasCommits   bool      `json:"has_commits"`
 	HTMLURL      *string   `json:"html_url"`
 	ErrorCode    *string   `json:"error_code"`
 	CreatedBy    uuid.UUID `json:"created_by"`
@@ -101,7 +102,7 @@ func textPointer(value pgtype.Text) *string {
 	return &value.String
 }
 func branchView(row sqlc.Branch, archived bool, owner, repo string, pulls map[uuid.UUID]sqlc.PullRequest) Operation {
-	item := Operation{ID: row.ID, WorkspaceID: row.WorkspaceID, TaskID: row.TaskID, RepositoryID: row.RepositoryID, BaseBranch: row.BaseBranch, BaseSHA: &row.BaseSha, BranchName: row.BranchName, Status: row.Status, RemoteSHA: textPointer(row.RemoteSha), ErrorCode: textPointer(row.ErrorCode), CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(), TaskArchived: archived}
+	item := Operation{ID: row.ID, WorkspaceID: row.WorkspaceID, TaskID: row.TaskID, RepositoryID: row.RepositoryID, BaseBranch: row.BaseBranch, BaseSHA: &row.BaseSha, BranchName: row.BranchName, Status: row.Status, RemoteSHA: textPointer(row.RemoteSha), HasCommits: row.HasCommits, ErrorCode: textPointer(row.ErrorCode), CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(), TaskArchived: archived}
 	if row.Status == "created" && !row.DeletedAt.Valid {
 		parts := strings.Split(row.BranchName, "/")
 		for i := range parts {

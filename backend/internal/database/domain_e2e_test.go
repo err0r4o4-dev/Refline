@@ -60,6 +60,14 @@ func (f domainPullRequests) CreatePullRequest(ctx context.Context, token, owner,
 	return f.fixturePullRequests.CreatePullRequest(ctx, token, owner, repo, head, base, title)
 }
 
+// HasCommits reports a branch that has moved from the commit at which it was created.
+func (f domainPullRequests) HasCommits(_ context.Context, _, owner, repo, _, head string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	sha := f.refs[owner+"/"+repo+"/"+head]
+	return sha != "" && sha != refSHA, nil
+}
+
 func (f domainGitHub) AuthorizeURL(state, verifier string) string {
 	return "https://github.com/login/oauth/authorize?state=" + url.QueryEscape(state) + "&code_challenge_method=S256"
 }
@@ -181,7 +189,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	chat := &fixtureChat{status: http.StatusNoContent}
 	notifications := notify.NewService(pool, cipher, notify.NewSender(chat), logger).WithSharedLimit(sharedLimit)
 	notifications.Register(router, membership)
-	settler := settle.NewService(pool, repositories, domainPullRequests{pulls}, logger)
+	settler := settle.NewService(pool, repositories, domainPullRequests{pulls}, logger).WithCommits(domainPullRequests{pulls})
 	settler.Register(router, membership)
 	branch.NewMergeService(pool, repositories, domainPullRequests{pulls}, logger).WithSharedLimit(sharedLimit).WithNotifications(notifications).WithSettler(settler).Register(router, membership)
 	activity.NewService(pool, repositories, logger).Register(router, membership)

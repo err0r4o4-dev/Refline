@@ -44,6 +44,25 @@ it('falls back to initials when the profile picture fails to load', async () => 
   expect(avatar.textContent).toBe('OW');
 });
 
+it('groups members by role and combines search with the role filter',async()=>{
+  const user={id:'local-owner',github_id:'123',username:'owner',avatar_url:null};
+  const rows=(['viewer','member','owner','admin','member'] as const).map((role,index)=>({
+    workspace_id:workspaceId,role,user:{...user,id:`user-${index}`,username:`${role}-${index}`},
+    joined_at:'2026-12-20T00:00:00Z',has_signed_in:true,
+  }));
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json({items:rows,next_cursor:null})));
+  render(<QueryClientProvider client={new QueryClient()}><MembersPanel workspaceId={workspaceId} role="viewer" profile={{user,csrf_token:'fixture-csrf',theme:'system'}} onProfile={vi.fn()}/></QueryClientProvider>);
+  await screen.findByRole('heading',{name:'Owner 1'});
+  const headings=()=>screen.getAllByRole('heading',{level:2}).map(heading=>heading.textContent);
+  expect(headings()).toEqual(['Owner 1','Admin 1','Member 2','Viewer 1']);
+  fireEvent.change(screen.getByRole('combobox'),{target:{value:'member'}});
+  expect(headings()).toEqual(['Member 2']);
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'member-4'}});
+  expect(headings()).toEqual(['Member 1']);
+  expect(screen.getByText('member-4')).toBeTruthy();
+  expect(screen.queryByText('member-1')).toBeNull();
+});
+
 type SyncAnswer = () => Response | Promise<Response>;
 
 // Renders the panel for one role and records every request, answering the sync endpoint with the given responses in turn.

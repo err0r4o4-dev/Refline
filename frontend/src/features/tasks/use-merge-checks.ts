@@ -2,14 +2,13 @@ import { useEffect,useEffectEvent,useRef } from 'react';
 import type { components } from '@/lib/api-types';
 import { limited,limitedPause } from '@/lib/rate-limit';
 import { api,withCurrentSession,type Profile } from '../auth/api';
-import type { Task } from './task-model';
 
 type MergeCheckRun=components['schemas']['MergeCheckRun'];
 const interval=30_000;
 
-// GitHub normally reports finished CI to the server. This asks the server to check too, in case a report is missing.
-export function useMergeChecks({workspaceId,profile,onProfile,tasks,enabled,onChanged}:{workspaceId:string;profile:Profile;onProfile:(profile:Profile)=>void;tasks:Task[];enabled:boolean;onChanged:()=>void}) {
-  const waiting=tasks.some(task=>task.status==='merged'&&!!task.merge_checks&&task.merge_checks!=='passed');
+// Asks the server to look on GitHub for finished CI, in case a report is missing, and for the first commit of a branch,
+// which nothing reports. It repeats while something waits.
+export function useMergeChecks({workspaceId,profile,onProfile,waiting,enabled,onChanged}:{workspaceId:string;profile:Profile;onProfile:(profile:Profile)=>void;waiting:boolean;enabled:boolean;onChanged:()=>void}) {
   // The earliest time of the next check. It outlives a pause, so opening and closing a dialog adds no requests.
   const next=useRef<{workspaceId:string;at:number}|null>(null);
   // A drag or dialog can start while the request runs, so the newest handler must receive the result.

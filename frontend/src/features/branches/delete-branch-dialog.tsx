@@ -9,7 +9,8 @@ import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
 import { useT } from '@/lib/i18n/provider';
 import { api,APIError,withCurrentSession,type Profile } from '../auth/api';
-import { AppApproval,explain,mayNeedApproval } from './app-approval';
+import { answerLost,AppApproval,explain,mayNeedApproval } from './app-approval';
+import { BranchArt } from './branch-drawing';
 import type { BranchOperation } from './branch-operation';
 import { githubURL } from './github-url';
 import { Changes } from './merge-dialog';
@@ -112,7 +113,7 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
     :!view?.changes?t('deleteBranch.baseMissing',{base:branch.base_branch})
     :t(total===1?'deleteBranch.unmerged.one':'deleteBranch.unmerged.many',{count:total,base:branch.base_branch});
   return <Dialog title={t('deleteBranch.title')} busy={busy} onDismiss={onDismiss} className="merge-dialog">
-    <p className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></p>
+    <BranchArt state={phase==='in-use'?'open':phase==='unresolved'||(phase==='confirm'&&answerLost(error))?'unconfirmed':'gone'} name={branch.branch_name} base={branch.base_branch}/>
     <form className="merge-state" key={phase} onSubmit={event=>{event.preventDefault();void submit();}}>
       {phase==='loading'?query.isFetching&&<LoadingState inline label={t('merge.loading')}/>
         :<p role={phase==='confirm'?undefined:'status'} ref={status} tabIndex={-1} className={phase==='confirm'?undefined:'merge-summary'} data-tone={phase==='deleted'?'success':undefined}>{message}</p>}

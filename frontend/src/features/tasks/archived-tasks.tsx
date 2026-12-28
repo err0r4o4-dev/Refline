@@ -18,11 +18,11 @@ export function ArchivedTasks({tasks,selected,restoring,canRestore,repository,on
 }) {
   const t=useT();
   const {locale}=useLocale();
-  return <div className="task-table"><ul>{tasks.map(task=><li key={task.id} className="task-card task-row archived-row" data-selected={task.id===selected||undefined} onClick={event=>onRowClick(event,task.id)}>
-    <span className="item-meta">{task.display_id}</span>
-    <div className="row-title"><button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={t('tasks.openLabel',{id:task.display_id,title:task.title})} aria-current={task.id===selected||undefined} onClick={()=>onOpen(task.id)}>{task.title}</button>{task.task_type&&<TaskTypeBadge type={task.task_type}/>}<span className="item-meta">{repository(task)}</span></div>
-    <span className="task-status-control chip"><StatusIcon status={task.status}/>{t(taskStatusKeys[task.status])}</span>
-    {task.archived_at&&<time className="item-meta" dateTime={task.archived_at}>{t('tasks.archivedOn',{date:formatTimestamp(task.archived_at,locale)})}</time>}
+  return <ul className="task-table">{tasks.map(task=><li key={task.id} className="task-card task-row archived-row" data-selected={task.id===selected||undefined} onClick={event=>onRowClick(event,task.id)}>
+    <span className="task-id">{task.display_id}</span>
+    <div className="row-title"><button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={t('tasks.openLabel',{id:task.display_id,title:task.title})} aria-current={task.id===selected||undefined} onClick={()=>onOpen(task.id)}>{task.title}</button>{task.task_type&&<TaskTypeBadge type={task.task_type}/>}<span className="task-repository">{repository(task)}</span></div>
+    <span className="task-status-control" data-named><StatusIcon status={task.status}/>{t(taskStatusKeys[task.status])}</span>
+    {task.archived_at&&<time className="row-due" dateTime={task.archived_at}>{t('tasks.archivedOn',{date:formatTimestamp(task.archived_at,locale)})}</time>}
     {canRestore(task)&&<RestoreButton task={task} restoring={restoring} onRestore={onRestore}/>}
-  </li>)}</ul></div>;
+  </li>)}</ul>;
 }

@@ -41,7 +41,7 @@ export function RepositoriesPanel(props:PanelProps) {
     <RequestError error={list.error} onRetry={()=>list.refetch()}/>
     {list.isSuccess && list.items.length===0 && !list.hasNextPage && <div className="workspace-state"><h2>{t('repo.empty.title')}</h2><p>{manager?t('repo.empty.manager'):t('repo.empty.viewer')}</p></div>}
     {list.items.length>0&&!shown.length&&<p role="status" className="item-meta">{t('repo.noMatch')}</p>}
-    <ul className="repository-grid">{shown.map(repository=><li key={repository.id} className="panel-card">
+    <ul className="repository-grid">{shown.map(repository=><li key={repository.id} className="settings-repository">
       <div className="repository-heading"><Icon name="github"/><h3><a href={repository.html_url} target="_blank" rel="noreferrer">{repository.repo_name}</a></h3><span className="chip" data-tone={repository.state==='active'?'success':undefined}><i aria-hidden="true"/>{t(stateKeys[repository.state])}</span></div>
       <p className="item-meta">{repository.owner_name}</p>
       <div className="repository-footer">{repository.default_branch?<span className="chip"><Icon name="branch"/><code>{repository.default_branch}</code></span>:<span/>}{manager&&(!githubManaged||activeCount>1||repository.state!=='active'&&activeCount>0)&&<button type="button" className="secondary-button" data-tone="danger" aria-label={t('repo.disconnectLabel',{name:`${repository.owner_name}/${repository.repo_name}`})} onClick={()=>{disconnect.reset();setRemoving(repository);}}>{t('repo.disconnect')}</button>}</div>

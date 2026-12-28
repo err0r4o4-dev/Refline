@@ -23,13 +23,15 @@ import { useKeptFocus } from './keep-focus';
 import { recordOpened } from './last-opened';
 import type { Section } from './sections';
 import { SettingsPanel } from './settings-panel';
+import { useSidebarChoice } from './use-sidebar-choice';
 import { WorkspaceNav } from './workspace-nav';
 import { WorkspaceSwitcher } from './workspace-switcher';
+import { WorkspaceMembers } from './workspace-members';
 
-export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab}:{initialProfile:Profile;id:string;section:Section;taskId?:string;settingsTab?:'integrations'}) {
+export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initialCollapsed=false}:{initialProfile:Profile;id:string;section:Section;taskId?:string;settingsTab?:'integrations';initialCollapsed?:boolean}) {
   const t=useT();
   const [profile,setProfile]=useState(initialProfile);
-  const [collapsed,setCollapsed]=useState(false);
+  const [collapsed,setCollapsed]=useSidebarChoice(initialCollapsed);
   const [menuOpen,setMenuOpen]=useState(false);
   const {filters,repository:namedRepository,change:changeFilters}=useTaskFilters(section==='my-tasks');
   const [repositoryChosen,setRepositoryChosen]=useState(false);
@@ -56,19 +58,21 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab}:{ini
   const repository=selectedRepository?.id??'';
   const selecting=repositories.isPending||(tasks&&!!taskId&&linkedTask.isPending)||requestedDetail.isFetching&&!listedRepository&&!extra;
   function selectRepository(id:string){setRepositoryChosen(true);changeFilters({},id);}
-  const nav={id,workspace:workspace.data,section,profile,account,repository,workspaces:<WorkspaceSwitcher items={workspaceList.items} current={workspace.data} id={id} section={section}/>};
+  const nav={id,workspace:workspace.data,section,profile,account,repository,workspaces:<WorkspaceSwitcher items={workspaceList.items} current={workspace.data} id={id} section={section}>
+    {workspace.data&&(tasks||section==='overview'||section==='activity')&&<WorkspaceMembers workspaceId={id} profile={profile}/>}
+  </WorkspaceSwitcher>};
   return <div className="hub">
-    {!collapsed&&<aside className="sidebar" aria-label={t('nav.sidebar')}><WorkspaceNav {...nav}/></aside>}
+    <aside className="sidebar" aria-label={t('nav.sidebar')} data-collapsed={collapsed||undefined}><WorkspaceNav {...nav} collapsed={collapsed}/></aside>
     <div className="hub-body">
       <header className="topbar">
         <div className="breadcrumb">
-          <button type="button" className="icon-button sidebar-toggle" aria-expanded={!collapsed} onClick={()=>setCollapsed(value=>!value)}><Icon name="menu"/><span className="sr-only">{t('nav.toggleSidebar')}</span></button>
+          <button type="button" className="icon-button sidebar-toggle" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}><Icon name="sidebar"/><span className="sr-only">{t('nav.toggleSidebar')}</span></button>
           <button type="button" className="icon-button menu-toggle" aria-haspopup="dialog" onClick={()=>setMenuOpen(true)}><Icon name="menu"/><span className="sr-only">{t('nav.openMenu')}</span></button>
-          {workspace.data&&<span className="breadcrumb-workspace">{workspace.data.name}</span>}
+          {workspace.data&&<span className="breadcrumb-workspace">{workspace.data.name}{selectedRepository&&<><span className="breadcrumb-divider" aria-hidden="true"> / </span><code>{selectedRepository.repo_name}</code></>}</span>}
         </div>
         <div className="topbar-actions">
           {tasks&&<TaskSearch value={filters.q} onChange={q=>changeFilters({q},repository)}/>}
-          <LocaleToggle/>
+          <span className="topbar-locale"><LocaleToggle/></span>
           <ThemeToggle disabled={account.changeTheme.isPending} onChange={theme=>account.changeTheme.mutate(theme)}/>
         </div>
         <RequestError error={account.changeTheme.error}/><RequestError error={account.logout.error}/>
@@ -90,6 +94,7 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab}:{ini
     {menuOpen&&<Dialog title={t('nav.menu')} className="nav-drawer" closable={false} onDismiss={()=>setMenuOpen(false)}>
       <button type="button" className="icon-button nav-drawer-close" onClick={()=>setMenuOpen(false)}><Icon name="close"/><span className="sr-only">{t('nav.closeMenu')}</span></button>
       <WorkspaceNav {...nav} onNavigate={()=>setMenuOpen(false)}/>
+      <div className="nav-drawer-locale"><span>{t('account.language')}</span><LocaleToggle/></div>
     </Dialog>}
   </div>;
 }

@@ -196,6 +196,10 @@ See the [design](superpowers/specs/2026-12-26-restore-deleted-branch-design.md) 
 
 Release migration 00020 first, then the API, then the frontend. The migration sets the last commit of merged branches that were deleted earlier. Undo in the reverse order. Before undoing the migration, resolve pending and unknown restores as described in [DATABASE](DATABASE.md).
 
+## UI redesign release
+
+Ship the frontend redesign together after all seven steps in the [implementation plan](superpowers/plans/2026-12-28-ui-redesign.md) are verified. The redesign adds no API or schema changes. Release or roll back its frontend on its own. If the branch includes earlier unreleased work, follow the migration and API release order for those features first. Keep release and rollback scoped to the versions verified together.
+
 ## Review focus
 
 | Risk | Owning phase and test |

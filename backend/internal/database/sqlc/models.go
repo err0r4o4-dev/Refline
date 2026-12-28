@@ -57,6 +57,8 @@ type Branch struct {
 	DeletedAt          pgtype.Timestamptz
 	DeletedSha         pgtype.Text
 	Restoring          bool
+	HasCommits         bool
+	CommitsCheckedAt   pgtype.Timestamptz
 }
 
 type BranchAction struct {

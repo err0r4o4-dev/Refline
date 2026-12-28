@@ -104,7 +104,7 @@ func run(logger *slog.Logger) error {
 	branch.NewCreationService(pool, repositories, api, logger).WithSharedLimit(sharedLimit).Register(router, requireMembership)
 	notifications := notify.NewService(pool, cipher, notify.NewSender(nil), logger).WithSharedLimit(sharedLimit)
 	notifications.Register(router, requireMembership)
-	settler := settle.NewService(pool, repositories, api, logger)
+	settler := settle.NewService(pool, repositories, api, logger).WithCommits(api)
 	if appConfig.PrivateKey != nil {
 		settler.WithAppTokens(github.NewAppTokens(appConfig.AppID, appConfig.PrivateKey))
 	}

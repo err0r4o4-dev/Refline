@@ -67,14 +67,14 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
     <NavigationStatus/>
     <AccountHeader profile={profile} onProfile={setProfile}/>
     <section className="workspace-content" aria-labelledby="workspace-title">
-      <div className="workspace-heading"><h1 id="workspace-title">{t('workspaces.heading')}</h1><button ref={opener} className="primary-button" onClick={openDialog}><Icon name="plus"/>{t('workspaces.new')}</button></div>
+      <div className="workspace-heading"><h1 id="workspace-title">{t('workspaces.heading')}</h1><button ref={opener} className="secondary-button" onClick={openDialog}><Icon name="plus"/>{t('workspaces.new')}</button></div>
+      {featured&&<FeaturedWorkspace workspace={featured} userId={profile.user.id} openedAt={featured.id===opened?.id?opened.at:undefined}/>}
       <MyInvitations profile={profile} onProfile={setProfile}/>
       {list.isPending && <LoadingState label={t('workspaces.loading')}/>}
       {list.error && <div role="alert" className="workspace-state"><p>{t('workspaces.loadFailed')}</p><button className="secondary-button" onClick={()=>list.refetch()}>{t('common.retry')}</button></div>}
       {list.incomplete && <div role="status" className="task-notice"><p>{t('workspaces.incomplete')}</p><button type="button" className="secondary-button" disabled={list.isFetching} onClick={()=>list.refetch()}>{t('common.retry')}</button></div>}
       {list.isSuccess && !list.items.length && !list.hasNextPage && !list.incomplete && <div className="workspace-state"><h2>{t('workspaces.empty.title')}</h2><p>{t('workspaces.empty.body')}</p></div>}
       {featured && <>
-        <FeaturedWorkspace workspace={featured} userId={profile.user.id} openedAt={featured.id===opened?.id?opened.at:undefined}/>
         <div className="workspace-list-bar"><h2>{t('workspaces.all')}<span className="count">{list.items.length}{list.hasNextPage?'+':''}</span></h2><SearchField label={t('workspaces.search')} value={search} onChange={setSearch}/>
           <div className="task-view-toggle" role="group" aria-label={t('workspaces.view')}><button type="button" title={t('workspaces.view.grid')} aria-label={t('workspaces.view.grid')} aria-pressed={view==='grid'} onClick={()=>setView('grid')}><Icon name="grid"/></button><button type="button" title={t('workspaces.view.list')} aria-label={t('workspaces.view.list')} aria-pressed={view==='list'} onClick={()=>setView('list')}><Icon name="list"/></button></div></div>
         {!shown.length && <p role="status" className="item-meta">{t('workspaces.noMatch')}</p>}
