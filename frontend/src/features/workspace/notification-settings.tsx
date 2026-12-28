@@ -32,7 +32,7 @@ export function NotificationSettings(props:PanelProps) {
   const queryKey=['notifications',profile.user.id,workspaceId];
   const list=useQuery({queryKey,queryFn:()=>api<Schemas['NotificationChannelList']>(`workspaces/${workspaceId}/notifications`),enabled:manager});
   return <>
-    <div className="panel-card settings-card"><div className="settings-intro"><h2>{t('settings.notifications')}</h2><p>{t('notify.intro')}</p></div>
+    <div className="settings-card"><div className="settings-intro"><h2>{t('settings.notifications')}</h2><p>{t('notify.intro')}</p></div>
       {manager?<div><p>{t('notify.privacy')}</p><p className="item-meta">{t('notify.conflictNote')}</p></div>:<p>{t('settings.onlyAdmins')}</p>}</div>
     {manager&&list.isPending&&<LoadingState inline label={t('common.loading')}/>}
     {manager&&!list.data&&<RequestError error={list.error} onRetry={()=>void list.refetch()}/>}
@@ -83,7 +83,7 @@ function ChannelForm({workspaceId,profile,onProfile,provider:{id,name,pattern,ex
   }
   const status:MessageKey=!channel?'notify.status.none':channel.enabled?'notify.status.on':'notify.status.off';
   const spinner=<span className="button-spinner" aria-hidden="true"/>;
-  return <form className="panel-card settings-card" aria-labelledby={`${id}-title`} noValidate onSubmit={submit}>
+  return <form className="settings-card" aria-labelledby={`${id}-title`} noValidate onSubmit={submit}>
     <div className="settings-intro notify-heading"><h2 id={`${id}-title`}>{name}</h2><span className="chip" data-tone={channel?.enabled?'success':undefined}>{t(status)}</span></div>
     <div className="settings-fields">
       {channel?.disabled_reason&&<p role="alert" className="form-error">{t(reasons[channel.disabled_reason])}</p>}

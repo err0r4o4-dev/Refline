@@ -1,0 +1,167 @@
+/* Board, list, Archived and My tasks. Columns take their colour from [data-tone]. */
+
+/* The state of a task: dashed, half full, a dot, a check */
+.status-indicator { --tone: var(--todo); position: relative; display: inline-grid; place-items: center; width: 14px; height: 14px; flex: none; border: 1.5px dashed var(--tone); border-radius: 50%; color: var(--canvas); }
+.status-indicator:not([data-status='todo']) { border: 2px solid var(--tone); }
+.status-indicator[data-status='in_progress'] { --tone: var(--in-progress); }
+.status-indicator[data-status='merged'] { --tone: var(--merged); }
+.status-indicator[data-status='done'] { --tone: var(--done); background: var(--tone); }
+.status-indicator[data-status='in_progress']::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: conic-gradient(var(--tone) 50%, transparent 0); }
+.status-indicator[data-status='merged']::after { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--tone); }
+.status-indicator .icon { width: 8px; height: 8px; stroke-width: 3.5; }
+
+.priority { display: inline-flex; align-items: center; gap: 6px; }
+.priority-bars { display: inline-flex; align-items: end; gap: 2px; height: 12px; color: var(--text-muted); }
+.priority-bars i { width: 3px; height: 5px; border-radius: 1px; background: currentColor; }
+.priority-bars i:nth-child(2) { height: 8px; }
+.priority-bars i:nth-child(3) { height: 12px; }
+.priority[data-priority='low'] i:nth-child(n+2), .priority[data-priority='medium'] i:nth-child(3) { opacity: .3; }
+.priority-bars b { margin-left: 1px; font-size: 12px; font-weight: 700; line-height: 12px; }
+.priority[data-priority='urgent'], .priority[data-priority='urgent'] .priority-bars { color: var(--danger); }
+
+[data-task-type='feature'] { --task-type-color: #22a06b; }
+[data-task-type='fix'] { --task-type-color: #e34c4c; }
+[data-task-type='hotfix'] { --task-type-color: #f08a24; }
+[data-task-type='refactor'] { --task-type-color: #9463db; }
+[data-task-type='docs'] { --task-type-color: #4285df; }
+[data-task-type='test'] { --task-type-color: #c99b1d; }
+[data-task-type='chore'] { --task-type-color: #89919e; }
+.task-type-badge { display: inline-flex; align-items: center; gap: 6px; font-size: .86rem; color: var(--text-muted); white-space: nowrap; }
+.task-type-badge::before { content: ''; width: 7px; height: 7px; flex: none; border-radius: 2px; background: var(--task-type-color); }
+
+/* Below 768px one column is visible, and these buttons choose it */
+.status-tabs { display: none; }
+.workspace-state + .status-tabs, .workspace-state + .task-board { margin-top: var(--stack); }
+
+.task-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.task-board:has(> .task-column:only-child) { grid-template-columns: minmax(0, 1fr); }
+.task-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 420px; padding: 0 6px 6px; border-radius: 10px; background: color-mix(in srgb, var(--ground) 45%, var(--canvas)); }
+.task-column > header { display: flex; align-items: center; gap: 8px; min-width: 0; height: 42px; padding: 0 2px 0 8px; }
+.task-column > header h2 { min-width: 0; overflow: hidden; font-size: .93rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.task-column > header .icon-button { margin-left: auto; }
+.task-column .count, .group-head .count { padding: 0; background: none; font-size: .93rem; font-weight: 400; }
+.task-empty { padding: 8px; font-size: .88rem; color: var(--text-muted); }
+.task-add { display: flex; align-items: center; gap: 8px; min-height: var(--control); padding: 0 8px; border-radius: 7px; font-size: .93rem; text-align: left; color: var(--text-muted); cursor: pointer; }
+.task-add:hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 10%, transparent); color: var(--text); }
+.task-add:disabled { cursor: not-allowed; opacity: .65; }
+
+.task-card { min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+.task-column .task-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--lift); }
+.task-column .task-card:hover { border-color: var(--control-border); }
+.task-column .task-card:active:not(:has(select:active, button:active)) { background: var(--surface-muted); }
+.task-column .task-card[data-selected] { border-color: var(--accent); }
+.task-card[data-dragging] { opacity: .5; }
+.task-card:has(.task-title-button:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.task-title-button { text-align: left; font-weight: 550; line-height: 1.4; cursor: pointer; }
+.task-title-button:focus-visible { outline: none; }
+.task-card-meta { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.task-card-meta .priority { margin-left: auto; }
+.task-id { font-family: var(--mono); font-size: .86rem; color: var(--text-muted); white-space: nowrap; }
+.task-repository { min-width: 0; overflow: hidden; font-size: .86rem; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.task-card-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; font-size: .86rem; color: var(--text-muted); }
+.task-people { font-size: .86rem; color: var(--text-muted); }
+.task-card-footer .task-people { margin-left: auto; }
+.row-due { font-size: .86rem; color: var(--text-muted); white-space: nowrap; }
+.row-due[data-due] { color: var(--warning); }
+
+/* The circle is the control. The select lies over it, so the native list opens from the circle. */
+.task-status-control { position: relative; display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: .93rem; }
+.task-status-control select { min-width: 0; max-width: 100%; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; field-sizing: content; }
+.task-status-control select option { background: var(--surface); color: var(--text); }
+.task-status-control:not([data-named]):has(select) { place-content: center; width: 24px; height: 24px; margin: -5px; flex: none; border-radius: 6px; }
+.task-status-control:not([data-named]):has(select):hover { background: var(--surface-muted); }
+.task-status-control:not([data-named]):has(select:focus-visible) { outline: 2px solid var(--focus); }
+.task-status-control:not([data-named]) select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.task-status-control[data-named] select { min-height: var(--control-sm); }
+
+.task-merge { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; min-width: 0; font-size: .86rem; }
+.task-merge-state { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); }
+.task-merge-state :is(.icon, .button-spinner) { width: 12px; height: 12px; }
+.task-merge-state[data-state='waiting'] { color: var(--merged); }
+.task-merge-state[data-state='failed'] { color: var(--danger); }
+.task-merge-state[data-state='passed'] { color: var(--done); }
+.task-merge .secondary-button { min-height: var(--control-sm); padding: 0 10px; font-size: inherit; }
+
+.task-branch { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: .86rem; }
+.task-branch code { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: .82rem; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
+.task-branch-more { flex: none; color: var(--text-muted); }
+.branch-state { flex: none; margin-left: auto; color: var(--tone); white-space: nowrap; }
+.task-column .task-branch { margin: 3px -11px -10px; padding: 7px 11px; border-top: 1px solid var(--border); }
+/* Beside the details a column is too narrow for the sign. The text says the same. */
+.has-detail .task-column .branch-glyph { display: none; }
+.has-detail .task-column > header .icon-button { display: none; }
+
+@media (min-width: 768px) and (max-width: 1000px) {
+  .task-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .task-column { min-height: 0; }
+}
+
+/* Rows. Text starts on the page edge, and only the hover ground reaches past it. */
+.task-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+.group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding-inline-start: 2px; }
+.group-head h2 { font-size: 1.07rem; font-weight: 600; }
+.task-table { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--lift); }
+.task-row { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 44px; padding: 8px 14px; font-size: .93rem; }
+.task-row:first-child { border-start-start-radius: 9px; border-start-end-radius: 9px; }
+.task-row:last-child { border-end-start-radius: 9px; border-end-end-radius: 9px; }
+.task-row:not(:last-child)::after { content: ''; position: absolute; inset: auto 0 0; height: 1px; background: var(--border); }
+.task-row:hover { background: var(--surface-muted); }
+.task-row:active:not(:has(select:active, button:active)) { opacity: .75; }
+.task-row[data-selected]::after { opacity: 0; }
+.task-row[data-selected] { box-shadow: inset 0 0 0 1px var(--accent); }
+.task-row:has(.task-title-button:focus-visible) { outline-offset: -2px; }
+.task-row[data-done] .task-title-button { color: var(--text-muted); }
+.row-title { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; min-width: 0; }
+.task-row:not(.archived-row) .row-title, .task-row .task-branch { flex: 1 1 100%; }
+.archived-row .row-title { flex: 1 1 100%; }
+.archived-row .secondary-button { margin-left: auto; }
+@container (min-width: 300px) and (max-width: 559.9px) {
+  .task-row:not(.archived-row) { display: grid; grid-template-columns: 16px auto auto minmax(0, 1fr) auto; }
+  .task-row:not(.archived-row) > .task-status-control { grid-area: 1 / 1; justify-self: center; }
+  .task-row:not(.archived-row) > .row-title { grid-area: 1 / 2 / auto / 5; }
+  .task-row:not(.archived-row) > .task-people { grid-area: 1 / 5; }
+  .task-row:not(.archived-row) > .task-id { grid-area: 2 / 2; }
+  .task-row:not(.archived-row) > .priority { grid-area: 2 / 3; }
+  .task-row:not(.archived-row) > .row-due { grid-area: 2 / 4; }
+  .task-row:not(.archived-row) > .task-branch { grid-area: 3 / 2 / auto / -1; }
+  .task-row:has(> [data-named]):not(.archived-row) { grid-template-columns: auto auto auto minmax(0, 1fr) auto; }
+  .task-row:has(> [data-named]) > .row-title { grid-column-start: 1; }
+  .task-row:has(> [data-named]) > .task-id { grid-column: 1; }
+  .task-row:has(> [data-named]) > .priority { grid-column: 2; }
+  .task-row:has(> [data-named]) > .row-due { grid-column: 3; }
+  .task-row:has(> [data-named]):not(.archived-row) > .task-status-control { grid-area: 2 / 4 / auto / 6; justify-self: end; }
+  .task-row:has(> [data-named]) > .task-branch { grid-column-start: 1; }
+}
+@container (min-width: 560px) {
+  .task-row:not(.archived-row) { display: grid; grid-template-columns: 20px 70px 16px minmax(0, 1fr) auto 76px; }
+  .task-row:has(> [data-named]):not(.archived-row) { grid-template-columns: 20px 70px 118px minmax(0, 1fr) auto 76px; }
+  .task-row:not(.archived-row) > .priority { grid-area: 1 / 1; }
+  .task-row:not(.archived-row) > .task-id { grid-area: 1 / 2; }
+  .task-row:not(.archived-row) > .task-status-control { grid-area: 1 / 3; justify-self: start; }
+  .task-row:not(.archived-row) > .row-title { grid-area: 1 / 4; }
+  .task-row:not(.archived-row) > .row-due { grid-area: 1 / 5; }
+  .task-row:not(.archived-row) > .task-people { grid-area: 1 / 6; justify-self: end; }
+  .task-row:not(.archived-row) > .task-branch { grid-area: 2 / 4 / auto / -1; }
+  .task-row.archived-row { display: grid; grid-template-columns: 70px minmax(0, 1fr) 116px auto 90px; }
+}
+@container (min-width: 820px) {
+  .task-row:not(.archived-row) { grid-template-columns: 20px 70px 16px minmax(0, 1.3fr) minmax(0, 1fr) 92px 76px; }
+  .task-row:has(> [data-named]):not(.archived-row) { grid-template-columns: 20px 70px 118px minmax(0, 1.3fr) minmax(0, 1fr) 92px 76px; }
+  .task-row:not(.archived-row) > .task-branch { grid-area: 1 / 5; }
+  .task-row:not(.archived-row) > .row-due { grid-area: 1 / 6; }
+  .task-row:not(.archived-row) > .task-people { grid-area: 1 / 7; }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .task-status-control:not([data-named]):has(select) { width: 44px; height: 44px; margin: -15px; z-index: 1; }
+}
+@media (max-width: 767px) {
+  .status-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 6px; margin-bottom: 12px; }
+  .status-tabs button { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: var(--control); padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; font-size: .93rem; color: var(--text-muted); cursor: pointer; }
+  .status-tabs button[aria-pressed='true'] { background: var(--surface-muted); color: var(--text); font-weight: 550; }
+  .status-tabs .count { margin-left: auto; padding: 0; background: none; }
+  .task-board { grid-template-columns: minmax(0, 1fr); }
+  .task-column { min-height: 0; }
+  .task-column:not([data-mobile-active]) { display: none; }
+  .task-title-button { min-height: var(--control); }
+}

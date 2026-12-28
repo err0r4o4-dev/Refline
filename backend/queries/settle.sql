@@ -70,3 +70,33 @@ UPDATE pull_requests p SET merge_checks_at = now() FROM (
     ORDER BY o.merge_checks_at NULLS FIRST, o.id LIMIT sqlc.arg(claim_limit) FOR UPDATE OF o SKIP LOCKED
 ) due WHERE p.id = due.id
 RETURNING p.id, due.task_id, p.merge_sha::text AS merge_sha, p.merged_at, p.merge_checks_at::timestamptz AS read_at;
+
+-- name: DueCommitRepositories :many
+-- Repositories with a branch that is due for another look for its first commit. The conditions match ClaimDueBranches.
+SELECT DISTINCT b.repository_id FROM branches b
+JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id AND t.archived_at IS NULL
+JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id AND r.state = 'active'
+WHERE b.workspace_id = sqlc.arg(workspace_id) AND b.status = 'created' AND b.deleted_at IS NULL AND NOT b.has_commits
+AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = b.workspace_id AND p.branch_id = b.id AND p.state = 'merged')
+AND (b.commits_checked_at IS NULL OR b.commits_checked_at <= now() - CASE WHEN b.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END)
+ORDER BY b.repository_id;
+
+-- name: ClaimDueBranches :many
+-- The new time keeps other boards from reading the same branch.
+UPDATE branches b SET commits_checked_at = now() FROM (
+    SELECT o.id FROM branches o
+    JOIN tasks t ON t.workspace_id = o.workspace_id AND t.id = o.task_id AND t.archived_at IS NULL
+    WHERE o.workspace_id = sqlc.arg(workspace_id) AND o.repository_id = sqlc.arg(repository_id)
+    AND o.status = 'created' AND o.deleted_at IS NULL AND NOT o.has_commits
+    AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = o.workspace_id AND p.branch_id = o.id AND p.state = 'merged')
+    AND (o.commits_checked_at IS NULL OR o.commits_checked_at <= now() - CASE WHEN o.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END)
+    ORDER BY o.commits_checked_at NULLS FIRST, o.id LIMIT sqlc.arg(claim_limit) FOR UPDATE OF o SKIP LOCKED
+) due WHERE b.id = due.id
+RETURNING b.id, b.task_id, b.base_branch, b.branch_name;
+
+-- name: MarkBranchCommits :execrows
+-- Skips a locked branch: its holder may wait for the workspace, which the caller has locked. A later request repeats it.
+UPDATE branches b SET has_commits = true FROM (
+    SELECT o.id FROM branches o WHERE o.workspace_id = sqlc.arg(workspace_id) AND o.id = sqlc.arg(id)
+    AND o.deleted_at IS NULL AND NOT o.has_commits FOR UPDATE SKIP LOCKED
+) free WHERE b.id = free.id;

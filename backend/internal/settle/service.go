@@ -1,4 +1,5 @@
-// Package settle moves tasks to Merged after a merge and to Done after CI of the merge commit has passed.
+// Package settle moves tasks to In progress after the first commit of a branch, to Merged after a merge and to Done
+// after CI of the merge commit has passed.
 package settle
 
 import (
@@ -31,12 +32,13 @@ type Access interface {
 }
 
 type Service struct {
-	pool   *pgxpool.Pool
-	q      *sqlc.Queries
-	access Access
-	checks ChecksProvider
-	tokens TokenSource
-	logger *slog.Logger
+	pool    *pgxpool.Pool
+	q       *sqlc.Queries
+	access  Access
+	checks  ChecksProvider
+	tokens  TokenSource
+	commits CommitsProvider
+	logger  *slog.Logger
 }
 
 func NewService(pool *pgxpool.Pool, access Access, checks ChecksProvider, logger *slog.Logger) *Service {

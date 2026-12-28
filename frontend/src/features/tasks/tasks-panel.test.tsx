@@ -111,6 +111,99 @@ describe('order',()=>{
   });
 });
 
+describe('branch line',()=>{
+  const pull=(number:number,state:'open'|'closed'|'merged')=>({number,state,head_sha:'sha',html_url:`https://github.com/acme/api/pull/${number}`,merged_at:null,merged_by:null});
+  const branch=(id:string,change:object={})=>({id,workspace_id:'workspace',task_id:'task',repository_id:'repo',branch_name:'fix/001-login',base_branch:'main',status:'created',pull_request:null,deleted_at:null,created_at:'2026-12-20T00:00:00Z',...change});
+  const branchRequests=()=>vi.mocked(fetch).mock.calls.filter(([url])=>String(url).includes('/branches')).map(([url])=>String(url));
+  const answer=(branches:()=>Response,tasks:Task[]=[task])=>vi.mocked(fetch).mockImplementation(async url=>{
+    if(String(url).includes('/workspaces/workspace/branches'))return branches();
+    return Response.json({items:/workspaces\/workspace\/tasks\?/.test(String(url))?tasks:[],next_cursor:null});
+  });
+  const list=(items:object[],next_cursor:string|null=null)=>()=>Response.json({items,next_cursor});
+  const line=(card:HTMLElement)=>waitFor(()=>{const found=card.querySelector<HTMLElement>('.task-branch');expect(found).toBeTruthy();return within(found!);});
+  const newest=branch('b2',{pull_request:pull(7,'open'),created_at:'2026-12-21T00:00:00Z'}),older=branch('b1',{branch_name:'fix/001-old'});
+
+  it.each([['board card',false],['list row',true]])('shows the newest branch of a task with the state of its pull request on a %s',async(_,mine)=>{
+    answer(list([newest,older,branch('b0',{task_id:'other'})]));
+    const card=await open(mine),shown=await line(card);
+    expect(shown.getByText('fix/001-login')).toBeTruthy();
+    expect(shown.getByText('PR #7 open')).toBeTruthy();
+    expect(shown.getByText('+1').getAttribute('aria-hidden')).toBe('true');
+    expect(shown.getByText('1 more branch')).toBeTruthy();
+    expect(card.querySelector('.task-branch svg')?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('shows no branch line and no error when the branch list fails',async()=>{
+    answer(()=>Response.json({code:'failed',message:'GitHub failed'},{status:502}));
+    const card=await open(false);
+    await act(async()=>{await new Promise(done=>setTimeout(done,20));});
+    expect(branchRequests()).toHaveLength(1);
+    expect(card.querySelector('.task-branch')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows no branch line and no count for what an incomplete list may miss',async()=>{
+    const other={...task,id:'other',display_id:'REF-002',title:'Test-2'} as Task;
+    answer(list([newest,older],'more'),[task,other]);
+    const card=await open(false),shown=await line(card);
+    expect(shown.getByText('fix/001-login')).toBeTruthy();
+    expect(shown.queryByText('+1')).toBeNull();
+    expect(screen.getByRole('button',{name:'Open REF-002 Test-2'}).closest('.task-card')!.querySelector('.task-branch')).toBeNull();
+  });
+
+  it('marks CI only on the newest merged branch',async()=>{
+    const failing={...task,status:'merged',merge_checks:'failed'} as Task;
+    // The newest merged branch is deleted, so the line shows an older one, which these checks do not describe.
+    answer(list([branch('b2',{branch_name:'fix/001-new',pull_request:pull(8,'merged'),deleted_at:'2026-12-22T00:00:00Z',created_at:'2026-12-21T00:00:00Z'}),branch('b1',{pull_request:pull(7,'merged')})]),[failing]);
+    const shown=await line(await open(false));
+    expect(shown.getByText('fix/001-login')).toBeTruthy();
+    expect(shown.getByText('Merged')).toBeTruthy();
+    cleanup();
+    answer(list([branch('b1',{pull_request:pull(7,'merged')})]),[failing]);
+    expect((await line(await open(false))).getByText('CI failed')).toBeTruthy();
+  });
+
+  it('requests the branches once for the whole board',async()=>{
+    answer(list([newest]),[task,{...task,id:'two',display_id:'REF-002',title:'Test-2'} as Task,{...task,id:'three',display_id:'REF-003',title:'Test-3'} as Task]);
+    await line(await open(false));
+    expect(branchRequests()).toEqual([expect.stringMatching(/\/workspaces\/workspace\/branches\?limit=100$/)]);
+  });
+
+  it('keeps CI and Move to Done on a merged card',async()=>{
+    answer(list([branch('b1',{pull_request:pull(7,'merged')})]),[{...task,status:'merged',merge_checks:'passed'} as Task]);
+    const card=await open(false);
+    await line(card);
+    expect(within(card).getByText('CI passed')).toBeTruthy();
+    expect(within(card).getByRole('button',{name:'Move to Done'})).toBeTruthy();
+  });
+
+  it('does not request the branches for the Archived view',async()=>{
+    answer(list([newest]));
+    const card=await open(false);
+    await line(card);
+    fireEvent.click(screen.getByRole('button',{name:'Archived'}));
+    await waitFor(()=>expect(document.querySelector('.archived-row')).toBeTruthy());
+    expect(document.querySelector('.archived-row .task-branch')).toBeNull();
+    expect(branchRequests()).toHaveLength(1);
+  });
+});
+
+describe('list groups',()=>{
+  const item=(number:number,change:object)=>({...task,id:`019${number}0000-0000-7000-8000-000000000000`,display_id:`REF-00${number}`,title:`Test-${number}`,...change}) as Task;
+  it('groups the list by status and keeps the chosen order inside each group',async()=>{
+    const tasks=[item(1,{priority:'low'}),item(2,{status:'done'}),item(3,{priority:'urgent'}),item(4,{priority:'high'})];
+    vi.mocked(fetch).mockImplementation(async url=>Response.json({items:/workspaces\/workspace\/tasks\?/.test(String(url))?tasks:[],next_cursor:null}));
+    await open(false);
+    fireEvent.click(screen.getByRole('button',{name:'List'}));
+    const titles=(name:string)=>within(screen.getByRole('region',{name})).getAllByRole('button',{name:/^Open REF/}).map(button=>button.textContent);
+    expect(titles('To do')).toEqual(['Test-4','Test-3','Test-1']);
+    expect(titles('Done')).toEqual(['Test-2']);
+    expect(screen.queryByRole('region',{name:'In progress'})).toBeNull();
+    fireEvent.change(screen.getByRole('combobox',{name:'Sort tasks'}),{target:{value:'priority'}});
+    expect(titles('To do')).toEqual(['Test-3','Test-4','Test-1']);
+  });
+});
+
 describe('refresh',()=>{
   type Answer={status?:number;body?:unknown};
   const page=(items:Task[],next_cursor:string|null=null,incomplete=false):Answer=>({body:{items,next_cursor,incomplete}});
@@ -174,7 +267,7 @@ describe('refresh',()=>{
   // The last input is 5 s after the first load, so the user is idle at 305 s and the last refresh was at 300 s.
   async function idle(){await wait(5000);await move();await wait(300_000);}
 
-  it.each([['Board',false],['My Tasks',true]])('requests only the list of %s again every 30 seconds',async(_,mine)=>{
+  it.each([['Board',false],['My Tasks',true]])('requests only the tasks and branches of %s again every 30 seconds',async(_,mine)=>{
     await start(mine);
     const before=vi.mocked(fetch).mock.calls.length;
     await wait(29_000);
@@ -185,7 +278,9 @@ describe('refresh',()=>{
     expect(opener('REF-002')).toBeTruthy();
     await wait(30_000);
     expect(requests()).toBe(3);
-    expect(vi.mocked(fetch).mock.calls).toHaveLength(before+2);
+    const after=vi.mocked(fetch).mock.calls.slice(before).map(([url])=>String(url));
+    expect(after).toHaveLength(4);
+    expect(after.filter(url=>url.includes('/branches'))).toHaveLength(2);
   });
 
   it('waits while the tab is hidden and refreshes an old list once on return',async()=>{
@@ -228,6 +323,27 @@ describe('refresh',()=>{
     fireEvent.dragEnd(card());
     await wait(0);
     expect(requests()).toBe(2);
+  });
+
+  it('refreshes the branches with the tasks after a drag, also when they never loaded',async()=>{
+    const branches=()=>vi.mocked(fetch).mock.calls.filter(([url])=>String(url).includes('/branches')).length;
+    await start();
+    drag();
+    await wait(90_000);
+    expect(branches()).toBe(1);
+    fireEvent.dragEnd(card());
+    await wait(0);
+    expect(branches()).toBe(2);
+    cleanup();
+    const tasksOnly=vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async(url,options)=>String(url).includes('/branches')?respond(failure(502,'GitHub failed')):tasksOnly(url,options));
+    await start();
+    const before=branches();
+    drag();
+    await wait(90_000);
+    fireEvent.dragEnd(card());
+    await wait(0);
+    expect(branches()).toBe(before+1);
   });
 
   it('waits while a change is saved and then shows it at once',async()=>{

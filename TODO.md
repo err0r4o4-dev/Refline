@@ -271,6 +271,18 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
 
 ### Planned
 
+- [x] UI redesign: circles and the branch map on every page and form, without losing a function (extends R06, R11 and R14). See the [design](docs/superpowers/specs/2026-12-28-ui-redesign-design.md), [plan](docs/superpowers/plans/2026-12-28-ui-redesign.md) and [verification](docs/PHASE_10_REVIEW.md#ui-redesign-verification-2026-12-28)
+  - [x] Step 1: colours, surfaces and shell
+  - [x] Step 2: shared rows, drawings and forms
+  - [x] Step 3: tasks
+  - [x] Step 4: Overview with the branch map
+  - [x] Step 5: Branches, Members, Activity and Settings
+  - [x] Step 6: pages outside the shell
+  - [x] Step 7: documents, full local checks and independent review
+- [ ] A branch shows its first pushed commit and moves its task to In progress (R19). See the [design](docs/superpowers/specs/2026-12-28-branch-commits-design.md) and the [plan](docs/superpowers/plans/2026-12-28-branch-commits.md)
+  - [x] Migration 00021, API, Board, Branches and Overview in English and Thai, with the local gates
+  - [ ] Push a commit to a real branch and see the change live
+  - [ ] Release in the order migration 00021, API, frontend
 - [ ] Restore an archived task: list archived tasks and return one to the board, with permission checks and an Activity record (extends R05). See the [design](docs/superpowers/specs/2026-12-26-restore-archived-tasks-design.md) and the [plan](docs/superpowers/plans/2026-12-26-restore-archived-tasks.md)
   - [x] The API lists archived tasks and restores one, with the same access as archiving
   - [x] The board has an Archived view with read-only details and Restore, in English and Thai

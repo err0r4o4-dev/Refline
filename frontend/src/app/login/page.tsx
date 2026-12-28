@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import { Icon } from '@/components/icon';
 import { LocaleToggle } from '@/components/locale-toggle';
 import { LocalThemeToggle } from '@/components/theme-toggle';
@@ -25,14 +26,13 @@ export default async function Login({searchParams}:{searchParams:Promise<{error?
   // The OAuth cookie must be set on the host that GitHub redirects back to.
   const {appOrigin}=readServerConfig(process.env);
   return <main className="sign-in">
-    <section className="sign-in-story" aria-label={t('login.about')}>
-      <BranchArt/>
-      <div className="sign-in-tagline"><p>{t('login.tagline1')} <em>{t('login.tagline2')}</em></p><p>{t('login.tagline3')}</p></div>
-    </section>
-    <section className="sign-in-panel" aria-labelledby="login-title">
+    <header className="sign-in-header">
+      <span className="foundation-brand"><Image src="/refline-mark.svg" alt="" width={24} height={24}/><span className="brand-text">refline</span></span>
       <div className="sign-in-actions"><LocaleToggle/><LocalThemeToggle/></div>
+    </header>
+    <section className="sign-in-panel" aria-labelledby="login-title">
       <div>
-        <h1 id="login-title">{t('login.title')}</h1>
+        <h1 id="login-title">{t('login.tagline1')} {t('login.tagline2')}</h1>
         <p className="foundation-description">{t('login.description')}</p>
         {message && <p className="form-error" role="alert">{message}</p>}
         <form action={`${appOrigin}/api/v1/auth/github`} method="get">
@@ -42,17 +42,17 @@ export default async function Login({searchParams}:{searchParams:Promise<{error?
         <p className="item-meta">{t('login.newUser')}</p>
       </div>
     </section>
+    <BranchArt/>
   </main>;
 }
 
 function BranchArt() {
-  return <svg className="branch-art" viewBox="0 0 660 350" aria-hidden="true">
-    <path className="art-main" d="M8 180H133C175 180 170 118 220 118H470C520 118 505 180 547 180H653"/>
-    <path className="art-branch" d="M133 180C175 180 170 266 220 266H455C510 266 500 180 547 180"/>
-    <path className="art-pin" d="M231 70V118M354 224V266M413 266V306"/>
-    {[[133,180],[280,118],[425,118],[547,180],[257,266],[354,266]].map(([x,y])=><circle key={`${x}-${y}`} cx={x} cy={y} r="10"/>)}
-    <g><rect x="180" y="35" width="102" height="35" rx="7"/><text x="231" y="58">main</text></g>
-    <g><rect x="297" y="190" width="114" height="34" rx="7"/><text x="354" y="212">REF-024</text></g>
-    <g><rect x="303" y="306" width="205" height="34" rx="7"/><text x="405" y="328">feat/github-auth</text></g>
+  return <svg className="sign-in-horizon" viewBox="0 0 1600 260" preserveAspectRatio="xMidYMin slice" aria-hidden="true" focusable="false">
+    <g data-tone="merged"><path className="lane" d="M150 34V106Q150 120 164 120H436Q450 120 450 106V34"/><text x="170" y="108">chore/project-setup</text></g>
+    <g data-tone="merged"><path className="lane" d="M560 34V176Q560 190 574 190H866Q880 190 880 176V34"/><text x="580" y="178">feature/email-auth</text></g>
+    <g data-tone="open"><path className="lane" d="M980 34V116Q980 130 994 130H1230"/><text x="1000" y="118">feature/google-auth</text><circle className="stop" cx="1230" cy="130" r="6"/><circle className="stop-solid" cx="1230" cy="130" r="2.6"/></g>
+    <g data-tone="branch"><path className="lane" d="M1330 34V186Q1330 200 1344 200H1500"/><text x="1350" y="188">fix/tokens</text><circle className="stop" cx="1500" cy="200" r="6"/></g>
+    <path className="main-line" d="M0 34H1600"/>
+    <g data-tone="merged"><circle className="stop-solid" cx="450" cy="34" r="5"/><circle className="stop-solid" cx="880" cy="34" r="5"/></g>
   </svg>;
 }

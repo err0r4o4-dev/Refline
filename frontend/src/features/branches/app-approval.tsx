@@ -18,6 +18,9 @@ export function explain(error:unknown):Error {
   return error instanceof APIError&&isMessageKey(key)?new APIError(error.status,key,error.code):error;
 }
 
+// The API answers 4xx before it starts an attempt. After any other failure the change may have been made.
+export function answerLost(error?:Error|null) {return !!error&&!(error instanceof APIError&&error.status<500);}
+
 // GitHub answers these when the App lacks a permission that the owner of its installation has not approved yet.
 export function mayNeedApproval(error?:Error|null) {return error instanceof APIError&&(error.code==='github_permission_required'||error.code==='github_denied');}
 

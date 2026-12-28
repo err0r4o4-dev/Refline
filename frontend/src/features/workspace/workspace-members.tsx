@@ -9,7 +9,7 @@ import type { Member,PanelProps } from '../auth/api';
 
 const max=4;
 
-// Heading avatars for every Workspace section: pick one to read the name, "+N" opens the Members section.
+// Pick an avatar to read the name. The remaining count opens the Members section.
 export function WorkspaceMembers({workspaceId,profile}:Pick<PanelProps,'workspaceId'|'profile'>) {
   const t=useT();
   const members=usePages<Member>(['members',profile.user.id,workspaceId],`workspaces/${workspaceId}/members`);

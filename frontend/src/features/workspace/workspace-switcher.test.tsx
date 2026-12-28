@@ -27,6 +27,19 @@ it('stays open with the pending feedback while another workspace loads',()=>{
   expect(link.querySelectorAll('.link-pending')).toHaveLength(1);
 });
 
+it('keeps its name in the collapsed sidebar and returns the focus on Escape',()=>{
+  render(<aside className="sidebar" data-collapsed><WorkspaceSwitcher items={items} current={items[0]} id="one" section="board"/></aside>);
+  const trigger=screen.getByRole('button',{name:'Workspace'});
+  // The tooltip names the open workspace, because the rail shows only the icon.
+  expect(trigger.getAttribute('data-label')).toBe('First');
+  fireEvent.click(trigger);
+  const link=screen.getByRole('link',{name:'Second'});
+  link.focus();
+  fireEvent.keyDown(link,{key:'Escape'});
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(trigger);
+});
+
 it('closes at once after selecting the current workspace',()=>{
   const trigger=open();
   fireEvent.click(screen.getByRole('link',{name:'First'}));

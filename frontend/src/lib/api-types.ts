@@ -363,8 +363,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Check CI of merged tasks
-         * @description Reads due CI results of merge commits with the caller's GitHub access and moves the tasks that are finished. Reads at most five commits per request, and each commit at most every 25 seconds. Needs a role that can change tasks. Repositories without push access are skipped.
+         * Check CI of merged tasks and first commits of branches
+         * @description Reads due CI results of merge commits with the caller's GitHub access and moves the tasks that are finished. Reads at most five commits per request, and each commit at most every 25 seconds. Also looks for the first commit of at most five branches, each at most every 25 seconds, or every 5 minutes once the branch is older than a day, and then moves their tasks from To do to In progress. Needs a role that can change tasks. Repositories without push access are skipped.
          */
         post: operations["checkMergedTasks"];
         delete?: never;
@@ -1019,7 +1019,7 @@ export interface components {
             merge_checks: "waiting" | "failed" | "passed" | "none" | "unavailable" | null;
         };
         MergeCheckRun: {
-            /** @description Whether a task moved or a CI state changed. */
+            /** @description Whether a task moved, a CI state changed or a first commit was found. */
             changed: boolean;
         };
         TaskCreate: {
@@ -1141,6 +1141,8 @@ export interface components {
             /** @enum {string} */
             status: "pending" | "created" | "failed" | "conflict" | "unknown";
             remote_sha: string | null;
+            /** @description Whether GitHub reported a commit that the base branch does not have. An open page looks for the first one, so false can mean that nobody has looked yet. It stays true afterwards. */
+            has_commits: boolean;
             html_url: string | null;
             error_code: string | null;
             /**

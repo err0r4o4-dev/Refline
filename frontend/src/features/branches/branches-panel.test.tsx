@@ -9,7 +9,7 @@ import { BranchesPanel } from './branches-panel';
 const head='1'.repeat(40);
 const repository={id:'repo',workspace_id:'space',owner_name:'acme',repo_name:'api',default_branch:'main',state:'active',html_url:'https://github.com/acme/api'} as Repository;
 const profile={user:{id:'user',username:'title'},csrf_token:'csrf'} as Profile;
-const base:BranchOperation={id:'free',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:null,error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,restorable_sha:null,task_archived:false,
+const base:BranchOperation={id:'free',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,has_commits:true,html_url:null,error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,restorable_sha:null,task_archived:false,
   pull_request:{number:7,state:'merged',head_sha:head,html_url:'https://github.com/acme/api/pull/7',merged_at:'2026-12-21T00:00:00Z',merged_by:'user'}};
 const locked:BranchOperation={...base,id:'locked',branch_name:'release/2'};
 let deleted:boolean;
@@ -20,7 +20,7 @@ beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;}
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.clearAllMocks();});
 
 const posted:string[]=[];
-async function openRefline(role:Workspace['role'],protection=()=>Response.json({items:[{name:'release/2',sha:head,protected:true,author:null}],next_cursor:null})) {
+async function openRefline(role:Workspace['role'],protection=()=>Response.json({items:[{name:'release/2',sha:head,protected:true,author:null}],next_cursor:null}),pageOverride?:{items:BranchOperation[];next_cursor:string|null}) {
   deleted=false;posted.length=0;
   const page=(items:unknown[])=>Response.json({items,next_cursor:null});
   fetcher.mockImplementation(async(input,options)=>{
@@ -28,17 +28,32 @@ async function openRefline(role:Workspace['role'],protection=()=>Response.json({
     if(options?.method==='POST'&&url==='branches/free/delete'){deleted=true;return Response.json({action:{id:'action',kind:'delete',status:'succeeded',error_code:null},branch:base});}
     if(options?.method==='POST'&&url==='branches/free/restore'){deleted=false;posted.push(String(options.body));return Response.json({action:{id:'action',kind:'restore',status:'succeeded',error_code:null},branch:base});}
     if(url==='workspaces/space/repositories')return page([repository]);
-    if(url.startsWith('workspaces/space/branches'))return page([deleted?{...base,deleted_at:'2026-12-22T00:00:00Z',restorable_sha:head}:base,locked]);
+    if(url.startsWith('workspaces/space/branches'))return pageOverride?Response.json(pageOverride):page([deleted?{...base,deleted_at:'2026-12-22T00:00:00Z',restorable_sha:head}:base,locked]);
     if(url.startsWith('repositories/repo/remote-branches?protected=true'))return protection();
     return page([]);
   });
   vi.stubGlobal('fetch',fetcher);
   render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><BranchesPanel workspaceId="space" role={role} profile={profile} onProfile={vi.fn()} repository={repository}/></QueryClientProvider>);
-  fireEvent.click(await screen.findByRole('tab',{name:'Created from Refline'}));
+  expect((await screen.findByRole('tab',{name:'Created from Refline'})).getAttribute('aria-selected')).toBe('true');
   await screen.findByText('fix/024-login');
 }
 const card=(name:string)=>within(screen.getByText(name).closest('article')!);
 const button=(name:string)=>card(name).getByRole<HTMLButtonElement>('button',{name:'Delete branch'});
+
+it('groups the loaded branches in order and keeps Check status for pending operations',async()=>{
+  await openRefline('member',undefined,{items:[
+    base,{...base,id:'d',branch_name:'fix/deleted',deleted_at:'2026-12-22'},
+    {...base,id:'o',branch_name:'fix/open',pull_request:null},
+    {...base,id:'p',branch_name:'fix/pending',status:'pending',pull_request:null},
+  ],next_cursor:'older'});
+  expect(screen.getAllByRole('heading',{level:2}).map(heading=>heading.textContent)).toEqual(['Needs a check 1+','Open 1+','Merged 1+','Deleted 1+']);
+  expect(card('fix/pending').getByRole('button',{name:'Check status'})).toBeTruthy();
+});
+
+it('omits headings for empty groups',async()=>{
+  await openRefline('member');
+  expect(screen.getAllByRole('heading',{level:2}).map(heading=>heading.textContent)).toEqual(['Merged 2']);
+});
 
 it('deletes a branch from its card, shows the result and restores it',async()=>{
   await openRefline('member');
@@ -79,4 +94,15 @@ it('offers a viewer no deletion and asks GitHub nothing',async()=>{
   await openRefline('viewer');
   expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
   expect(requests('protected=true')).toBe(0);
+});
+
+it('looks for the first commit of a shown branch, but not for a viewer',async()=>{
+  const waiting={items:[{...base,pull_request:null,has_commits:false}],next_cursor:null};
+  await openRefline('member',undefined,waiting);
+  await waitFor(()=>expect(requests('merge-checks')).toBe(1));
+  expect(requests('/branches?repository_id=')).toBe(1);
+  expect(card('fix/024-login').getByText('No commits yet')).toBeTruthy();
+  cleanup();fetcher.mockClear();
+  await openRefline('viewer',undefined,waiting);
+  expect(requests('merge-checks')).toBe(0);
 });

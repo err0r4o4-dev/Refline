@@ -2,12 +2,12 @@
 
 import { useEffect,useRef,useState } from 'react';
 import { Dialog } from '@/components/dialog';
-import { Icon } from '@/components/icon';
 import { RequestError } from '@/components/request-error';
 import type { components } from '@/lib/api-types';
 import { useT } from '@/lib/i18n/provider';
 import { api,APIError,withCurrentSession,type Profile } from '../auth/api';
-import { AppApproval,explain,mayNeedApproval } from './app-approval';
+import { answerLost,AppApproval,explain,mayNeedApproval } from './app-approval';
+import { BranchArt } from './branch-drawing';
 import type { BranchOperation } from './branch-operation';
 
 type ActionResult=components['schemas']['BranchActionResult'];
@@ -60,7 +60,7 @@ export function RestoreBranchDialog({branch,profile,onProfile,onChanged,onDismis
 
   const spinner=<span className="button-spinner" aria-hidden="true"/>;
   return <Dialog title={t('restoreBranch.title')} busy={busy} onDismiss={onDismiss} className="merge-dialog">
-    <p className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></p>
+    <BranchArt state={state==='restored'?'created':state==='unresolved'||answerLost(error)?'unconfirmed':'planned'} name={branch.branch_name} base={branch.base_branch}/>
     <form className="merge-state" key={state} onSubmit={event=>{event.preventDefault();void submit();}}>
       <p role={state==='confirm'?undefined:'status'} ref={status} tabIndex={-1} className={state==='confirm'?undefined:'merge-summary'} data-tone={state==='restored'?'success':undefined}>{t(state==='unresolved'?'merge.unconfirmed':state==='restored'?'restoreBranch.restored':'restoreBranch.message')}</p>
       {state==='confirm'&&head&&<p className="item-meta">{t('restoreBranch.commit')} <code title={head}>{head.slice(0,7)}</code></p>}

@@ -33,7 +33,7 @@ export function WorkspaceInvitations({workspaceId,role,profile,onProfile}:PanelP
   }});
   const name=(id:string)=>{const found=repositories.items.find(item=>item.id===id);return found?`${found.owner_name}/${found.repo_name}`:t('invites.unknownRepository');};
   const allowed=(item:Invitation)=>(role==='owner'||item.role!=='admin') && (item.status==='pending'||unresolved(item));
-  return <section aria-labelledby="invitations-title" className="sub-section">
+  return <section aria-labelledby="invitations-title" className="sub-section invitation-section">
     <h2 id="invitations-title">{t('invites.title')}</h2>
     {list.isPending && <LoadingState inline label={t('invites.loading')}/>}
     <RequestError error={list.error} onRetry={()=>list.refetch()}/>

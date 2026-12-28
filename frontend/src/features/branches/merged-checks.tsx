@@ -18,7 +18,7 @@ const interval=10_000,startLimit=2*60_000,unreadableLimit=30*60_000;
 
 // CI of the merge commit on the base branch, and commits that were pushed after the merge.
 // CI starts after the merge, so an early empty result is not final.
-export function MergedChecks({branch,userId,canWrite=false,onMerge}:{branch:BranchOperation;userId:string;canWrite?:boolean;onMerge?:()=>void}) {
+export function MergedChecks({branch,userId,canWrite=false,step=false,onMerge}:{branch:BranchOperation;step?:boolean;userId:string;canWrite?:boolean;onMerge?:()=>void}) {
   const t=useT();
   const present=useActive();
   const client=useQueryClient();
@@ -42,7 +42,10 @@ export function MergedChecks({branch,userId,canWrite=false,onMerge}:{branch:Bran
   useEffect(()=>{if(replaced)void client.invalidateQueries({queryKey:['branch-operations',userId]});},[replaced,client,userId]);
   const checks=data?.checks,unmerged=data?.unmerged??0;
   if(data&&!checks&&!unmerged&&!error)return null;
-  return <div className="merged-checks">
+  // As a step it is the last line of the branch, coloured by the result.
+  const Root=step?'li':'div',state=checks?.state;
+  const tone=state==='failed'?'failed':state==='passed'?'done':data?.waiting||state==='running'?'open':'branch';
+  return <Root className="merged-checks" data-tone={step?tone:undefined}>
     {!!unmerged&&<div className="unmerged-commits">
       <p role="status"><Icon name="info"/><span>{t(unmerged===1?'branchOp.newCommits.one':'branchOp.newCommits.many',{count:unmerged})}</span></p>
       {onMerge&&<button type="button" className={canWrite?'primary-button':'secondary-button'} onClick={onMerge}><Icon name="branch"/>{t(canWrite?'branchOp.openAgain':'branchOp.viewChanges')}</button>}
@@ -52,5 +55,5 @@ export function MergedChecks({branch,userId,canWrite=false,onMerge}:{branch:Bran
     {data?.waiting?<p role="status" className="merge-checks-summary"><span className="button-spinner" aria-hidden="true"/>{t('merge.ci.waiting')}</p>:checks&&<CheckResults checks={checks} merged/>}
     <RequestError error={error&&explain(error)} onRetry={()=>void query.refetch()}/>
     {(mayNeedApproval(error)||(checks?.state==='unavailable'&&checks.denied))&&<AppApproval branch={branch} userId={userId}/>}
-  </div>;
+  </Root>;
 }

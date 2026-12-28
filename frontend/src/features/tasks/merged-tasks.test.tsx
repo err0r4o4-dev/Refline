@@ -10,12 +10,13 @@ import type { Task } from './task-model';
 
 const task=(change:Partial<Task>={}):Task=>({id:'task',workspace_id:'workspace',display_id:'REF-001',task_number:1,title:'Login',description:'',status:'merged',priority:'medium',task_type:'fix',repository_id:'repo',repository_state:'active',assignee_ids:[],due_date:null,position:'1',version:3,created_at:'2026-12-24T00:00:00Z',updated_at:'2026-12-24T00:00:00Z',archived_at:null,merge_checks:'waiting',...change});
 const repo={id:'repo',workspace_id:'workspace',owner_name:'acme',repo_name:'api',default_branch:'main',state:'active'};
-let latest:Task|null,tasks:Task[],changed:boolean,failing:boolean,visibility:DocumentVisibilityState;
+const branch={id:'branch',workspace_id:'workspace',task_id:'task',repository_id:'repo',branch_name:'fix/001-login',base_branch:'main',status:'created',has_commits:false,task_archived:false,pull_request:null,deleted_at:null,created_at:'2026-12-24T00:00:00Z'};
+let branches:object[],latest:Task|null,tasks:Task[],changed:boolean,failing:boolean,visibility:DocumentVisibilityState;
 const respond=(body:unknown,status=200)=>({ok:status<400,status,headers:new Headers({'content-type':'application/json'}),json:async()=>body}) as Response;
 
 beforeEach(()=>{
   vi.useFakeTimers();
-  tasks=[task()];latest=null;changed=false;failing=false;visibility='visible';
+  tasks=[task()];branches=[];latest=null;changed=false;failing=false;visibility='visible';
   vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()}));
   vi.spyOn(document,'visibilityState','get').mockImplementation(()=>visibility);
   vi.spyOn(document,'hidden','get').mockImplementation(()=>visibility==='hidden');
@@ -28,6 +29,7 @@ beforeEach(()=>{
     if(latest&&path.endsWith('/tasks/task')&&options?.method==='GET')return respond(latest);
     if(options?.method==='PATCH')return respond({...tasks[0],...JSON.parse(String(options.body)),version:4});
     if(path.includes('/workspace/tasks?'))return respond({items:tasks,next_cursor:null,incomplete:false});
+    if(path.includes('/workspace/branches?'))return respond({items:branches,next_cursor:null});
     return respond({items:path.endsWith('/workspace/repositories')?[repo]:[],next_cursor:null});
   }));
 });
@@ -170,6 +172,58 @@ it('checks only once when nothing waits, and never for a viewer',async()=>{
   expect(checks()).toBe(0);
 });
 
+it('looks for the first commit of a branch and shows it with the moved task',async()=>{
+  tasks=[task({status:'todo',merge_checks:null})];branches=[branch];
+  await start();
+  expect(column('To do').getByText('No commits yet').getAttribute('data-tone')).toBe('branch');
+  await wait(30_500);
+  expect(checks()).toBe(2);
+  changed=true;tasks=[task({status:'in_progress',merge_checks:null,version:4})];branches=[{...branch,has_commits:true}];
+  await wait(30_000);
+  expect(checks()).toBe(3);
+  expect(column('In progress').getByText('Has commits').getAttribute('data-tone')).toBe('open');
+  await wait(90_000);
+  expect(checks()).toBe(3);
+});
+
+it('looks for the first commit from Overview, but not for a viewer',async()=>{
+  tasks=[task({status:'todo',merge_checks:null})];branches=[branch];
+  const open=async(role:'owner'|'viewer')=>{
+    render(<QueryClientProvider client={new QueryClient()}><OverviewPanel {...props} role={role}/></QueryClientProvider>);
+    await wait(0);await wait(0);
+  };
+  await open('viewer');
+  await wait(60_000);
+  expect(checks()).toBe(0);
+  cleanup();
+  changed=true;
+  await open('owner');
+  expect(checks()).toBe(1);
+  branches=[{...branch,has_commits:true}];
+  await wait(31_000);
+  expect(screen.getByText('Has commits')).toBeTruthy();
+  const after=checks();
+  await wait(90_000);
+  expect(checks()).toBe(after);
+});
+
+it('shows a new pull request on Overview without a reload',async()=>{
+  tasks=[task({status:'in_progress',merge_checks:null})];branches=[{...branch,has_commits:true}];
+  render(<QueryClientProvider client={new QueryClient()}><OverviewPanel {...props} role="viewer"/></QueryClientProvider>);
+  await wait(0);await wait(0);
+  expect(screen.getByText('Has commits')).toBeTruthy();
+  branches=[{...branch,has_commits:true,pull_request:{number:7,state:'open',merged_at:null}}];
+  tasks=[task({status:'merged',merge_checks:null})];
+  await wait(31_000);
+  expect(screen.getByText('PR #7 open')).toBeTruthy();
+  expect(screen.getByRole('link',{name:'Merged 1'})).toBeTruthy();
+  // Without input for five minutes the page stops asking.
+  await wait(300_000);
+  const idle=lists();
+  await wait(120_000);
+  expect(lists()).toBe(idle);
+});
+
 it('stops the check while the page is hidden or in use',async()=>{
   await start();
   visibility='hidden';
@@ -203,5 +257,5 @@ it('counts merged tasks as open work',async()=>{
   await wait(0);await wait(0);
   const stat=[...document.querySelectorAll('.stat')].find(item=>item.querySelector('dt')?.textContent==='Merged');
   expect(stat?.querySelector('dd')?.textContent).toBe('1');
-  expect(screen.getByRole('link',{name:'Login'})).toBeTruthy();
+  expect(screen.getByRole('link',{name:'Merged 1'}).getAttribute('href')).toBe('/workspaces/workspace/board?status=merged');
 });
