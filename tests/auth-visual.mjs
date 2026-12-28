@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp,readFile,writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const chrome=process.argv[2];
 assert(chrome,'Provide local Chrome path');
@@ -22,7 +23,7 @@ const tasks=[];
 const operations=[];
 const branchKeys=new Map();
 let taskRequests=0,taskConflict=false,tasksIncomplete=false,branchRequests=0,mergeReads=0;
-let overviewBranches;
+let overviewBranches,overviewTasks,overviewActivity,overviewMembers;
 let profileUnavailable=false,workspacesExpired=false;
 let availableRequests=0, remoteBranchRequests=0, invitationKey;
 const candidate={github_repo_id:'42',github_installation_id:'12',owner_name:'refline-fixture',repo_name:'long-repository-name-for-responsive-layout-verification',default_branch:'main',html_url:'https://github.com/refline-fixture/example'};
@@ -43,9 +44,9 @@ const fixture=createServer(async (req,res)=>{
     return reply(200,{items:repositories.length?[]:[candidate],next_cursor:null});
   }
   if (req.method==='GET' && path===`${workspacePath}/github/installation-url`) return reply(200,{url:'https://github.com/apps/refline-fixture/installations/new'});
-  if (req.method==='GET' && path===`${workspacePath}/members`) return reply(200,{items:[{workspace_id:items[0].id,role:'owner',user:profile.user,joined_at:'2026-12-20T00:00:00Z'}],next_cursor:null});
+  if (req.method==='GET' && path===`${workspacePath}/members`) return reply(200,{items:overviewMembers??[{workspace_id:items[0].id,role:'owner',user:profile.user,joined_at:'2026-12-20T00:00:00Z'}],next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/invitations`) return reply(200,{items:invitations,next_cursor:null});
-  if (req.method==='GET' && path===`${workspacePath}/activity`) return reply(200,{items:activity,next_cursor:null});
+  if (req.method==='GET' && path===`${workspacePath}/activity`) return reply(200,{items:overviewActivity??activity,next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/notifications`) return reply(200,{items:[{provider:'discord',enabled:false,events:[],disabled_reason:'gone'}]});
   if(req.method==='GET' && path===`${workspacePath}/branches`)return reply(200,{items:overviewBranches??operations,next_cursor:null});
   if(req.method==='GET' && path===`/api/v1/tasks/${tasks[0]?.id}/branches`)return reply(200,{items:operations,next_cursor:null});
@@ -59,6 +60,7 @@ const fixture=createServer(async (req,res)=>{
     return reply(200,{items:[{name:'main',sha:'1234567890abcdef',protected:true},{name:'feature/001-'+'long-'.repeat(20)+'slug',sha:'abcdef1234567890',protected:false}],next_cursor:null});
   }
   if (req.method==='GET' && path===`${workspacePath}/tasks`) {
+    if(overviewTasks)return reply(200,{items:overviewTasks,next_cursor:null});
     if(taskRequests++===0){await new Promise(resolve=>setTimeout(resolve,350));return reply(502,{message:'Tasks unavailable'});}
     const query=new URL(req.url,'http://localhost').searchParams;
     const shown=tasks.filter(task=>!task.archived_at&&(!query.get('repository_id')||task.repository_id===query.get('repository_id'))&&(!query.get('q')||task.title.toLowerCase().includes(query.get('q').toLowerCase()))&&(!query.get('assigned_to_me')||task.assignee_ids.includes(profile.user.id)));
@@ -124,6 +126,20 @@ const waitFor=async expression=>{for(let i=0;i<100;i++){if(await evaluate(`Boole
 const persisted=async theme=>{for(let i=0;i<100&&profile.theme!==theme;i++)await delay(100);assert.equal(profile.theme,theme);};
 const screenshot=async name=>{const image=await send('Page.captureScreenshot',{format:'png'});await writeFile(join(output,name+'.png'),Buffer.from(image.data,'base64'));};
 const size=async width=>{await send('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:false});await send('Emulation.setTouchEmulationEnabled',{enabled:width<=390,maxTouchPoints:1});await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');};
+function overviewLayout(selectors){
+  return `(()=>{
+    const [flow,map,axis,row,scope,lower]=${JSON.stringify(selectors)}.map(selector=>document.querySelector(selector));
+    const css=(element,pseudo)=>getComputedStyle(element,pseudo);
+    return {
+      flow:css(flow.querySelector('a'),'::before').height,
+      mapBorder:css(map).borderTopWidth,
+      axis:css(axis).display,
+      rowHeight:Math.round(row.getBoundingClientRect().height),
+      scopeBorder:css(scope).borderTopWidth,
+      lowerColumns:css(lower).gridTemplateColumns.split(' ').length,
+    };
+  })()`;
+}
 // Every workspace page starts its heading at the same distance from the edges.
 const checkPageEdges=async (name,width)=>{
   const edges=await evaluate(`(()=>{const main=document.querySelector('.hub-main'),heading=document.querySelector('.workspace-heading').getBoundingClientRect(),area=main.getBoundingClientRect();return [heading.left-area.left,area.left+main.clientWidth-heading.right,heading.top-document.querySelector('.topbar').getBoundingClientRect().bottom].map(Math.round)})()`);
@@ -158,6 +174,18 @@ try {
   assert(port,'Chrome did not start');const tabs=await(await fetch(`http://127.0.0.1:${port}/json/list`,{signal:AbortSignal.timeout(3000)})).json();socket=new WebSocket(tabs.find(tab=>tab.type==='page').webSocketDebuggerUrl);
   await new Promise((done,fail)=>{socket.onopen=done;socket.onerror=fail;});socket.onmessage=event=>receive(JSON.parse(event.data));
   await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
+  const reference=pathToFileURL(resolve('docs/mockups/overview-board.html')).href;
+  await send('Page.navigate',{url:reference+'#overview'});
+  await waitFor('!!document.querySelector("#page-overview .map-row")');
+  await evaluate('document.fonts.ready.then(()=>true)');
+  const demo=await evaluate('({tasks, events, names, first:from, last:now, day:today})');
+  const overviewReference=new Map();
+  for(const width of [1280,390,360]){
+    await size(width);
+    await delay(200);
+    overviewReference.set(width,await evaluate(overviewLayout(['#flow','section[aria-labelledby="map-title"]','.map-axis','.map-row','.section-head .segment','.lower'])));
+    await screenshot(`reference-overview-${width}`);
+  }
   await send('Page.navigate',{url:origin+'/workspaces'});await waitFor('location.pathname==="/login" && !!document.querySelector("#login-title")');
   assert.equal(await evaluate('document.querySelector("#login-title").textContent'),'From task to branch.');
   for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`login-${width}`);}
@@ -180,13 +208,8 @@ try {
     for(const width of [1280,390,360]){
       await size(width);
       assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
+      assert(await evaluate('(()=>{const controls=[...document.querySelectorAll(".workspace-header-actions button")];return controls.length===3&&controls.every(button=>{const box=button.getBoundingClientRect();return box.width>0&&box.left>=0&&box.right<=innerWidth+1})})()'));
       await screenshot(`workspaces-${width}-${theme}`);
-      await evaluate('document.querySelector(".workspace-account-trigger").click();true');
-      await waitFor('!document.querySelector(".workspace-account-panel").hidden');
-      assert(await evaluate('(()=>{const rect=document.querySelector(".workspace-account-panel").getBoundingClientRect();return rect.left>=0&&rect.right<=innerWidth+1})()'));
-      await screenshot(`workspaces-account-${width}-${theme}`);
-      await evaluate('document.querySelector(".workspace-account-trigger").click();true');
-      await waitFor('document.querySelector(".workspace-account-panel").hidden');
     }
   }
   console.log('PASS workspace empty state light/dark system and responsive widths');
@@ -205,20 +228,12 @@ try {
   assert.equal(items.length,1);assert.match(items[0].slug,/^codeend-studio-[a-f0-9]{16}$/);assert.equal(items[0].task_prefix,'CS');assert(await evaluate('document.activeElement.textContent==="New workspace"'));
   for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`workspaces-list-${width}`);}
   console.log('PASS modal validation, authenticated create via same-origin proxy, focus return');
-  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
-  await waitFor('document.querySelector(".workspace-account-trigger").getAttribute("aria-expanded")==="true"');
-  await evaluate('document.querySelector(\'.workspace-account-panel button[title="Switch between light and dark"]\').click();true');await waitFor('getComputedStyle(document.documentElement).colorScheme==="light"');await persisted('light');console.log('PASS explicit theme preference persisted');
-  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
+  await evaluate('document.querySelector(\'.workspace-header-actions button[title="Switch between light and dark"]\').click();true');await waitFor('getComputedStyle(document.documentElement).colorScheme==="light"');await persisted('light');console.log('PASS explicit theme preference persisted');
   await evaluate(`(()=>{document.querySelector('.workspace-card h3 a').textContent='Workspace '+ 'รายละเอียดภาษาไทย'.repeat(5);document.documentElement.style.zoom='2';return true})()`);
   await screenshot('workspaces-zoom-360');
   const overflow=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>({tag:e.tagName,className:e.className,right:e.getBoundingClientRect().right}))})`);
   assert(overflow.scroll<=overflow.width+1,JSON.stringify(overflow));console.log('PASS 200% CSS zoom narrow width');
-  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
-  await waitFor('!document.querySelector(".workspace-account-panel").hidden');
-  assert(await evaluate('(()=>{const rect=document.querySelector(".workspace-account-panel").getBoundingClientRect();return rect.left>=0&&rect.right<=innerWidth+1})()'));
-  await screenshot('workspaces-account-zoom-360');
-  await evaluate('document.querySelector(".workspace-account-trigger").click();true');
-  await waitFor('document.querySelector(".workspace-account-panel").hidden');
+  assert(await evaluate('[...document.querySelectorAll(".workspace-header-actions button")].every(button=>button.getBoundingClientRect().right<=innerWidth+1)'));
   await evaluate('document.documentElement.style.zoom="1";true');
   const sectionPath=`${origin}/workspaces/${items[0].id}`;
   await send('Page.navigate',{url:sectionPath+'/settings'});
@@ -287,7 +302,8 @@ try {
   await evaluate('document.documentElement.style.zoom="2";true');
   const boardZoom=await evaluate(`({width:innerWidth,scroll:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('.hub *')].filter(e=>e.getBoundingClientRect().right>innerWidth+1).map(e=>e.className)})`);
   assert(boardZoom.scroll<=boardZoom.width+1,JSON.stringify(boardZoom));
-  assert(await evaluate('document.querySelector(".search-box input").clientWidth>=80'),'Search control is too narrow at 200% zoom');
+  const searchZoom=await evaluate(`Object.fromEntries(['.topbar','.breadcrumb','.topbar-actions','.topbar-actions .search-box','.topbar-actions .search-box input'].map(selector=>{const element=document.querySelector(selector),style=getComputedStyle(element);return [selector,{width:element.clientWidth,flex:style.flex,minWidth:style.minWidth,container:style.containerType}]}))`);
+  assert(searchZoom['.topbar-actions .search-box input'].width>=80,`Search control is too narrow at 200% zoom: ${JSON.stringify(searchZoom)}`);
   await screenshot('task-board-zoom-360');
   await evaluate('document.documentElement.style.zoom="1";true');
   assert(await evaluate(`getComputedStyle(document.querySelector('.sidebar')).display==='none'`));
@@ -429,18 +445,50 @@ try {
   await evaluate('document.querySelector(".filter-toggle").click();true');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Clear filters").click();true');
   await waitFor('!!document.querySelector(".task-card")');
-  const daysAgo=days=>new Date(Date.now()-days*86_400_000).toISOString();
+  // Render the same task sample through the real API client for comparable Overview screenshots.
+  const sampleNow=Date.now();
+  const sampleTime=day=>new Date(sampleNow-(demo.last-day)/(demo.last-demo.first)*14*86_400_000).toISOString();
+  const sampleDue=day=>{
+    if(!day)return null;
+    const date=new Date(sampleNow);
+    date.setDate(date.getDate()+day-demo.day);
+    return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+  };
   const live=operations.find(operation=>operation.status==='created');
-  overviewBranches=[
-    {...live,created_at:daysAgo(3)},
-    {...live,id:'019abc00-0000-7000-8000-000000000079',branch_name:'fix/001-previous',created_at:daysAgo(11),pull_request:{number:7,state:'merged',merged_at:daysAgo(5)}},
-  ];
+  overviewTasks=demo.tasks.map((task,index)=>({...tasks[0],
+    id:`019abc00-0000-7000-8000-0000000001${String(index).padStart(2,'0')}`,display_id:task.id,
+    title:task.title,status:task.status,due_date:sampleDue(task.due),merge_checks:task.ci??null,
+  }));
+  overviewBranches=demo.tasks.flatMap((task,index)=>task.branch?[{...live,
+    id:`019abc00-0000-7000-8000-0000000002${String(index).padStart(2,'0')}`,
+    task_id:overviewTasks[index].id,branch_name:task.branch,created_at:sampleTime(task.start),
+    pull_request:task.pr?{number:task.pr,state:task.merged?'merged':'open',merged_at:task.merged?sampleTime(task.merged):null}:null,
+  }]:[]);
+  const overviewCount=overviewBranches.length;
+  const openOverviewCount=overviewBranches.filter(branch=>branch.pull_request?.state!=='merged').length;
+  overviewMembers=Object.entries(demo.names).map(([initials,username],index)=>({
+    workspace_id:items[0].id,role:'member',joined_at:sampleTime(demo.first),
+    user:{id:`019abc00-0000-7000-8000-00000000030${index}`,github_id:String(index+1),username,avatar_url:null,initials},
+  }));
+  overviewActivity=demo.events.filter(event=>event.kind==='branches').slice(0,4).map((event,index)=>({
+    id:`019abc00-0000-7000-8000-00000000040${index}`,workspace_id:items[0].id,resource_type:'branch',
+    actor_id:overviewMembers.find(member=>member.user.initials===event.who)?.user.id??null,
+    action:event.text,outcome:event.node==='failed'?'failure':'success',metadata:{},
+    created_at:new Date(sampleNow-parseInt(event.ago,10)*(event.ago.endsWith('h')?3_600_000:86_400_000)).toISOString(),
+  }));
+  const fixtureRepositoryName=repositories[0].repo_name;
+  repositories[0].repo_name='api-service';
   for(const [section,ready,query=''] of [['overview','.map-row'],['my-tasks','.task-card'],['activity','.activity-item'],['settings','.repository-grid li','?tab=integrations'],['branches','.branch-group article'],['members','.member-rows li'],['settings','#settings-name']]){
     const name=query?'settings-integrations':section;
     await send('Page.navigate',{url:`${sectionPath}/${section}${query}`});await waitFor(`location.pathname.endsWith('/${section}') && !!document.querySelector(${JSON.stringify(ready)})`);
     if(section==='overview'){
+      for(const width of [1280,390,360]){
+        await size(width);
+        const layout=await evaluate(overviewLayout(['.stats','.map-panel','.map-axis','.map-row','.map-scope','.overview-grid']));
+        assert.deepEqual(layout,overviewReference.get(width),`Overview layout differs from overview-board.html at ${width}px`);
+      }
       await size(1024);
-      await waitFor('document.querySelectorAll(".map-row").length===2');
+      await waitFor(`document.querySelectorAll(".map-row").length===${overviewCount}`);
       await screenshot('overview-1024-sidebar');
       await evaluate('document.querySelector(".sidebar-toggle").click();true');
       await waitFor('document.querySelector(".sidebar[data-collapsed]") && !!document.querySelector(".map-lines")');
@@ -448,22 +496,26 @@ try {
       await evaluate('document.querySelector(".sidebar-toggle").click();true');
       await waitFor('!document.querySelector(".sidebar[data-collapsed]")');
       await evaluate('document.querySelector(".map-scope button:last-child").click();true');
-      await waitFor('document.querySelectorAll(".map-row").length===1');
+      await waitFor(`document.querySelectorAll(".map-row").length===${openOverviewCount}`);
       await evaluate('document.querySelector(".map-scope button:first-child").click();true');
-      await waitFor('document.querySelectorAll(".map-row").length===2');
+      await waitFor(`document.querySelectorAll(".map-row").length===${overviewCount}`);
       await size(390);
       await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
       assert(await evaluate('getComputedStyle(document.querySelector(".map-row .branch-glyph")).display!=="none"'));
       const locale={name:'refline-locale',url:origin};
       await send('Network.setCookie',{...locale,value:'th'});
       await send('Page.reload');
-      await waitFor('document.documentElement.lang==="th" && document.querySelectorAll(".map-row").length===2');
+      await waitFor(`document.documentElement.lang==="th" && document.querySelectorAll(".map-row").length===${overviewCount}`);
       assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
       await screenshot('overview-390-th-reduced-motion');
       await send('Network.deleteCookies',locale);
       await send('Page.reload');
-      await waitFor('document.documentElement.lang==="en" && document.querySelectorAll(".map-row").length===2');
+      await waitFor(`document.documentElement.lang==="en" && document.querySelectorAll(".map-row").length===${overviewCount}`);
       overviewBranches=undefined;
+      overviewTasks=undefined;
+      overviewActivity=undefined;
+      overviewMembers=undefined;
+      repositories[0].repo_name=fixtureRepositoryName;
     }
     for(const theme of ['light','dark']){
       await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});

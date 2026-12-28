@@ -33,9 +33,10 @@
 .status-tabs { display: none; }
 .workspace-state + .status-tabs, .workspace-state + .task-board { margin-top: var(--stack); }
 
-.task-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px; align-items: stretch; }
+.task-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.task-board:has(> .task-column:only-child) { grid-template-columns: minmax(0, 1fr); }
 .task-column { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 420px; padding: 0 6px 6px; border-radius: 10px; background: color-mix(in srgb, var(--ground) 45%, var(--canvas)); }
-.task-column > header { display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; padding: 0 0 0 8px; }
+.task-column > header { display: flex; align-items: center; gap: 8px; min-width: 0; height: 42px; padding: 0 2px 0 8px; }
 .task-column > header h2 { min-width: 0; overflow: hidden; font-size: .93rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .task-column > header .icon-button { margin-left: auto; }
 .task-column .count, .group-head .count { padding: 0; background: none; font-size: .93rem; font-weight: 400; }
@@ -45,7 +46,7 @@
 .task-add:disabled { cursor: not-allowed; opacity: .65; }
 
 .task-card { min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
-.task-column .task-card { display: flex; flex-direction: column; gap: 7px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--lift); }
+.task-column .task-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--lift); }
 .task-column .task-card:hover { border-color: var(--control-border); }
 .task-column .task-card:active:not(:has(select:active, button:active)) { background: var(--surface-muted); }
 .task-column .task-card[data-selected] { border-color: var(--accent); }
@@ -88,14 +89,22 @@
 .task-column .task-branch { margin: 3px -11px -10px; padding: 7px 11px; border-top: 1px solid var(--border); }
 /* Beside the details a column is too narrow for the sign. The text says the same. */
 .has-detail .task-column .branch-glyph { display: none; }
+.has-detail .task-column > header .icon-button { display: none; }
+
+@media (min-width: 768px) and (max-width: 1000px) {
+  .task-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .task-column { min-height: 0; }
+}
 
 /* Rows. Text starts on the page edge, and only the hover ground reaches past it. */
 .task-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
-.group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-.group-head h2 { font-size: 1rem; font-weight: 600; }
-.task-table { margin-inline: -12px; }
-.task-row { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 44px; padding: 8px 12px; border-radius: 7px; font-size: .93rem; }
-.task-row:not(:last-child)::after { content: ''; position: absolute; inset: auto 12px 0; height: 1px; background: var(--border); }
+.group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding-inline-start: 2px; }
+.group-head h2 { font-size: 1.07rem; font-weight: 600; }
+.task-table { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--lift); }
+.task-row { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-height: 44px; padding: 8px 14px; font-size: .93rem; }
+.task-row:first-child { border-start-start-radius: 9px; border-start-end-radius: 9px; }
+.task-row:last-child { border-end-start-radius: 9px; border-end-end-radius: 9px; }
+.task-row:not(:last-child)::after { content: ''; position: absolute; inset: auto 0 0; height: 1px; background: var(--border); }
 .task-row:hover { background: var(--surface-muted); }
 .task-row:active:not(:has(select:active, button:active)) { opacity: .75; }
 .task-row[data-selected]::after { opacity: 0; }

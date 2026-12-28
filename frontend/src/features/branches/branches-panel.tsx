@@ -14,6 +14,7 @@ import { useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
 import type { PanelProps,Repository } from '../auth/api';
 import { BranchOperations,type BranchOperation } from './branch-operation';
+import { BranchGlyph } from './branch-drawing';
 import { DeleteBranchDialog } from './delete-branch-dialog';
 import { RestoreBranchDialog } from './restore-branch-dialog';
 
@@ -67,15 +68,17 @@ function BranchList({repository,userId}:{repository:Repository;userId:string}) {
     catch {setNotice(t('branches.copyManual'));}
   }
   return <>
-    <div className="panel-toolbar"><SearchField label={t('branches.search')} value={search} onChange={setSearch}/></div>
+    <div className="panel-toolbar"><SearchField label={t('branches.search')} value={search} onChange={setSearch}/>
+      <span className="item-meta">{repository.owner_name}/{repository.repo_name}</span>
+    </div>
     {list.isPending?<LoadingState inline label={t('branches.loading')}/>:<p role="status" className="task-notice">{notice}</p>}
     <RequestError error={list.error} onRetry={()=>list.refetch()}/>
     {list.isSuccess&&!list.items.length&&!list.hasNextPage&&<div className="workspace-state"><h2>{t('branches.none')}</h2><p>{query?t('branches.tryOther'):t('branches.noneYet')}</p></div>}
-    {list.items.length>0&&<div className="panel-card remote-branch-list">
-      <header className="card-header"><h2>{repository.owner_name}/{repository.repo_name}</h2><span className="item-meta">{t(list.items.length===1&&!list.hasNextPage?'branches.count.one':'branches.count.many',{count:`${list.items.length}${list.hasNextPage?'+':''}`})}</span></header>
+    {list.items.length>0&&<div className="remote-branch-list">
+      <p className="sr-only">{t(list.items.length===1&&!list.hasNextPage?'branches.count.one':'branches.count.many',{count:`${list.items.length}${list.hasNextPage?'+':''}`})}</p>
       <ul className="data-rows">{list.items.map(branch=><li key={branch.name}>
-        <div className="branch-name"><Icon name="branch"/><code>{branch.name}</code></div>
-        <div className="row-chips">{branch.name===repository.default_branch&&<span className="chip">{t('branches.default')}</span>}{branch.protected&&<span className="chip" data-tone="accent"><Icon name="lock"/>{t('branches.protected')}</span>}</div>
+        <BranchGlyph tone="branch" shape={branch.name===repository.default_branch?'base':'out'}/>
+        <div className="branch-name"><code>{branch.name}</code>{branch.name===repository.default_branch&&<span className="chip">{t('branches.default')}</span>}{branch.protected&&<span className="chip" data-tone="accent"><Icon name="lock"/>{t('branches.protected')}</span>}</div>
         <span className="item-meta" title={t('branches.authorTitle')}>{branch.author?.name??t('branches.unknownAuthor')} · <code>{branch.sha.slice(0,7)}</code></span>
         <div className="row-actions"><button type="button" className="icon-button" title={t('branches.copyName')} onClick={()=>copy(branch.name)}><Icon name="copy"/><span className="sr-only">{t('branches.copyNamed',{name:branch.name})}</span></button><a className="icon-button" title={t('branches.openOnGithub')} href={`${repository.html_url}/tree/${branch.name.split('/').map(encodeURIComponent).join('/')}`} target="_blank" rel="noreferrer"><Icon name="external"/><span className="sr-only">{t('branches.openNamedOnGithub',{name:branch.name})}</span></a></div>
       </li>)}</ul>

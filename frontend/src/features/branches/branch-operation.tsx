@@ -47,19 +47,21 @@ function githubLink(branch:BranchOperation) {return switchCommand(branch)?github
 export function BranchMainActions({branch,canWrite,onMerge,compact=false}:{branch:BranchOperation;canWrite:boolean;onMerge?:()=>void;compact?:boolean}) {
   const t=useT();
   const [notice,setNotice]=useState('');
+  const [copyFailed,setCopyFailed]=useState(false);
   const link=githubLink(branch);
   // A merged branch is finished, so there is nothing left to check out.
   const command=branch.pull_request?.state==='merged'?null:switchCommand(branch);
   async function copy(){
     if(!command)return;
-    try{await navigator.clipboard.writeText(command);setNotice(t('branchOp.switchCopied'));}
-    catch{setNotice(t('branchOp.copyManual'));}
+    try{await navigator.clipboard.writeText(command);setCopyFailed(false);setNotice(t('branchOp.switchCopied'));}
+    catch{setCopyFailed(true);setNotice(t('branchOp.copyManual'));}
   }
   return <>
     {onMerge&&mergeable(branch)&&<button type="button" className={canWrite?'primary-button':'secondary-button'} onClick={onMerge}><Icon name="branch"/>{t(canWrite?'branchOp.merge':'branchOp.viewChanges')}</button>}
     {command&&<button type="button" className={compact?'icon-button':'secondary-button'} title={compact?t('branchOp.copyCommand'):undefined} onClick={copy}><Icon name="copy"/><span className={compact?'sr-only':undefined}>{t('branchOp.copyCommand')}</span></button>}
     {link&&<a className={compact?'icon-button':'secondary-button'} title={compact?t('branches.openOnGithub'):undefined} href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/><span className={compact?'sr-only':undefined}>{t('branches.openOnGithub')}</span></a>}
     {notice&&<p role="status" className="item-meta">{notice}</p>}
+    {compact&&copyFailed&&command&&<pre className="branch-command branch-copy-fallback"><code>{command}</code></pre>}
   </>;
 }
 
@@ -100,28 +102,39 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
   };
   const protectedChip=isProtected&&!branch.deleted_at&&<span className="chip" data-tone="accent"><Icon name="lock"/>{t('branches.protected')}</span>;
   const glyphTone=branch.deleted_at?'branch':branch.status==='created'?branchState(branch).tone:unresolved?'branch':'failed';
+  const listState=branchState(branch);
+  const status=<span className="chip" data-tone={branch.deleted_at?undefined:branch.status==='created'?'success':unresolved?'warning':'danger'}>{t(branch.deleted_at?'branchStatus.deleted':statusKeys[branch.status])}</span>;
+  const actions=<div className="branch-operation-actions">
+    {!isMain&&<BranchMainActions branch={branch} canWrite={canWrite} onMerge={onMerge} compact={!!taskHref}/>}
+    {unresolved&&onRefresh&&<button type="button" className="secondary-button" disabled={busy} onClick={refresh}>{busy?t('branchOp.checking'):t('branchOp.check')}</button>}
+    {canDelete&&<button type="button" className="secondary-button" data-tone="danger" disabled={isProtected} aria-describedby={isProtected?protectedNote:undefined} onClick={onDelete}><Icon name="trash"/>{t('deleteBranch.action')}</button>}
+    {canRestore&&branch.restorable_sha&&<button type="button" className="secondary-button" onClick={onRestore}><Icon name="branch"/>{t('restoreBranch.action')}</button>}
+  </div>;
   return <article className="branch-operation" data-list-row={taskHref?true:undefined} aria-label={steps.length?branch.branch_name:undefined}>
+    {taskHref&&<>
+      <BranchGlyph tone={glyphTone} shape={merged&&!branch.deleted_at?'back':branch.status==='created'&&!branch.deleted_at?'out':'base'}/>
+      <code className="branch-row-name" title={t('branchOp.meta',{context,base:branch.base_branch})}>{branch.branch_name}</code>
+      <Link className="branch-row-task" href={taskHref}>{t('branchOp.openTask')}</Link>
+      <span className="branch-row-state" data-tone={glyphTone}>{branch.status==='created'&&!branch.deleted_at
+        ?pullLink&&pull?<a href={pullLink.href} target="_blank" rel="noreferrer">{t(listState.key,{number:listState.number??0})}</a>:t(listState.key,{number:listState.number??0})
+        :status}{protectedChip}</span>
+      {actions}
+    </>}
     {steps.length>0&&<>
       {(branch.deleted_at||protectedChip)&&<div className="branch-operation-heading">{branch.deleted_at&&<span className="chip">{t('branchStatus.deleted')}</span>}{protectedChip}</div>}
       <ol className="branch-steps">{steps.map(step=><li key={step.id} data-tone={step.tone} data-done={step.done||undefined}>{stepText[step.id]()}</li>)}{merged&&userId&&<MergedChecks step branch={branch} userId={userId} canWrite={canWrite} onMerge={onMerge}/>}</ol>
     </>}
-    {!steps.length&&<><div className="branch-operation-heading"><span className="branch-name">{taskHref?<BranchGlyph tone={glyphTone} shape={merged&&!branch.deleted_at?'back':branch.status==='created'&&!branch.deleted_at?'out':'base'}/>:<Icon name="branch"/>}<code>{branch.branch_name}</code></span><span className="chip" data-tone={branch.deleted_at?undefined:branch.status==='created'?'success':unresolved?'warning':'danger'}>{t(branch.deleted_at?'branchStatus.deleted':statusKeys[branch.status])}</span>{protectedChip}{pullChip}</div>
+    {!taskHref&&!steps.length&&<><div className="branch-operation-heading"><span className="branch-name"><Icon name="branch"/><code>{branch.branch_name}</code></span>{status}{protectedChip}{pullChip}</div>
     <p className="item-meta">{t('branchOp.meta',{context,base:branch.base_branch})}{creator&&` · ${t('branchOp.createdBy',{name:creator})}`}</p></>}
     {branch.status==='unknown'&&<p role="status" className="item-meta">{branch.error_code==='ref_present_unconfirmed'?t('branchOp.refPresent'):branch.error_code==='ref_absent_unconfirmed'?t('branchOp.refAbsent'):t('branchOp.unconfirmed')}</p>}
     {branch.status==='pending'&&<p role="status" className="item-meta">{t('branchOp.pending')}</p>}
     {branch.status==='conflict'&&<p className="form-error">{t('branchOp.conflict')}</p>}
     {branch.status==='failed'&&<p className="form-error">{t('branchOp.failed')}</p>}
-    {command&&<><p className="item-meta">{t('branchOp.runLocal')}</p><pre className="branch-command"><code>{command}</code></pre></>}
+    {!taskHref&&command&&<><p className="item-meta">{t('branchOp.runLocal')}</p><pre className="branch-command"><code>{command}</code></pre></>}
     {!steps.length&&merged&&userId&&<MergedChecks branch={branch} userId={userId} canWrite={canWrite} onMerge={onMerge}/>}
     {canDelete&&isProtected&&<p id={protectedNote} className="item-meta">{t('deleteBranch.protected')}</p>}
     {canRestore&&!branch.restorable_sha&&<p className="item-meta">{t('restoreBranch.unavailable')}</p>}
-    <div className="branch-operation-actions">
-      {taskHref&&<Link className="secondary-button" href={taskHref}><Icon name="checkSquare"/>{t('branchOp.openTask')}</Link>}
-      {!isMain&&<BranchMainActions branch={branch} canWrite={canWrite} onMerge={onMerge} compact={!!taskHref}/>}
-      {unresolved&&onRefresh&&<button type="button" className="secondary-button" disabled={busy} onClick={refresh}>{busy?t('branchOp.checking'):t('branchOp.check')}</button>}
-      {canDelete&&<button type="button" className="secondary-button" data-tone="danger" disabled={isProtected} aria-describedby={isProtected?protectedNote:undefined} onClick={onDelete}><Icon name="trash"/>{t('deleteBranch.action')}</button>}
-      {canRestore&&branch.restorable_sha&&<button type="button" className="secondary-button" onClick={onRestore}><Icon name="branch"/>{t('restoreBranch.action')}</button>}
-    </div>
+    {!taskHref&&actions}
     <RequestError error={error}/>
   </article>;
 }
@@ -151,9 +164,9 @@ export function BranchOperations({path,taskHref,queryKey,workspaceId,userId,repo
     {list.isSuccess&&!list.items.length&&!list.hasNextPage&&<p className="item-meta">{emptyMessage??t('branchOp.empty')}</p>}
     {taskHref?groups.map(group=>{
       const items=list.items.filter(branch=>branchGroup(branch)===group);
-      return items.length>0&&<section key={group} className="panel-card branch-group">
+      return items.length>0&&<section key={group} className="branch-group">
         <h2>{t(`branches.group.${group}`)} <span className="count">{items.length}{list.hasNextPage||list.incomplete?'+':''}</span></h2>
-        {items.map(renderBranch)}
+        <div className="branch-group-rows">{items.map(renderBranch)}</div>
       </section>;
     }):[...list.items].sort(byNewest).map(renderBranch)}
     <LoadMore query={list}/>

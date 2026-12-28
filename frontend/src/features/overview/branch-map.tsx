@@ -5,7 +5,7 @@ import { useEffect,useRef,useState } from 'react';
 import { useLocale,useT } from '@/lib/i18n/provider';
 import { BranchGlyph } from '../branches/branch-drawing';
 import { formatTimestamp } from '../tasks/task-model';
-import { dayMs,lanePath,mapDays,type BranchMapData } from './map-rows';
+import { dayMs,laneEnd,lanePath,mapDays,type BranchMapData } from './map-rows';
 
 export function BranchMap({data,incomplete,repositoriesIncomplete,workspaceId,now}:{data:BranchMapData;incomplete:boolean;repositoriesIncomplete:boolean;workspaceId:string;now:number}) {
   const t=useT();
@@ -24,38 +24,42 @@ export function BranchMap({data,incomplete,repositoriesIncomplete,workspaceId,no
   const active=hovered??focused;
   const base=`/workspaces/${workspaceId}`;
   const formatter=new Intl.DateTimeFormat(locale,{month:'short',day:'numeric'});
-  const tickStep=width<420?4:2;
-  const ticks=Array.from({length:Math.floor(mapDays/tickStep)+1},(_,index)=>mapDays-index*tickStep);
+  const tickStep=width<210?7:width<420?4:2;
+  const tickCount=Math.floor((mapDays-1)/tickStep);
+  const ticks=Array.from({length:tickCount+1},(_,index)=>(tickCount-index)*tickStep);
   const height=48+38*data.rows.length;
+  const lanes=data.rows.map((row,index)=>({row,path:lanePath(row,index,width),x:laneEnd(row,width),y:row.end===null?67+38*index:36}));
 
   return <>
     {hasRows?<div className="branch-map">
       <div className="map-axis" aria-hidden="true">
         <code title={data.baseName??undefined}>{data.baseName??t('map.defaultBranch')}</code>
-        <div ref={track} className="map-track">
-          {width>8&&ticks.map(days=><span key={days} data-last={days===0||undefined} style={{left:`${(1-days/mapDays)*(width-8)}px`}}>{formatter.format(now-days*dayMs)}</span>)}
-        </div>
+        <div ref={track} className="map-track"/>
       </div>
       {width>8&&<svg className="map-lines" aria-hidden="true" focusable="false" width={width} height={height}>
-        <path className="map-main" d={`M0 36H${width-8}`}/>
-        {[...data.rows].reverse().map((row,index)=>{
-          const lane=data.rows.length-1-index;
-          const path=lanePath(row,lane,width);
-          return <g key={row.branch.id} className="map-lane" data-tone={row.state.tone} data-dimmed={active!==null&&active!==row.branch.id||undefined}>
-            <path className="map-halo" d={path}/><path className="map-stroke" d={path}/>
-            {row.end===null&&<circle className="map-node" cx={width-8} cy={67+38*lane} r={3}/>}
+        {ticks.map(days=>{
+          const x=(1-days/mapDays)*(width-8);
+          return <g key={days}><path className="map-tick" d={`M${x} 36V${height}`}/>
+            <text className="map-tick-label" x={x} y="14" textAnchor={days===0?'end':'middle'}>{days===0?t('activity.today'):formatter.format(now-days*dayMs)}</text>
           </g>;
         })}
+        {[...lanes].reverse().map(({row,path})=><g key={row.branch.id} className="map-lane" data-tone={row.state.tone} data-dimmed={active!==null&&active!==row.branch.id||undefined}>
+          <path className="map-halo" d={path}/><path className="lane" d={path}/>
+        </g>)}
+        <path className="main-line" d={`M0 36H${width-8}`}/>
+        {lanes.map(({row,x,y})=><g key={row.branch.id} className="map-lane" data-tone={row.state.tone} data-dimmed={active!==null&&active!==row.branch.id||undefined}>
+          <circle className={row.end===null||row.state.tone==='failed'?'stop':'stop-solid'} cx={x} cy={y} r={row.end===null?5.5:row.state.tone==='failed'?6.5:4}/>
+          {row.end===null&&row.branch.pull_request?.state==='open'&&<circle className="stop-solid" cx={x} cy={y} r="2.4"/>}
+          {row.state.tone==='failed'&&<path className="lane lane-cross" d={`M${x-2.2} ${y-2.2}l4.4 4.4m0-4.4l-4.4 4.4`}/>}
+        </g>)}
       </svg>}
       <ul className="map-list">
         {data.rows.map(({branch,task,state,end})=><li key={branch.id}>
           <Link className="map-row" href={branch.task_archived||task?.archived_at?`${base}/branches`:`${base}/board?task=${encodeURIComponent(branch.task_id)}`}
             onPointerEnter={()=>setHovered(branch.id)} onPointerLeave={()=>setHovered(null)}
             onFocus={()=>setFocused(branch.id)} onBlur={()=>setFocused(null)}>
-            <span className="map-name">
-              <BranchGlyph tone={state.tone} shape={end===null?'out':'back'}/>
-              <span className="map-label">{task&&<b title={task.title}>{task.title}</b>}<code title={branch.branch_name}>{branch.branch_name}</code></span>
-            </span>
+            <BranchGlyph tone={state.tone} shape={end===null?'out':'back'}/>
+            <span className="map-name" title={branch.branch_name}>{task?<><code>{task.display_id}</code><b title={task.title}>{task.title}</b><span className="sr-only">{branch.branch_name}</span></>:<code>{branch.branch_name}</code>}</span>
             <span className="map-state" data-tone={state.tone}>{t(state.key,{number:state.number??0})}</span>
             <span className="sr-only">{t('map.created',{date:formatTimestamp(branch.created_at,locale)})}{branch.pull_request?.merged_at&&` ${t('map.mergedAt',{date:formatTimestamp(branch.pull_request.merged_at,locale)})}`}</span>
           </Link>

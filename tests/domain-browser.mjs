@@ -453,7 +453,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.equal(restorePosts.length,1,'Double click must submit exactly one restore');
     await shot('restore-dialog-done');
     await click('Done');
-    await waitFor(`!${openDialog}&&(${cardOf('fix/005-page')})?.innerText.includes('Created')&&!!(${target})&&!(${recover})`);
+    await waitFor(`!${openDialog}&&(${cardOf('fix/005-page')})?.innerText.includes('No PR yet')&&!!(${target})&&!(${recover})`);
     await ahead(1);
   }
   // A branch with unmerged commits needs its typed name. An empty one does not.

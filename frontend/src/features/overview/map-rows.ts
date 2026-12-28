@@ -37,13 +37,19 @@ export function mapRows({branches,tasks,repositories,scope,now,complete=true}:{b
   return {rows:rows.slice(0,limit),more:Math.max(0,rows.length-limit),otherBase,baseName:baseNames.size===1?[...baseNames][0]:null};
 }
 
-export function lanePath({start,end,clipped}:Pick<MapRow,'start'|'end'|'clipped'>,index:number,width:number):string {
+export function laneEnd({end,clipped}:Pick<MapRow,'end'|'clipped'>,width:number):number {
+  const right=Math.max(0,width-8);
+  return end===null?right:Math.max(Math.min(right,clipped?11:22),end*right);
+}
+
+export function lanePath(row:Pick<MapRow,'start'|'end'|'clipped'>,index:number,width:number):string {
+  const {start,end,clipped}=row;
   const right=Math.max(0,width-8);
   const bottom=67+38*index;
   const returning=end!==null;
   const radius=Math.min(11,right/2);
   const minimum=Math.min(right,returning?2*radius:15);
-  const finish=returning?Math.max(clipped?radius:minimum,end*right):right;
+  const finish=laneEnd(row,width);
   const begin=Math.max(0,Math.min(start*right,finish-minimum));
   const launch=clipped?`M0 ${bottom}`:`M${begin} 36V${bottom-radius}Q${begin} ${bottom} ${begin+radius} ${bottom}`;
   return returning?`${launch}H${finish-radius}Q${finish} ${bottom} ${finish} ${bottom-radius}V36`:`${launch}H${right}`;

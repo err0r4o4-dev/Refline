@@ -21,7 +21,6 @@ import { DeleteBranchDialog } from '../branches/delete-branch-dialog';
 import { RestoreBranchDialog } from '../branches/restore-branch-dialog';
 import { MergeDialog } from '../branches/merge-dialog';
 import { useWorkspaceBranches } from '../branches/use-workspace-branches';
-import { WorkspaceMembers } from '../workspace/workspace-members';
 import { ArchivedTasks } from './archived-tasks';
 import { MergeState } from './merge-state';
 import { MoveTaskDialog } from './move-task-dialog';
@@ -268,7 +267,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   }
   return <section className={`tasks-panel${active&&!overlay&&!full?' has-detail':''}`} aria-labelledby="tasks-title">
     {full?detail('full',<><p role="status" className="task-notice">{move.isPending&&t('tasks.moving')}</p><RequestError error={tasks.error} onRetry={tasks.refetch}/>{!relocating&&<RequestError error={move.error}/>}{inArchive&&<RequestError error={restore.error}/>}</>):<div className="tasks-main">
-    <div className="workspace-heading"><h1 id="tasks-title" tabIndex={-1}>{mine?t('nav.myTasks'):t('nav.board')}</h1><div className="heading-actions"><WorkspaceMembers workspaceId={workspaceId} profile={profile}/>{writable&&<button type="button" className="primary-button" disabled={!canCreate} onClick={()=>startEdit()}><Icon name="plus"/>{t('task.new')}</button>}</div></div>
+    <div className="workspace-heading"><h1 id="tasks-title" tabIndex={-1}>{mine?t('nav.myTasks'):t('nav.board')}</h1>{writable&&<button type="button" className="primary-button" disabled={!canCreate} onClick={()=>startEdit()}><Icon name="plus"/>{t('task.new')}</button>}</div>
     {writable&&!canCreate&&<p className="item-meta" role="status">{t('tasks.selectRepoHint')}</p>}
     <div className="task-toolbar">
       {!mine&&<div className="task-view-toggle" role="group" aria-label={t('tasks.view')}><button type="button" aria-pressed={view==='board'} onClick={()=>changeView('board')}><Icon name="board"/>{t('tasks.view.board')}</button><button type="button" aria-pressed={view==='list'} onClick={()=>changeView('list')}><Icon name="list"/>{t('tasks.view.list')}</button><button type="button" aria-pressed={inArchive} onClick={()=>changeView('archived')}><Icon name="box"/>{t('tasks.view.archived')}</button></div>}

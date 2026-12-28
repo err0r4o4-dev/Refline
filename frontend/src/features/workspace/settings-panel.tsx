@@ -40,11 +40,10 @@ function GeneralSettings({workspaceId,profile,onProfile}:Props) {
   const {errors,isDirty}=form.formState;
   const template=useWatch({control:form.control,name:'branch_template'});
   if(!detail.data)return <RequestError error={detail.error} onRetry={()=>detail.refetch()}/>;
-  return <form className="settings-card" onSubmit={submit}>
-    <div className="settings-intro"><h2>{t('workspace.one')}</h2><p>{t('settings.workspace.intro')}</p></div>
+  return <form className="settings-card settings-general" onSubmit={submit}>
     <div className="settings-fields">
       <div className="settings-row"><div><label htmlFor="settings-name">{t('settings.workspaceName')}</label><p>{t('settings.workspaceNameHelp')}</p></div><div><input id="settings-name" readOnly={!editable} {...form.register('name')} aria-invalid={!!errors.name}/>{errors.name&&<p role="alert" className="form-error">{msg(t,errors.name.message)}</p>}</div></div>
-      <div className="settings-row"><div><label htmlFor="settings-template">{t('settings.branchTemplate')}</label><p id="settings-template-help">{t('settings.branchTemplateHelp',{placeholders:'{type}, {task_number}, {slug}'})}</p></div><div><input id="settings-template" readOnly={!editable} spellCheck={false} autoCapitalize="none" autoComplete="off" maxLength={128} {...form.register('branch_template')} aria-invalid={!!errors.branch_template} aria-describedby="settings-template-help"/>{errors.branch_template&&<p role="alert" className="form-error">{msg(t,errors.branch_template.message)}</p>}<p className="live-example">{t('settings.branchTemplateExample')} <code className="chip" data-tone="accent">{templateExample(template)}</code></p></div></div>
+      <div className="settings-row"><div><label htmlFor="settings-template">{t('settings.branchTemplate')}</label><p id="settings-template-help">{t('settings.branchTemplateHelp',{placeholders:'{type}, {task_number}, {slug}'})}</p></div><div><input id="settings-template" readOnly={!editable} spellCheck={false} autoCapitalize="none" autoComplete="off" maxLength={128} {...form.register('branch_template')} aria-invalid={!!errors.branch_template} aria-describedby="settings-template-help"/>{errors.branch_template&&<p role="alert" className="form-error">{msg(t,errors.branch_template.message)}</p>}<p className="live-example"><span className="sr-only">{t('settings.branchTemplateExample')}</span><code>{templateExample(template)}</code></p></div></div>
       <RequestError error={update.error}/>
       <div className="settings-actions"><p role="status" className="item-meta">{!editable&&t('settings.onlyAdmins')}</p>{editable&&<button type="submit" className="primary-button" disabled={update.isPending||!isDirty}>{update.isPending?t('common.saving'):t('common.save')}</button>}</div>
     </div>
@@ -57,7 +56,7 @@ function Appearance({profile,account}:Props) {
   const t=useT();
   return <fieldset className="settings-card" disabled={account.changeTheme.isPending}>
     <div className="settings-intro"><h2 id="appearance-title">{t('settings.appearance')}</h2><p>{t('settings.appearance.intro')}</p></div>
-    <div className="theme-options" role="radiogroup" aria-labelledby="appearance-title">{themes.map(theme=><label key={theme.id}><span className="theme-preview" data-preview={theme.id} aria-hidden="true"><i/><i/><i/></span><span><input type="radio" name="theme" value={theme.id} checked={profile.theme===theme.id} onChange={()=>account.changeTheme.mutate(theme.id)}/>{t(theme.key)}</span></label>)}</div>
+    <div className="theme-options" role="radiogroup" aria-labelledby="appearance-title">{themes.map(theme=><label key={theme.id}><span className="theme-preview" data-preview={theme.id} aria-hidden="true"/><span><input type="radio" name="theme" value={theme.id} checked={profile.theme===theme.id} onChange={()=>account.changeTheme.mutate(theme.id)}/>{t(theme.key)}</span></label>)}</div>
   </fieldset>;
 }
 

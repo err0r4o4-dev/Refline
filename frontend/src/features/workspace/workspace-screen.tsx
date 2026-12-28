@@ -67,7 +67,7 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
     <NavigationStatus/>
     <AccountHeader profile={profile} onProfile={setProfile}/>
     <section className="workspace-content" aria-labelledby="workspace-title">
-      <div className="workspace-heading workspace-list-heading"><h1 id="workspace-title">{t('workspaces.heading')}</h1><button ref={opener} className="primary-button" onClick={openDialog}><Icon name="plus"/>{t('workspaces.new')}</button></div>
+      <div className="workspace-heading"><h1 id="workspace-title">{t('workspaces.heading')}</h1><button ref={opener} className="secondary-button" onClick={openDialog}><Icon name="plus"/>{t('workspaces.new')}</button></div>
       {featured&&<FeaturedWorkspace workspace={featured} userId={profile.user.id} openedAt={featured.id===opened?.id?opened.at:undefined}/>}
       <MyInvitations profile={profile} onProfile={setProfile}/>
       {list.isPending && <LoadingState label={t('workspaces.loading')}/>}

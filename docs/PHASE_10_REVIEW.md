@@ -409,3 +409,19 @@ The redesign was tested in the working tree of `feat/ui-redesign`, with `d3f256b
 Real devices, a screen reader and a live GitHub account were outside the local fixture. The redesign has not been released.
 
 An independent read-only reviewer inspected the redacted diff and found two important issues. The task endpoint reports aggregate CI, so ambiguous results now use a task-level label and the branch keeps its actual merge state. The Branch Map now indicates when its repository data is partial and lets the user load the next page. Regression tests cover both fixes. A minor finding remains for the collapsed sidebar in a short viewport, where tooltips are hidden and the controls retain their accessible names. The reviewer inspected the original diff, and Main verified the fixes.
+
+## Overview mockup alignment (2026-12-28)
+
+This pass starts from `9565a2c` and uses [`overview-board.html`](mockups/overview-board.html) as the visual reference. Overview now uses the mockup's summary and status bars, an unboxed Branch Map with dated grid lines, and the same layout for Needs attention and Recent activity. The shared sidebar and repository breadcrumb, workspace list, sign-in, board, and repository pages follow the reference's spacing and component styling. The application still loads its task, branch and activity content from the existing API, so the displayed text and dates depend on the active workspace and language.
+
+| Check | Current result |
+| --- | --- |
+| Focused Overview, activity and workspace tests | PASS, 39 tests. The new regression test failed before compact activity entries were fixed to display failed outcomes. |
+| Frontend suite | PASS, 764 tests in 54 files |
+| Frontend lint, typecheck and production build | PASS |
+| `tests/auth-visual.mjs` | PASS in Chrome. The test opened the mockup and compared the status bar height, map border, timeline visibility, map row height, scope control border and lower column count at 1280, 390 and 360 CSS pixels. It also exercised light and dark themes, English and Thai, keyboard and reduced motion, loading, empty, error and recovery states, and layout at 200% CSS zoom. Narrow layouts used touch emulation. |
+| `tests/domain-e2e.ps1` | PASS on the final build in 145.738 seconds. The disposable full-stack fixture used PostgreSQL and fake providers and validated 143 exchanges and 54 of 54 OpenAPI operations. |
+| Diff whitespace and browser fixture syntax | PASS |
+| Separate Go unit, vet, build, Compose and foundation smoke checks | NOT APPLICABLE to this frontend change. The domain fixture compiled and exercised the Go API. |
+
+One authorized read-only reviewer found that compact recent activity entries hid failed outcomes. The fix restores those outcome labels, and the reviewer confirmed the follow-up diff. Real devices, a screen reader and live providers were outside the local verification.

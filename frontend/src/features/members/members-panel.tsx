@@ -60,7 +60,7 @@ export function MembersPanel(props:PanelProps) {
     <RequestError error={members.error} onRetry={()=>members.refetch()}/>
     <RequestError error={changeRole.error}/>
     {members.isSuccess&&!shown.length&&<p role="status" className="item-meta">{t('members.noMatch')}</p>}
-    {groups.map(({role,items})=>items.length>0&&<section key={role} className="panel-card member-group">
+    {groups.map(({role,items})=>items.length>0&&<section key={role} className="member-group">
       <h2>{t(roleKeys[role])} <span className="count">{items.length}{members.hasNextPage?'+':''}</span></h2>
       <ul className="data-rows member-rows">{items.map(member=><li key={member.user.id}>
       <div className="member-name"><Avatar id={member.user.id} name={member.user.username} imageUrl={member.user.avatar_url}/><strong>{member.user.username}</strong></div>

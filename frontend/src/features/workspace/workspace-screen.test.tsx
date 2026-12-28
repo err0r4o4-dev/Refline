@@ -165,7 +165,6 @@ it('never repeats a change as a different signed-in user',async()=>{
 it('reports theme and sign out failures without leaving the page',async()=>{
   route({'GET workspaces':listed,'PATCH me':()=>Response.json({message:'Theme unavailable'},{status:503}),'POST auth/logout':()=>Response.json({message:'Sign out unavailable'},{status:503})});
   mount();
-  fireEvent.click(screen.getByRole('button',{name:profile.user.username}));
   fireEvent.click(screen.getByRole('button',{name:'Switch between light and dark'}));
   expect(await screen.findByText('Theme unavailable')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Sign out'}));
@@ -173,44 +172,28 @@ it('reports theme and sign out failures without leaving the page',async()=>{
   expect(screen.getByRole('button',{name:'Sign out'})).toBeTruthy();
 });
 
-// A natively disabled button loses focus in Chrome, and that blur used to close the account menu mid-save.
-it('keeps the account menu open and the theme button focusable while the theme saves',async()=>{
+it('keeps the theme button focusable while the theme saves',async()=>{
   let finish:(response:Response)=>void=()=>{};
   route({'GET workspaces':listed,'PATCH me':()=>new Promise<Response>(resolve=>{finish=resolve;})});
   mount();
-  const account=screen.getByRole('button',{name:profile.user.username});
-  fireEvent.click(account);
   const theme=screen.getByRole('button',{name:'Switch between light and dark'});
   theme.focus();
   fireEvent.click(theme);
   await waitFor(()=>expect(theme.getAttribute('aria-disabled')).toBe('true'));
   expect(theme.hasAttribute('disabled')).toBe(false);
-  expect(account.getAttribute('aria-expanded')).toBe('true');
+  expect(document.activeElement).toBe(theme);
   finish(Response.json({...profile,theme:'dark'}));
   await waitFor(()=>expect(theme.getAttribute('aria-disabled')).toBe('false'));
-  expect(account.getAttribute('aria-expanded')).toBe('true');
+  expect(document.activeElement).toBe(theme);
 });
 
-it('opens account actions from the username and dismisses them with Escape or an outside click',async()=>{
+it('puts language, theme and sign out directly in the workspace header',async()=>{
   route({'GET workspaces':listed});
   mount();
-  const account=screen.getByRole('button',{name:profile.user.username});
-  expect(account.getAttribute('aria-expanded')).toBe('false');
-  expect(screen.queryByRole('button',{name:'Sign out'})).toBeNull();
-  expect(screen.queryByRole('button',{name:'Switch between light and dark'})).toBeNull();
-  expect(screen.queryByRole('button',{name:'Switch language to ไทย'})).toBeNull();
-  fireEvent.click(account);
-  expect(account.getAttribute('aria-expanded')).toBe('true');
-  expect(screen.getByRole('button',{name:'Switch between light and dark'})).toBeTruthy();
-  expect(screen.getByRole('button',{name:'Switch language to ไทย'})).toBeTruthy();
-  expect(screen.getByRole('button',{name:'Sign out'})).toBeTruthy();
-  fireEvent.keyDown(screen.getByRole('button',{name:'Sign out'}),{key:'Escape'});
-  expect(screen.queryByRole('button',{name:'Sign out'})).toBeNull();
-  expect(document.activeElement).toBe(account);
-  fireEvent.click(account);
-  fireEvent.pointerDown(screen.getByRole('heading',{name:'Workspaces'}));
-  expect(account.getAttribute('aria-expanded')).toBe('false');
-  expect(screen.queryByRole('combobox',{name:'Theme'})).toBeNull();
+  const header=within(screen.getByRole('banner'));
+  expect(header.getAllByRole('button').map(button=>button.getAttribute('aria-label')??button.textContent)).toEqual([
+    'Switch language to ไทย','Switch between light and dark','Sign out',
+  ]);
 });
 
 it('features the workspace last opened in this browser and searches the list',async()=>{
@@ -221,7 +204,8 @@ it('features the workspace last opened in this browser and searches the list',as
   const featured=await screen.findByRole('region',{name:'Last opened workspace'});
   expect(within(featured).getByRole('heading',{name:'VELOPOS'})).toBeTruthy();
   expect(within(featured).getByText('Last opened just now')).toBeTruthy();
-  expect(await within(featured).findByText('VEL · 0 members · 0 repositories')).toBeTruthy();
+  expect(await within(featured).findByText('Owner · 0 members · 0 repositories')).toBeTruthy();
+  expect(within(screen.getByRole('link',{name:'Open VELOPOS'}).closest('article')!).getByText('VEL')).toBeTruthy();
   fireEvent.change(screen.getByRole('searchbox',{name:'Search workspaces'}),{target:{value:'ref'}});
   expect(screen.getAllByRole('link',{name:/^Open (CodeEnd|VELOPOS)/}).map(link=>link.textContent)).toEqual(['CodeEnd Studio']);
   fireEvent.click(screen.getByRole('button',{name:'List view'}));

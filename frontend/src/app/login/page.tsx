@@ -27,7 +27,7 @@ export default async function Login({searchParams}:{searchParams:Promise<{error?
   const {appOrigin}=readServerConfig(process.env);
   return <main className="sign-in">
     <header className="sign-in-header">
-      <span className="foundation-brand"><Image src="/refline-mark.svg" alt="" width={26} height={26}/><span className="brand-text">refline</span></span>
+      <span className="foundation-brand"><Image src="/refline-mark.svg" alt="" width={24} height={24}/><span className="brand-text">refline</span></span>
       <div className="sign-in-actions"><LocaleToggle/><LocalThemeToggle/></div>
     </header>
     <section className="sign-in-panel" aria-labelledby="login-title">
@@ -47,11 +47,12 @@ export default async function Login({searchParams}:{searchParams:Promise<{error?
 }
 
 function BranchArt() {
-  return <svg className="sign-in-horizon" viewBox="0 0 1600 230" preserveAspectRatio="xMidYMin slice" aria-hidden="true" focusable="false">
-    <path className="main-line" d="M0 28H1600"/>
-    <g data-tone="merged"><path className="lane" d="M150 28V105Q150 118 163 118H437Q450 118 450 105V28"/><circle className="stop-solid" cx="450" cy="28" r="6"/></g>
-    <g data-tone="merged"><path className="lane" d="M560 28V160Q560 173 573 173H867Q880 173 880 160V28"/><circle className="stop-solid" cx="880" cy="28" r="6"/></g>
-    <g data-tone="open"><path className="lane" d="M980 28V110Q980 123 993 123H1230"/><circle className="stop" cx="1230" cy="123" r="7"/><circle className="stop-solid" cx="1230" cy="123" r="3"/></g>
-    <g data-tone="branch"><path className="lane" d="M1330 28V166Q1330 179 1343 179H1500"/><circle className="stop" cx="1500" cy="179" r="6"/></g>
+  return <svg className="sign-in-horizon" viewBox="0 0 1600 260" preserveAspectRatio="xMidYMin slice" aria-hidden="true" focusable="false">
+    <g data-tone="merged"><path className="lane" d="M150 34V106Q150 120 164 120H436Q450 120 450 106V34"/><text x="170" y="108">chore/project-setup</text></g>
+    <g data-tone="merged"><path className="lane" d="M560 34V176Q560 190 574 190H866Q880 190 880 176V34"/><text x="580" y="178">feature/email-auth</text></g>
+    <g data-tone="open"><path className="lane" d="M980 34V116Q980 130 994 130H1230"/><text x="1000" y="118">feature/google-auth</text><circle className="stop" cx="1230" cy="130" r="6"/><circle className="stop-solid" cx="1230" cy="130" r="2.6"/></g>
+    <g data-tone="branch"><path className="lane" d="M1330 34V186Q1330 200 1344 200H1500"/><text x="1350" y="188">fix/tokens</text><circle className="stop" cx="1500" cy="200" r="6"/></g>
+    <path className="main-line" d="M0 34H1600"/>
+    <g data-tone="merged"><circle className="stop-solid" cx="450" cy="34" r="5"/><circle className="stop-solid" cx="880" cy="34" r="5"/></g>
   </svg>;
 }

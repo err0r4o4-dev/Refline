@@ -27,6 +27,12 @@ it('names a workspace change and shows the old and new value',()=>{
   expect(screen.getByText('One to Two')).toBeTruthy();
 });
 
+it('keeps unsuccessful outcomes visible in the compact Overview feed',()=>{
+  render(<ActivityItem item={{...item('repository.connected'),outcome:'failure'}} members={[]} compactAt={Date.parse('2026-12-25')}/>);
+  expect(screen.getByText('Failed')).toBeTruthy();
+  expect(screen.getByText('connected a repository')).toBeTruthy();
+});
+
 it('describes every action the backend records under a fixed name',()=>{
   const root=resolve('../backend/internal');
   const actions=new Set<string>();
