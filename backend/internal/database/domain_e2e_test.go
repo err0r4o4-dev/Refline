@@ -53,11 +53,11 @@ func (f domainBranchRefs) CreateBranchRef(ctx context.Context, token, owner, rep
 // domainPullRequests has the commits of a pull request pushed to its branch before it opens, as on GitHub.
 type domainPullRequests struct{ *fixturePullRequests }
 
-func (f domainPullRequests) CreatePullRequest(ctx context.Context, token, owner, repo, head, base, title string) (repository.PullRequest, error) {
+func (f domainPullRequests) CreatePullRequest(ctx context.Context, token, owner, repo, head, base, title, body string) (repository.PullRequest, error) {
 	f.mu.Lock()
 	f.refs[owner+"/"+repo+"/"+head] = headSHA
 	f.mu.Unlock()
-	return f.fixturePullRequests.CreatePullRequest(ctx, token, owner, repo, head, base, title)
+	return f.fixturePullRequests.CreatePullRequest(ctx, token, owner, repo, head, base, title, body)
 }
 
 // HasCommits reports a branch that has moved from the commit at which it was created.

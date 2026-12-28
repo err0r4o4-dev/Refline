@@ -72,27 +72,29 @@ func idempotencyKey(r *http.Request) (uuid.UUID, error) {
 }
 
 // decodeText reads an object that has exactly the given text fields. Only the optional ones may be absent.
-func decodeText(w http.ResponseWriter, r *http.Request, fields map[string]*string, optional ...string) error {
+func decodeText(w http.ResponseWriter, r *http.Request, fields map[string]*string, optional ...string) (map[string]bool, error) {
 	var body map[string]json.RawMessage
 	if middleware.DecodeJSON(w, r, &body) != nil {
-		return apperr.ErrInvalid
+		return nil, apperr.ErrInvalid
 	}
+	seen := make(map[string]bool, len(body))
 	for name := range body {
 		if fields[name] == nil {
-			return apperr.ErrInvalid
+			return nil, apperr.ErrInvalid
 		}
+		seen[name] = true
 	}
 	for name, target := range fields {
-		if _, present := body[name]; !present && slices.Contains(optional, name) {
+		if !seen[name] && slices.Contains(optional, name) {
 			continue
 		}
 		var text *string
 		if json.Unmarshal(body[name], &text) != nil || text == nil {
-			return apperr.ErrInvalid
+			return nil, apperr.ErrInvalid
 		}
 		*target = *text
 	}
-	return nil
+	return seen, nil
 }
 
 func (s *MergeService) viewHTTP(_ http.ResponseWriter, r *http.Request, actor, id uuid.UUID) (int, any, error) {
@@ -126,11 +128,11 @@ func (s *MergeService) openHTTP(w http.ResponseWriter, r *http.Request, actor, i
 	if err != nil {
 		return 0, nil, err
 	}
-	var title string
-	if err := decodeText(w, r, map[string]*string{"title": &title}); err != nil {
+	var title, body string
+	if _, err := decodeText(w, r, map[string]*string{"title": &title, "body": &body}); err != nil {
 		return 0, nil, err
 	}
-	result, fresh, err := s.Open(r.Context(), actor, id, key, title)
+	result, fresh, err := s.Open(r.Context(), actor, id, key, title, body)
 	confirmed := 200
 	if fresh {
 		confirmed = 201
@@ -143,11 +145,15 @@ func (s *MergeService) mergeHTTP(w http.ResponseWriter, r *http.Request, actor, 
 	if err != nil {
 		return 0, nil, err
 	}
-	var method, head string
-	if err := decodeText(w, r, map[string]*string{"method": &method, "head_sha": &head}); err != nil {
+	var method, head, commitTitle, commitMessage string
+	seen, err := decodeText(w, r, map[string]*string{"method": &method, "head_sha": &head, "commit_title": &commitTitle, "commit_message": &commitMessage}, "commit_title", "commit_message")
+	if err != nil {
 		return 0, nil, err
 	}
-	result, _, err := s.Merge(r.Context(), actor, id, key, method, head)
+	if method == "rebase" && (seen["commit_title"] || seen["commit_message"]) {
+		return 0, nil, apperr.ErrInvalid
+	}
+	result, _, err := s.Merge(r.Context(), actor, id, key, method, head, commitTitle, commitMessage)
 	return actionStatus(result, 200), result, err
 }
 
@@ -157,7 +163,7 @@ func (s *MergeService) restoreHTTP(w http.ResponseWriter, r *http.Request, actor
 		return 0, nil, err
 	}
 	var head string
-	if err := decodeText(w, r, map[string]*string{"head_sha": &head}); err != nil {
+	if _, err := decodeText(w, r, map[string]*string{"head_sha": &head}); err != nil {
 		return 0, nil, err
 	}
 	result, _, err := s.Restore(r.Context(), actor, id, key, head)
@@ -170,7 +176,7 @@ func (s *MergeService) deleteHTTP(w http.ResponseWriter, r *http.Request, actor,
 		return 0, nil, err
 	}
 	var head, confirmName string
-	if err := decodeText(w, r, map[string]*string{"head_sha": &head, "confirm_name": &confirmName}, "confirm_name"); err != nil {
+	if _, err := decodeText(w, r, map[string]*string{"head_sha": &head, "confirm_name": &confirmName}, "confirm_name"); err != nil {
 		return 0, nil, err
 	}
 	result, _, err := s.Delete(r.Context(), actor, id, key, head, confirmName)

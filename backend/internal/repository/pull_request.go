@@ -8,6 +8,7 @@ const MaxChanges = 100
 // PullRequest is a pull request as GitHub reports it to the current user.
 type PullRequest struct {
 	Number       int64
+	Title        string
 	Open, Merged bool
 	// Mergeable is nil while GitHub is still calculating it.
 	Mergeable              *bool

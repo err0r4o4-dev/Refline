@@ -58,9 +58,12 @@ type fixturePullRequests struct {
 	latestErr    error // Refuse to list the newest pull request.
 	slowLatest   bool  // Answer that list only when the caller gives up.
 	mergedReads  int
-	protected    bool  // A GitHub rule covers the branch.
-	protectedErr error // Refuse to read that rule.
-	compare      func(base string) (repository.Changes, error)
+	protected         bool  // A GitHub rule covers the branch.
+	protectedErr      error // Refuse to read that rule.
+	compare           func(base string) (repository.Changes, error)
+	lastBody          string
+	lastCommitTitle   string
+	lastCommitMessage string
 }
 
 func (p *fixturePullRequests) add(head, base string) *repository.PullRequest {
@@ -154,24 +157,27 @@ func (p *fixturePullRequests) MergedPullRequest(_ context.Context, _, _, _, head
 	return *newest, nil
 }
 
-func (p *fixturePullRequests) CreatePullRequest(_ context.Context, _, _, _, head, base, _ string) (repository.PullRequest, error) {
+func (p *fixturePullRequests) CreatePullRequest(_ context.Context, _, _, _, head, base, title, body string) (repository.PullRequest, error) {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 	p.creates++
+	p.lastBody = body
 	if p.reject != nil {
 		return repository.PullRequest{}, p.reject
 	}
 	pull := p.add(head, base)
+	pull.Title = title
 	if p.loseResponse {
 		return repository.PullRequest{}, apperr.ProviderUnavailable
 	}
 	return *pull, nil
 }
 
-func (p *fixturePullRequests) MergePullRequest(_ context.Context, _, _, _ string, number int64, _, head string) (string, error) {
+func (p *fixturePullRequests) MergePullRequest(_ context.Context, _, _, _ string, number int64, _, head, commitTitle, commitMessage string) (string, error) {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 	p.merges++
+	p.lastCommitTitle, p.lastCommitMessage = commitTitle, commitMessage
 	if p.onMerge != nil {
 		p.onMerge()
 	}
@@ -319,6 +325,7 @@ func (f *mergeFixture) branch(t *testing.T) uuid.UUID {
 	p.missingBase, p.deletes, p.used, p.useErr, p.onUse, p.onDelete = false, 0, false, nil, nil, nil
 	p.latestErr, p.slowLatest, p.mergedReads = nil, false, 0
 	p.protected, p.protectedErr, p.compare = false, nil, nil
+	p.lastBody, p.lastCommitTitle, p.lastCommitMessage = "", "", ""
 	p.checks, p.checkedSHAs, p.slowChecks = repository.Checks{State: "passed", Total: 1, Items: []repository.Check{{Name: "build", State: "passed"}}}, nil, false
 	p.lock.Unlock()
 	f.tasks++
@@ -334,7 +341,7 @@ func (f *mergeFixture) branch(t *testing.T) uuid.UUID {
 
 func (f *mergeFixture) open(t *testing.T, id uuid.UUID) branch.ActionResult {
 	t.Helper()
-	result, fresh, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "REF-001 Login")
+	result, fresh, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "REF-001 Login", "Task: REF-001\n\nSummary of changes")
 	if err != nil || !fresh || result.Action.Status != "succeeded" || result.Branch.PullRequest == nil || result.Branch.PullRequest.State != "open" {
 		t.Fatalf("open = %+v, %v", result, err)
 	}
@@ -342,7 +349,7 @@ func (f *mergeFixture) open(t *testing.T, id uuid.UUID) branch.ActionResult {
 }
 
 func (f *mergeFixture) merge(id uuid.UUID) (branch.ActionResult, error) {
-	result, _, err := f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "merge", headSHA)
+	result, _, err := f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "merge", headSHA, "REF-001 Login (#1)", "Task: REF-001\n\nSummary of changes")
 	return result, err
 }
 
@@ -396,8 +403,11 @@ func TestMergeServiceDisposable(t *testing.T) {
 		}
 		f.open(t, id)
 		view := f.view(t, id)
-		if view.Mergeability != "clean" || view.HeadSHA != headSHA || strings.Join(view.Methods, ",") != "merge,squash" || len(view.Changes.Files) != 1 || view.Branch.PullRequest.HTMLURL != fmt.Sprintf("https://github.com/acme/api/pull/%d", view.Branch.PullRequest.Number) {
+		if view.Mergeability != "clean" || view.HeadSHA != headSHA || strings.Join(view.Methods, ",") != "merge,squash" || len(view.Changes.Files) != 1 || view.Branch.PullRequest.HTMLURL != fmt.Sprintf("https://github.com/acme/api/pull/%d", view.Branch.PullRequest.Number) || view.PullRequestTitle == nil || *view.PullRequestTitle != "REF-001 Login" {
 			t.Fatalf("view = %+v", view)
+		}
+		if f.pulls.lastBody != "Task: REF-001\n\nSummary of changes" {
+			t.Fatalf("lastBody = %q", f.pulls.lastBody)
 		}
 		if quick, err := f.service.View(f.ctx, f.viewer.id, id, false); err != nil || quick.Changes != nil || quick.Mergeability != "clean" {
 			t.Fatalf("quick view = %+v, %v", quick, err)
@@ -405,6 +415,9 @@ func TestMergeServiceDisposable(t *testing.T) {
 		result, err := f.merge(id)
 		if err != nil || result.Action.Status != "succeeded" || result.Branch.PullRequest.State != "merged" || result.Branch.PullRequest.MergedBy == nil || *result.Branch.PullRequest.MergedBy != f.member.id {
 			t.Fatalf("merge = %+v, %v", result, err)
+		}
+		if f.pulls.lastCommitTitle != "REF-001 Login (#1)" || f.pulls.lastCommitMessage != "Task: REF-001\n\nSummary of changes" {
+			t.Fatalf("merge message = %q / %q", f.pulls.lastCommitTitle, f.pulls.lastCommitMessage)
 		}
 		if f.pulls.merges != 1 || f.events(id, "branch.pr_opened") != 1 || f.events(id, "branch.merged") != 1 {
 			t.Fatal("expected one merge call and one activity entry for each step")
@@ -460,10 +473,10 @@ func TestMergeServiceDisposable(t *testing.T) {
 		id := f.branch(t)
 		attempt := func(actor uuid.UUID, want error) {
 			t.Helper()
-			if _, _, err := f.service.Open(f.ctx, actor, id, uuid.New(), "Login"); !errors.Is(err, want) {
+			if _, _, err := f.service.Open(f.ctx, actor, id, uuid.New(), "Login", "Summary of changes"); !errors.Is(err, want) {
 				t.Fatalf("open = %v, want %v", err, want)
 			}
-			if _, _, err := f.service.Merge(f.ctx, actor, id, uuid.New(), "merge", headSHA); !errors.Is(err, want) {
+			if _, _, err := f.service.Merge(f.ctx, actor, id, uuid.New(), "merge", headSHA, "Merge login", "Summary of changes"); !errors.Is(err, want) {
 				t.Fatalf("merge = %v, want %v", err, want)
 			}
 		}
@@ -479,7 +492,7 @@ func TestMergeServiceDisposable(t *testing.T) {
 		attempt(f.member.id, apperr.ErrForbidden)
 		access(repository.Push)
 		f.pulls.fixtureBranchRefs.onLookup = func() { access(repository.Pull) }
-		if _, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login"); !errors.Is(err, apperr.ErrForbidden) {
+		if _, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login", "Summary of changes"); !errors.Is(err, apperr.ErrForbidden) {
 			t.Fatal("push access revoked during the request", err)
 		}
 		access(repository.Push)
@@ -507,7 +520,7 @@ func TestMergeServiceDisposable(t *testing.T) {
 	t.Run("a branch without commits has nothing to merge", func(t *testing.T) {
 		id := f.branch(t)
 		f.pulls.ahead = 0
-		_, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login")
+		_, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login", "Summary of changes")
 		wantCode(t, err, "nothing_to_merge")
 		if view := f.view(t, id); f.pulls.creates != 0 || view.Changes.TotalCommits != 0 {
 			t.Fatalf("creates = %d, view = %+v", f.pulls.creates, view)
@@ -520,7 +533,7 @@ func TestMergeServiceDisposable(t *testing.T) {
 		if f.open(t, id); f.pulls.creates != 0 {
 			t.Fatal("a duplicate was requested")
 		}
-		_, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login")
+		_, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login", "Summary of changes")
 		wantCode(t, err, "pull_request_exists")
 	})
 
@@ -576,7 +589,7 @@ func TestMergeServiceDisposable(t *testing.T) {
 		if view := f.view(t, id); view.Mergeability != "base_missing" || view.Changes != nil {
 			t.Fatalf("view = %+v", view)
 		}
-		_, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login")
+		_, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login", "Summary of changes")
 		wantCode(t, err, "base_branch_unavailable")
 	})
 
@@ -615,23 +628,37 @@ func TestMergeServiceDisposable(t *testing.T) {
 		}
 		yes := true
 		f.pulls.mergeable = &yes
-		_, _, err = f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "rebase", headSHA)
+		_, _, err = f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "rebase", headSHA, "", "")
 		wantCode(t, err, "merge_method_not_allowed")
-		if _, _, err = f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "octopus", headSHA); !errors.Is(err, apperr.ErrInvalid) {
+		if _, _, err = f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "rebase", headSHA, "Title", "Body"); !errors.Is(err, apperr.ErrInvalid) {
+			t.Fatal("rebase with commit message must be rejected", err)
+		}
+		if _, _, err = f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "merge", headSHA, "", "Body"); !errors.Is(err, apperr.ErrInvalid) {
+			t.Fatal("merge without commit title must be rejected", err)
+		}
+		if _, _, err = f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "merge", headSHA, "Title", "   "); !errors.Is(err, apperr.ErrInvalid) {
+			t.Fatal("merge without commit message must be rejected", err)
+		}
+		if _, _, err = f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "octopus", headSHA, "Title", "Body"); !errors.Is(err, apperr.ErrInvalid) {
 			t.Fatal(err)
 		}
 		f.pulls.change(number, func(pull *repository.PullRequest) { pull.HeadSHA = refSHA })
 		_, err = f.merge(id)
 		wantCode(t, err, "head_changed")
 		f.exec("UPDATE tasks SET archived_at=now() WHERE id=(SELECT task_id FROM branches WHERE id=$1)", id)
-		_, _, err = f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "merge", refSHA)
+		_, _, err = f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "merge", refSHA, "Merge login", "Summary of changes")
 		wantCode(t, err, "branch_context_changed")
 		if f.pulls.merges != 0 {
 			t.Fatal("a refused merge reached GitHub")
 		}
 		for _, title := range []string{"", "  ", "a\nb", strings.Repeat("a", 257)} {
-			if _, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), title); !errors.Is(err, apperr.ErrInvalid) {
+			if _, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), title, "Summary"); !errors.Is(err, apperr.ErrInvalid) {
 				t.Fatalf("title %q = %v", title, err)
+			}
+		}
+		for _, body := range []string{"", "   ", "a\x00b", strings.Repeat("a", 4001)} {
+			if _, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login", body); !errors.Is(err, apperr.ErrInvalid) {
+				t.Fatalf("body %q = %v", body, err)
 			}
 		}
 	})
@@ -639,7 +666,7 @@ func TestMergeServiceDisposable(t *testing.T) {
 	t.Run("records GitHub refusals and allows another attempt", func(t *testing.T) {
 		id := f.branch(t)
 		f.pulls.reject = apperr.ProviderDenied
-		if result, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login"); err != nil || errorCode(result) != "failed:github_denied" {
+		if result, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login", "Summary of changes"); err != nil || errorCode(result) != "failed:github_denied" {
 			t.Fatalf("open = %+v, %v", result, err)
 		}
 		f.pulls.reject = nil
@@ -682,7 +709,7 @@ func TestMergeServiceDisposable(t *testing.T) {
 	t.Run("a lost open response is confirmed by reading GitHub", func(t *testing.T) {
 		id := f.branch(t)
 		f.pulls.loseResponse = true
-		if result, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login"); err != nil || result.Action.Status != "unknown" {
+		if result, _, err := f.service.Open(f.ctx, f.member.id, id, uuid.New(), "Login", "Summary of changes"); err != nil || result.Action.Status != "unknown" {
 			t.Fatalf("lost = %+v, %v", result, err)
 		}
 		if view := f.view(t, id); view.Action.Status != "succeeded" || view.Branch.PullRequest == nil || f.pulls.creates != 1 {
@@ -717,17 +744,19 @@ func TestMergeServiceDisposable(t *testing.T) {
 		id := f.branch(t)
 		f.open(t, id)
 		key := uuid.New()
-		first, fresh, err := f.service.Merge(f.ctx, f.member.id, id, key, "merge", headSHA)
+		first, fresh, err := f.service.Merge(f.ctx, f.member.id, id, key, "merge", headSHA, "Merge login", "Summary of changes")
 		if err != nil || !fresh {
 			t.Fatal(err)
 		}
-		again, fresh, err := f.service.Merge(f.ctx, f.member.id, id, key, "merge", headSHA)
+		again, fresh, err := f.service.Merge(f.ctx, f.member.id, id, key, "merge", headSHA, "Merge login", "Summary of changes")
 		if err != nil || fresh || again.Action.ID != first.Action.ID || f.pulls.merges != 1 {
 			t.Fatalf("replay = %+v, %v", again, err)
 		}
-		_, _, err = f.service.Merge(f.ctx, f.member.id, id, key, "squash", headSHA)
+		_, _, err = f.service.Merge(f.ctx, f.member.id, id, key, "squash", headSHA, "Merge login", "Summary of changes")
 		wantCode(t, err, "idempotency_mismatch")
-		if _, _, err = f.service.Merge(f.ctx, f.owner.id, id, key, "merge", headSHA); !errors.Is(err, apperr.ErrNotFound) {
+		_, _, err = f.service.Merge(f.ctx, f.member.id, id, key, "merge", headSHA, "Merge login", "Different message")
+		wantCode(t, err, "idempotency_mismatch")
+		if _, _, err = f.service.Merge(f.ctx, f.owner.id, id, key, "merge", headSHA, "Merge login", "Summary of changes"); !errors.Is(err, apperr.ErrNotFound) {
 			t.Fatal("another user's key", err)
 		}
 
@@ -925,7 +954,7 @@ func TestMergeServiceDisposable(t *testing.T) {
 		if view := f.view(t, id); view.Mergeability != "clean" || view.HeadSHA != nextSHA || view.Branch.PullRequest.Number != second {
 			t.Fatalf("second view = %+v", view)
 		}
-		result, _, err := f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "merge", nextSHA)
+		result, _, err := f.service.Merge(f.ctx, f.member.id, id, uuid.New(), "merge", nextSHA, "Merge login again", "Summary of new commits")
 		if err != nil || result.Action.Status != "succeeded" || result.Branch.PullRequest.Number != second || result.Branch.PullRequest.State != "merged" {
 			t.Fatalf("second merge = %+v, %v", result, err)
 		}
@@ -993,20 +1022,21 @@ func TestMergeServiceDisposable(t *testing.T) {
 
 	t.Run("HTTP", func(t *testing.T) {
 		id := f.branch(t)
-		f.member.t, f.viewer.t, f.outsider.t = t, t, t
+		f.owner.t, f.member.t, f.viewer.t, f.outsider.t = t, t, t, t
 		base := "branches/" + id.String()
-		opening, merging := `{"title":"REF-001 Login"}`, `{"method":"merge","head_sha":"`+headSHA+`"}`
+		opening := `{"title":"REF-001 Login","body":"Task: REF-001\n\nSummary of changes"}`
+		merging := `{"method":"merge","head_sha":"` + headSHA + `","commit_title":"REF-001 Login (#1)","commit_message":"Task: REF-001\n\nSummary of changes"}`
 		const header = "Idempotency-Key"
 
 		for _, key := range []string{"", "not-a-uuid", uuid.Nil.String(), strings.ToUpper("0a9b8c7d-0000-4000-8000-00000000000a")} {
 			f.member.call("POST", base+"/pull-request", opening, 400, header, key)
 			f.member.call("POST", base+"/merge", merging, 400, header, key)
 		}
-		for _, body := range []string{``, `{}`, `null`, `[]`, `{"title":null}`, `{"title":7}`, `{"title":"a","draft":"yes"}`, `{"Title":"a"}`, `{"title":"  "}`, `{"title":"a\nb"}`, `{"title":"` + strings.Repeat("a", 257) + `"}`} {
-			f.member.call("POST", base+"/pull-request", body, 400, header, uuid.NewString())
+		for _, body := range []string{``, `{}`, `null`, `[]`, `{"title":null}`, `{"title":7}`, `{"title":"a"}`, `{"title":"a","body":" "}`, `{"title":"a","body":"b","draft":"yes"}`, `{"Title":"a","body":"b"}`, `{"title":"  ","body":"b"}`, `{"title":"a\nb","body":"b"}`, `{"title":"` + strings.Repeat("a", 257) + `","body":"b"}`, `{"title":"a","body":"` + strings.Repeat("a", 4001) + `"}`} {
+			f.owner.call("POST", base+"/pull-request", body, 400, header, uuid.NewString())
 		}
-		for _, body := range []string{`{}`, `{"method":"merge"}`, `{"method":"merge","head_sha":"main"}`, `{"method":"fast","head_sha":"` + headSHA + `"}`, `{"method":"merge","head_sha":"` + headSHA + `","force":"yes"}`} {
-			f.member.call("POST", base+"/merge", body, 400, header, uuid.NewString())
+		for _, body := range []string{`{}`, `{"method":"merge"}`, `{"method":"merge","head_sha":"` + headSHA + `"}`, `{"method":"merge","head_sha":"` + headSHA + `","commit_title":"Title"}`, `{"method":"merge","head_sha":"` + headSHA + `","commit_title":" ","commit_message":"Msg"}`, `{"method":"rebase","head_sha":"` + headSHA + `","commit_title":"Title"}`, `{"method":"rebase","head_sha":"` + headSHA + `","commit_message":"Msg"}`, `{"method":"rebase","head_sha":"` + headSHA + `","commit_title":""}`, `{"method":"merge","head_sha":"main","commit_title":"Title","commit_message":"Msg"}`, `{"method":"fast","head_sha":"` + headSHA + `","commit_title":"Title","commit_message":"Msg"}`, `{"method":"merge","head_sha":"` + headSHA + `","commit_title":"Title","commit_message":"Msg","force":"yes"}`} {
+			f.owner.call("POST", base+"/merge", body, 400, header, uuid.NewString())
 		}
 		f.member.call("GET", base+"/merge?changes=maybe", "", 400)
 		f.member.call("GET", "branches/not-an-id/merge", "", 400)

@@ -18,9 +18,9 @@ const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',re
 const pull:Pull={number:7,state:'open',head_sha:head,html_url:'https://github.com/acme/api/pull/7',merged_at:null,merged_by:null};
 const merged:Pull={...pull,state:'merged',merged_at:'2026-12-21T00:00:00Z',merged_by:'user'};
 const changes={commits:[{sha:head,title:'<b>Add</b> login',author:'alice'}],files:[{path:'src/login.ts',status:'added',additions:3,deletions:1}],total_commits:1,total_files:1,files_truncated:false};
-const none:View={branch,action:null,head_sha:head,mergeability:'none',methods:[],changes,checks:null};
+const none:View={branch,action:null,head_sha:head,mergeability:'none',methods:[],changes,checks:null,pull_request_title:null};
 const passed:Checks={state:'passed',denied:false,total:1,items:[{name:'build',state:'passed',url:null,provider:null}]};
-const open:View={branch:{...branch,pull_request:pull},action:null,head_sha:head,mergeability:'clean',methods:['squash','rebase'],changes,checks:passed};
+const open:View={branch:{...branch,pull_request:pull},action:null,head_sha:head,mergeability:'clean',methods:['squash','rebase'],changes,checks:passed,pull_request_title:'REF-024 Fix login'};
 const result=(kind:'open_pr'|'merge',status:'succeeded'|'failed'|'unknown',pullRequest:Pull|null,error_code:string|null=null):Result=>({action:{id:'action',kind,status,error_code},branch:{...branch,pull_request:pullRequest}});
 const task={id:'task',display_id:'REF-024',title:'Fix login',status:'review'} as unknown as Task;
 const profile={user:{id:'user'},csrf_token:'csrf'} as Profile;
@@ -69,21 +69,35 @@ it('has nothing to open without commits',async()=>{
   expect(screen.queryByRole('button',{name:'Open pull request'})).toBeNull();
 });
 
-it('opens a pull request with an editable title and shows commit text literally',async()=>{
+it('opens a pull request with an editable title and description and shows commit text literally',async()=>{
   await show(none);
   expect(screen.getByText('<b>Add</b> login')).toBeTruthy();
   const title=screen.getByLabelText<HTMLInputElement>('Pull request title');
+  const body=screen.getByLabelText<HTMLTextAreaElement>('Pull request description');
   expect(title.value).toBe('REF-024 Fix login');
+  expect(body.value).toContain('Task: REF-024');
+  expect(body.value).toContain('Branch: fix/024-login -> main');
+  expect(body.value).toContain('- <b>Add</b> login');
+  expect(body.value).toContain('- src/login.ts (+3, -1)');
   fireEvent.change(title,{target:{value:'  '}});
   expect(button('Open pull request').disabled).toBe(true);
   fireEvent.change(title,{target:{value:'REF-024 Login'}});
+  fireEvent.change(body,{target:{value:'   '}});
+  expect(button('Open pull request').disabled).toBe(true);
+  fireEvent.change(body,{target:{value:'Summary of login fix'}});
   posts=[{status:201,body:result('open_pr','succeeded',pull)}];views=[{body:open}];
   await click('Open pull request',2);
   expect(calls('POST')).toHaveLength(1);
   expect(calls('POST')[0][0]).toBe('/api/v1/branches/branch/pull-request');
-  expect(calls('POST')[0][1]?.body).toBe('{"title":"REF-024 Login"}');
+  expect(JSON.parse(String(calls('POST')[0][1]?.body))).toEqual({title:'REF-024 Login',body:'Summary of login fix'});
   expect(callbacks.onChanged).toHaveBeenCalled();
   expect(button('Merge into main').disabled).toBe(false);
+});
+
+it('drafts an English pull request title from the branch slug when the task title is non-English',async()=>{
+  await show(none,{task:{...task,task_type:'feature',title:'เพิ่มหน้าล็อกอิน'},branch:{...branch,branch_name:'feature/024-google-login'}});
+  expect(screen.getByLabelText<HTMLInputElement>('Pull request title').value).toBe('feat: REF-024 Google login');
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Pull request description').value).toContain('Task: REF-024');
 });
 
 it.each([
@@ -144,20 +158,47 @@ it('offers no commands or links with unsafe values',async()=>{
   expect(screen.queryByRole('link')).toBeNull();
 });
 
-it('merges the reviewed head with an allowed method and offers Done',async()=>{
+it('merges the reviewed head with an allowed method, commit message and offers Done',async()=>{
   await show(open,{remaining:2});
   const methods=within(screen.getByRole('radiogroup',{name:'Merge method'})).getAllByRole<HTMLInputElement>('radio');
   expect(methods.map(method=>method.value)).toEqual(['squash','rebase']);
   expect(methods.map(method=>method.checked)).toEqual([true,false]);
+  const commitTitle=screen.getByLabelText<HTMLInputElement>('Merge commit title');
+  const commitMessage=screen.getByLabelText<HTMLTextAreaElement>('Merge commit message');
+  expect(commitTitle.value).toBe('REF-024 Fix login (#7)');
+  expect(commitMessage.value).toContain('Summary of changes (1 commit, 1 file):');
+  fireEvent.change(commitTitle,{target:{value:'  '}});
+  expect(button('Merge into main').disabled).toBe(true);
+  fireEvent.change(commitTitle,{target:{value:'REF-024 Fix login (#7)'}});
+  fireEvent.change(commitMessage,{target:{value:'  '}});
+  expect(button('Merge into main').disabled).toBe(true);
+  fireEvent.change(commitMessage,{target:{value:'Task: REF-024\n\nMerged login fix'}});
   posts=[{body:result('merge','succeeded',merged)}];
   await click('Merge into main',2);
   expect(calls('POST')).toHaveLength(1);
-  expect(JSON.parse(String(calls('POST')[0][1]?.body))).toEqual({method:'squash',head_sha:head});
+  expect(JSON.parse(String(calls('POST')[0][1]?.body))).toEqual({method:'squash',head_sha:head,commit_title:'REF-024 Fix login (#7)',commit_message:'Task: REF-024\n\nMerged login fix'});
   expect(screen.getByText('Merged into main.')).toBeTruthy();
   expect(screen.getByText('2 other branches of this task have not been merged.')).toBeTruthy();
   expect(callbacks.onDone).not.toHaveBeenCalled();
   await click('Move task to Completed');
   expect(callbacks.onDone).toHaveBeenCalledOnce();
+});
+
+it('hides merge commit fields for rebase, preserves edits when switching back, and omits them from rebase requests',async()=>{
+  await show(open);
+  fireEvent.change(screen.getByLabelText('Merge commit message'),{target:{value:'Custom English merge summary'}});
+  const rebase=screen.getByRole<HTMLInputElement>('radio',{name:/Rebase commits/});
+  fireEvent.click(rebase);
+  expect(screen.queryByLabelText('Merge commit title')).toBeNull();
+  expect(screen.queryByLabelText('Merge commit message')).toBeNull();
+  expect(screen.getByText(/does not use a merge commit message/)).toBeTruthy();
+  const squash=screen.getByRole<HTMLInputElement>('radio',{name:/Squash into one commit/});
+  fireEvent.click(squash);
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Merge commit message').value).toBe('Custom English merge summary');
+  fireEvent.click(rebase);
+  posts=[{body:result('merge','succeeded',merged)}];
+  await click('Merge into main');
+  expect(JSON.parse(String(calls('POST')[0][1]?.body))).toEqual({method:'rebase',head_sha:head});
 });
 
 it('offers to delete a merged branch only to writers and only once',async()=>{

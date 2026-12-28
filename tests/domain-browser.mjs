@@ -173,6 +173,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await evaluate(`(${button('Merge')}).focus();true`);
     await press('Enter',13,'\r');
     await waitFor('document.querySelector("#pull-request-title")?.value.endsWith("Browser domain updated")');
+    await waitFor('document.querySelector("#pull-request-body")?.value.includes("Summary of changes")');
     assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must enter the merge dialog');
     await shot('merge-open-pull-request');
     await press('Escape',27);
@@ -182,6 +183,8 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await click('Open pull request');
     await dialogSays('There are no conflicts with main.');
     await dialogSays('CI passed.');
+    await waitFor('document.querySelector("#merge-commit-title")?.value.includes("Browser domain updated")');
+    await waitFor('document.querySelector("#merge-commit-message")?.value.includes("Summary of changes")');
     assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must stay in the dialog when its content changes');
     assert.equal(pullPosts.length,1);
     await shot('merge-clean');

@@ -105,7 +105,7 @@ it('explains a denial by GitHub with the approval page',async()=>{
 const fresh:BranchOperation={...branch,pull_request:null};
 const moved='2'.repeat(40);
 const changes=(total:number):NonNullable<MergeView['changes']>=>({commits:total?[{sha:head,title:'Add login',author:'alice'}]:[],files:[],total_commits:total,total_files:0,files_truncated:false});
-const view=(edit:Partial<MergeView>={}):Reply=>({body:{branch:fresh,action:null,head_sha:head,mergeability:'none',methods:[],changes:changes(2),checks:null,...edit} satisfies MergeView});
+const view=(edit:Partial<MergeView>={}):Reply=>({body:{branch:fresh,action:null,head_sha:head,mergeability:'none',methods:[],changes:changes(2),checks:null,pull_request_title:null,...edit} satisfies MergeView});
 const settle=()=>waitFor(()=>expect(document.querySelector('.loading-state')).toBeNull());
 const button=()=>screen.queryByRole<HTMLButtonElement>('button',{name:'Delete branch'});
 const field=()=>screen.getByLabelText<HTMLInputElement>('Enter the branch name to confirm');
