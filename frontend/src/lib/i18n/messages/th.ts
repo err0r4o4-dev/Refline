@@ -7,7 +7,6 @@ export const th:Record<MessageKey,string>={
   'theme.switch':'สลับระหว่างโหมดสว่างและโหมดมืด',
   'nav.group.workspace':'พื้นที่ทำงาน',
   'nav.group.development':'การพัฒนา',
-  'nav.group.configuration':'การตั้งค่า',
   'nav.overview':'ภาพรวม',
   'nav.myTasks':'งานของฉัน',
   'nav.board':'บอร์ดโปรเจกต์',

@@ -2,7 +2,7 @@ import { expect,it } from 'vitest';
 import type { Repository } from '../auth/api';
 import type { BranchOperation } from '../branches/branch-operation';
 import type { Task } from '../tasks/task-model';
-import { lanePath,mapRows,type MapScope } from './map-rows';
+import { lanePath,laneSpans,mapRows,type MapScope } from './map-rows';
 
 const now=Date.parse('2026-12-28T12:00:00Z');
 const repo={id:'repo',default_branch:'main'} as Repository;
@@ -27,6 +27,14 @@ it('lists live branches newest first, including multiple branches of one task',(
 it('omits unconfirmed creations, deletions and branches of unloaded repositories',()=>{
   const hidden=[branch({status:'pending'}),branch({status:'failed'}),branch({status:'unknown'}),branch({status:'conflict'}),branch({deleted_at:'2026-12-21'}),branch({repository_id:'missing',base_branch:'other'})];
   expect(map(hidden)).toEqual({groups:[],rows:[],more:0});
+});
+
+it('keeps a merge after its branch is deleted, but no unmerged deletion',()=>{
+  const deleted_at='2026-12-25T12:00:00Z';
+  const kept=branch({id:'kept',deleted_at,pull_request:merged});
+  const gone=[branch({deleted_at}),branch({deleted_at,pull_request:pull('closed')}),branch({deleted_at,pull_request:pull('merged','2026-12-13T12:00:00Z')})];
+  expect(map([kept,...gone]).rows.map(row=>[row.branch.id,row.end!==null])).toEqual([['kept',true]]);
+  expect(map([kept,...gone],'open').rows).toEqual([]);
 });
 
 it('includes non-default bases and leaves out old or undated merges',()=>{
@@ -62,7 +70,7 @@ it('shows task-level CI on the newest merged row without coloring an unverified 
   expect(map([older,newer]).rows.map(row=>row.state)).toEqual([
     {tone:'merged',key:'branchState.taskFailed'},{tone:'merged',key:'branchState.merged'},
   ]);
-  expect(map([older,{...newer,deleted_at:'2026-12-26'}]).rows.map(row=>row.state.tone)).toEqual(['merged']);
+  expect(map([older,{...newer,deleted_at:'2026-12-26'}]).rows.map(row=>row.state.key)).toEqual(['branchState.taskFailed','branchState.merged']);
 });
 
 it('uses branch-level failed styling only when the matching merged branch is the sole CI source',()=>{
@@ -91,3 +99,36 @@ it.each([
   [{start:1,end:1,clipped:false},'M178 36V56Q178 67 189 67H189Q200 67 200 56V36'],
   [{start:1,end:null,clipped:false},'M185 36V56Q185 67 196 67H200'],
 ] as const)('draws %o inside a 208px track',(row,path)=>expect(lanePath(row,0,208)).toBe(path));
+
+type Lane=Parameters<typeof laneSpans>[0][number];
+const open=(start:number):Lane=>({start,end:null,clipped:false}),back=(start:number,end:number):Lane=>({start,end,clipped:false});
+// The x of every vertical line between the base line and a row.
+const verticals=(rows:Lane[],width:number)=>laneSpans(rows,width).flatMap(({begin,finish},index)=>[...(rows[index].clipped?[]:[begin]),...(rows[index].end===null?[]:[finish])]).sort((a,b)=>a-b);
+const gaps=(values:number[])=>values.slice(1).map((value,index)=>value-values[index]);
+
+it.each([
+  ['branches created together',[open(.5),open(.5),open(.5)]],
+  ['branches created today',[open(1),open(1),open(.99)]],
+  ['branches merged together',[back(.6,.8),back(.5,.8),back(.4,.8)]],
+  ['a branch created when another is merged',[open(.5),back(.2,.5)]],
+  ['branches created at the left edge',[open(.01),open(.01),open(0)]],
+  ['twelve branches of one day',Array.from({length:12},()=>open(1))],
+] as const)('keeps the lines apart for %s',(_,rows)=>{
+  const xs=verticals([...rows],548);
+  expect(Math.min(...gaps(xs))).toBeGreaterThanOrEqual(8);
+  expect(xs[0]).toBeGreaterThanOrEqual(0);
+  expect(xs.at(-1)).toBeLessThanOrEqual(540);
+});
+
+it('starts an older branch to the left of a newer one and leaves separate dates in place',()=>{
+  const [newer,older]=laneSpans([open(.5),open(.5)],208);
+  expect([newer.begin,older.begin]).toEqual([100,92]);
+  expect(laneSpans([open(.75),back(.25,.5)],208)).toEqual([{begin:150,finish:200},{begin:50,finish:100}]);
+});
+
+it('stays inside a track that is too narrow for the full distance',()=>{
+  const xs=verticals(Array.from({length:12},()=>open(1)),60);
+  expect(xs[0]).toBeGreaterThanOrEqual(0);
+  expect(xs.at(-1)).toBeLessThanOrEqual(52);
+  expect(Math.min(...gaps(xs))).toBeGreaterThan(0);
+});

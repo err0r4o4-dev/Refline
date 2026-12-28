@@ -7,6 +7,7 @@ import { LoadMore } from '@/components/load-more';
 import { Icon } from '@/components/icon';
 import { RequestError } from '@/components/request-error';
 import { useT } from '@/lib/i18n/provider';
+import { useActive } from '@/lib/use-active';
 import { usePages } from '@/lib/use-pages';
 import { ActivityItem } from '../activity/activity-feed';
 import type { Activity,Member,PanelProps,Repository } from '../auth/api';
@@ -28,9 +29,11 @@ export function OverviewPanel(props:PanelProps) {
   const base=`workspaces/${workspaceId}`;
   const [scope,setScope]=useState<MapScope>('recent');
   const [openedAt]=useState(Date.now);
-  const tasks=usePages<Task>(['tasks',profile.user.id,workspaceId,'overview'],`${base}/tasks?limit=100`);
+  // The same pace as the board. It stops while nobody uses the page.
+  const refresh=useActive()&&30_000;
+  const tasks=usePages<Task>(['tasks',profile.user.id,workspaceId,'overview'],`${base}/tasks?limit=100`,true,refresh);
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`${base}/repositories`);
-  const branches=useWorkspaceBranches(workspaceId,profile.user.id);
+  const branches=useWorkspaceBranches(workspaceId,profile.user.id,refresh);
   useFirstCommits({...props,branches:branches.items});
   const activity=usePages<Activity>(['activity',profile.user.id,workspaceId,''],`${base}/activity`);
   const members=usePages<Member>(['members',profile.user.id,workspaceId],`${base}/members`);

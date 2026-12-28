@@ -207,6 +207,23 @@ it('looks for the first commit from Overview, but not for a viewer',async()=>{
   expect(checks()).toBe(after);
 });
 
+it('shows a new pull request on Overview without a reload',async()=>{
+  tasks=[task({status:'in_progress',merge_checks:null})];branches=[{...branch,has_commits:true}];
+  render(<QueryClientProvider client={new QueryClient()}><OverviewPanel {...props} role="viewer"/></QueryClientProvider>);
+  await wait(0);await wait(0);
+  expect(screen.getByText('Has commits')).toBeTruthy();
+  branches=[{...branch,has_commits:true,pull_request:{number:7,state:'open',merged_at:null}}];
+  tasks=[task({status:'merged',merge_checks:null})];
+  await wait(31_000);
+  expect(screen.getByText('PR #7 open')).toBeTruthy();
+  expect(screen.getByRole('link',{name:'Merged 1'})).toBeTruthy();
+  // Without input for five minutes the page stops asking.
+  await wait(300_000);
+  const idle=lists();
+  await wait(120_000);
+  expect(lists()).toBe(idle);
+});
+
 it('stops the check while the page is hidden or in use',async()=>{
   await start();
   visibility='hidden';

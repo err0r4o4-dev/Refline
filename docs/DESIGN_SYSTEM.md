@@ -73,7 +73,7 @@ The desktop shell has a collapsible sidebar, workspace breadcrumb, topbar, board
 - The desktop sidebar is 204px wide or 56px as a rail. Keep its saved choice when opening another workspace page. At 1280px and above, show task details beside the board. Use the responsive detail dialog below that width, with an explicit full-view action.
 - Reserve the accent for primary actions, the selected item and link arrows. Active navigation, toggles and filters use neutral surfaces.
 - The workspace list opens with the last opened workspace, followed by invitations and all workspaces. The list offers search and a grid/list toggle.
-- Group navigation into Workspace (Overview, My tasks, Project board, Activity) and Development (Branches, Members). Anchor Settings and the profile at the bottom of the sidebar. Manage repositories from Settings under Integrations.
+- Group navigation into Workspace (Overview, My tasks, Project board, Activity) and Development (Branches, Members, Settings). Anchor the profile at the bottom of the sidebar. Manage repositories from Settings under Integrations.
 - Show the repository select on task pages and Branches only. The topbar button switches between light and dark; Settings offers Light, Dark and System.
 - Group My tasks into Overdue, Today, Upcoming, No due date and Completed. Show counts that cover only loaded pages with a plus sign.
 - Do not show controls or figures that the API cannot back.
@@ -89,7 +89,7 @@ The desktop shell has a collapsible sidebar, workspace breadcrumb, topbar, board
 - The Git Branch section presents base selection, proposed name, optional simple branch diagram, regenerate and create actions.
 - Board/List/Archived switch, filters and New task remain discoverable.
 - Show the repository selector in task and branch views for legacy workspaces with multiple associations. Settings > Integrations shows the bound repository and its connection status, with reconnection when needed.
-- Overview shows status counts, the Branch Map, Needs attention and Recent activity. The map flags incomplete lists and lets the user load more repository data. An aggregate CI result stays labeled as a task result when several branches could be its source. Branches opens to the groups Needs a check, Open, Merged and Deleted.
+- Overview shows status counts, the Branch Map, Needs attention and Recent activity. The map keeps a merge for 14 days, also after its branch is deleted, and hides unmerged work that was deleted. Vertical lines stay 8px apart, so a line can sit slightly beside its exact date. Status counts and the map refresh every 30 seconds while the page is in use. The map flags incomplete lists and lets the user load more repository data. An aggregate CI result stays labeled as a task result when several branches could be its source. Branches opens to the groups Needs a check, Open, Merged and Deleted.
 
 ## Popup input rules
 

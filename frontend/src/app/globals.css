@@ -508,10 +508,8 @@ code { font-family: var(--mono); }
 .dialog-close { position: absolute; top: 14px; right: 14px; }
 .workspace-dialog > h2 { padding-right: 40px; }
 .sidebar-nav { flex: 1 0 auto; display: flex; flex-direction: column; }
-.sidebar-nav > [data-group='Configuration'] { margin-top: auto; }
-.sidebar-nav > [data-group='Configuration'] .sidebar-label { display: none; }
 .sidebar-profile { margin-top: 0; }
-/* The lines fill what is left above Settings and never add height. */
+/* The lines fill what is left above the profile and never add height. */
 .sidebar-lines { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; pointer-events: none; mask-image: linear-gradient(transparent, #000 55%); }
 .sidebar-lines svg { position: absolute; bottom: 0; left: -2px; width: 184px; height: 300px; fill: none; stroke: var(--text-muted); stroke-width: 2; stroke-linecap: round; }
 .sidebar-lines g { opacity: .34; }

@@ -6,7 +6,6 @@ export const en={
   'theme.switch':'Switch between light and dark',
   'nav.group.workspace':'Workspace',
   'nav.group.development':'Development',
-  'nav.group.configuration':'Configuration',
   'nav.overview':'Overview',
   'nav.myTasks':'My tasks',
   'nav.board':'Project board',

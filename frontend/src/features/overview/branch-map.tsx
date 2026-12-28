@@ -5,7 +5,7 @@ import { useEffect,useRef,useState } from 'react';
 import { useLocale,useT } from '@/lib/i18n/provider';
 import { BranchGlyph } from '../branches/branch-drawing';
 import { formatTimestamp } from '../tasks/task-model';
-import { dayMs,laneEnd,lanePath,mapDays,type BranchMapData,type MapRow } from './map-rows';
+import { dayMs,lanePath,laneSpans,mapDays,type BranchMapData,type MapRow } from './map-rows';
 
 export function BranchMap({data,incomplete,repositoriesIncomplete,workspaceId,now}:{data:BranchMapData;incomplete:boolean;repositoriesIncomplete:boolean;workspaceId:string;now:number}) {
   const t=useT();
@@ -43,7 +43,8 @@ function BranchTimeline({rows,label,showMobileLabel,base,now}:{rows:MapRow[];lab
   const tickCount=Math.floor((mapDays-1)/tickStep);
   const ticks=Array.from({length:tickCount+1},(_,index)=>(tickCount-index)*tickStep);
   const height=48+38*rows.length;
-  const lanes=rows.map((row,index)=>({row,path:lanePath(row,index,width),x:laneEnd(row,width),y:row.end===null?67+38*index:36}));
+  const spans=laneSpans(rows,width);
+  const lanes=rows.map((row,index)=>({row,path:lanePath(row,index,width,spans[index]),x:spans[index].finish,y:row.end===null?67+38*index:36}));
 
   return <div className="branch-map">
       {showMobileLabel&&<code className="map-base-mobile" aria-hidden="true">{label}</code>}

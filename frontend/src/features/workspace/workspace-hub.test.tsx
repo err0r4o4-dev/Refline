@@ -71,6 +71,9 @@ it('groups navigation, marks the current page and collapses the sidebar',async()
   mount();
   const nav=await screen.findByRole('navigation',{name:'Workspace'});
   expect(within(nav).getAllByRole('link').map(link=>link.textContent)).toEqual(['Overview','My tasks','Project board','Activity','Branches','Members','Settings']);
+  expect(within(within(nav).getByRole('group',{name:'Workspace'})).getAllByRole('link').map(link=>link.textContent)).toEqual(['Overview','My tasks','Project board','Activity']);
+  expect(within(within(nav).getByRole('group',{name:'Development'})).getAllByRole('link').map(link=>link.textContent)).toEqual(['Branches','Members','Settings']);
+  expect(within(nav).queryByRole('group',{name:'Configuration'})).toBeNull();
   expect(isSection('repositories')).toBe(false);
   expect(within(nav).getByRole('link',{name:'Project board'}).getAttribute('aria-current')).toBe('page');
   expect(screen.getByRole('heading',{level:1,name:'Project board'})).toBeTruthy();

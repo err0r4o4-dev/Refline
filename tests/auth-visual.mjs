@@ -521,6 +521,7 @@ try {
         assert.deepEqual(await evaluate('[...document.querySelectorAll(".map-list[aria-label=\'Base: develop\'] .map-state")].map(state=>[state.dataset.tone,state.textContent]).sort()'),[['branch','No commits yet'],['branch','No commits yet'],['open','Has commits']]);
         if(width===1280)await waitFor('document.querySelectorAll(".branch-map .map-lines").length===2');
         else assert(await evaluate('[...document.querySelectorAll(".map-base-mobile")].some(label=>label.textContent==="develop" && label.getBoundingClientRect().height>0)'));
+        if(width===1280)assert.equal(await evaluate('new Set([...document.querySelectorAll(".branch-map")].at(-1).querySelectorAll(".map-halo").values().map(path=>path.getAttribute("d").split(" ")[0])).size'),3);
         await screenshot(`overview-main-develop-${width}`);
       }
       console.log('PASS default Overview draws one main branch and three develop branches at 1280/390/360 CSS pixels');
