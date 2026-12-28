@@ -126,6 +126,25 @@ func (q *Queries) ClaimDueMerges(ctx context.Context, arg ClaimDueMergesParams) 
 	return items, nil
 }
 
+const clearBranchWork = `-- name: ClearBranchWork :exec
+UPDATE branches b SET work_sha = NULL FROM (
+    SELECT o.id FROM branches o WHERE o.workspace_id = $1 AND o.id = $2
+    AND o.deleted_at IS NULL AND o.merged_at IS NULL AND o.work_sha = $3::text FOR UPDATE SKIP LOCKED
+) free WHERE b.id = free.id
+`
+
+type ClearBranchWorkParams struct {
+	WorkspaceID uuid.UUID
+	ID          uuid.UUID
+	WorkSha     string
+}
+
+// Forgets work that is no longer on the branch, unless newer work was stored. Skips a locked branch like MarkBranchCommits.
+func (q *Queries) ClearBranchWork(ctx context.Context, arg ClearBranchWorkParams) error {
+	_, err := q.db.Exec(ctx, clearBranchWork, arg.WorkspaceID, arg.ID, arg.WorkSha)
+	return err
+}
+
 const clearMergeMoves = `-- name: ClearMergeMoves :execrows
 UPDATE pull_requests p SET merge_move_pending = false FROM branches b
 WHERE b.workspace_id = p.workspace_id AND b.id = p.branch_id AND p.merge_move_pending

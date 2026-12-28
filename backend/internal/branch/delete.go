@@ -192,7 +192,7 @@ func (s *MergeService) Delete(ctx context.Context, actor, id, key uuid.UUID, hea
 		return result, false, err
 	}
 	o := s.deleteRef(ctx, b, expected, moved)
-	o.deletedSHA = expected
+	o.deletedSHA, o.landed = expected, confirmName == ""
 	return s.conclude(ctx, actor, b, action, o)
 }
 

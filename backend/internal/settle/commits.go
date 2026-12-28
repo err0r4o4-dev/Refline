@@ -21,6 +21,10 @@ const (
 	maxBranches = 5
 	// commitsReadTimeout is short, because the reads follow those of CI within the same request.
 	commitsReadTimeout = 4 * time.Second
+	// minRead is the least time in which it is worth claiming branches.
+	minRead = time.Second
+	// storeTime stays free at the end of the request to store the results.
+	storeTime = time.Second
 )
 
 // CommitsProvider reads a branch and compares commits.
@@ -47,6 +51,7 @@ type comparison struct {
 	head   string // Empty when GitHub has no such branch.
 	ahead  bool   // The branch has commits that its base does not have.
 	landed bool   // The base has the newest work that Refline saw on the branch.
+	moved  bool   // The branch no longer has that work, and neither does the base.
 	err    error
 }
 
@@ -69,16 +74,17 @@ func (s *Service) compare(ctx context.Context, target repository.BranchTarget, r
 	if !row.WorkSha.Valid || row.MergedAt.Valid {
 		return result
 	}
-	missing := false
+	missing, gone := false, false
 	if head != row.WorkSha.String {
 		missing, err = hasCommits(row.WorkSha.String)
 		if errors.Is(err, apperr.ProviderNotFound) {
 			// The commit or the base branch is gone, which proves no merge.
-			missing, err = true, nil
+			missing, gone, err = true, true, nil
 		}
 		result.err = err
 	}
 	result.landed = result.err == nil && !missing
+	result.moved = result.err == nil && missing && !gone && head != ""
 	return result
 }
 
@@ -99,23 +105,32 @@ func (s *Service) observe(ctx context.Context, actor, workspace uuid.UUID) (bool
 	if err != nil {
 		return false, err
 	}
-	reading, cancel := context.WithTimeout(ctx, commitsReadTimeout)
-	defer cancel()
+	var reading context.Context
 	var failed error
 	changed, left := false, maxBranches
 	for _, id := range repositories {
-		if left == 0 || reading.Err() != nil {
+		if left == 0 || (reading != nil && reading.Err() != nil) {
 			break
 		}
 		// Access comes first, so that a member without it does not delay the check for others.
 		target, err := s.access.BranchTarget(ctx, actor, workspace, id, true)
+		if reading == nil {
+			// The first access check can be slow and must not use up the time for the reads.
+			deadline := time.Now().Add(commitsReadTimeout)
+			if end, ok := ctx.Deadline(); ok && end.Add(-storeTime).Before(deadline) {
+				deadline = end.Add(-storeTime)
+			}
+			var cancel context.CancelFunc
+			reading, cancel = context.WithDeadline(ctx, deadline)
+			defer cancel()
+		}
 		if skipped(err) {
 			continue
 		}
 		if err != nil {
 			return changed, err
 		}
-		if reading.Err() != nil {
+		if deadline, _ := reading.Deadline(); time.Until(deadline) < minRead {
 			// A claim without time to read would only hide the branches from others.
 			break
 		}
@@ -152,18 +167,24 @@ func (s *Service) apply(ctx, reading context.Context, actor, workspace uuid.UUID
 		}
 		return false, s.q.SetBranchWork(ctx, sqlc.SetBranchWorkParams{WorkspaceID: workspace, ID: row.ID, WorkSha: result.head})
 	}
+	if result.moved {
+		// The work can still reach the base through another branch, which is no merge of this one.
+		return false, s.q.ClearBranchWork(ctx, sqlc.ClearBranchWorkParams{WorkspaceID: workspace, ID: row.ID, WorkSha: row.WorkSha.String})
+	}
 	changed := false
 	if result.landed {
 		found, err := s.branches.FindMerge(reading, actor, row.ID)
 		if err != nil {
 			return false, s.unanswered(reading, row.ID, err)
 		}
+		recorded := found
 		if found {
 			changed, err = s.applyMerge(ctx, workspace, row.TaskID, true)
 		} else {
-			changed, err = s.merge(ctx, workspace, row)
+			changed, recorded, err = s.merge(ctx, workspace, row)
 		}
-		if err != nil {
+		if err != nil || !recorded {
+			// A deletion stored before the merge would hide the merge for good, so it waits for the next check.
 			return changed, err
 		}
 	}
@@ -183,7 +204,12 @@ func (s *Service) unanswered(ctx context.Context, branch uuid.UUID, err error) e
 	if !unread(ctx, err) {
 		return err
 	}
-	s.logger.Warn("branch not compared", "branch", branch, "error_class", middleware.ErrorClass(err))
+	class := middleware.ErrorClass(err)
+	var conflict *apperr.Conflict
+	if errors.As(err, &conflict) {
+		class = conflict.Code
+	}
+	s.logger.Warn("branch not compared", "branch", branch, "error_class", class)
 	return nil
 }
 
@@ -193,17 +219,20 @@ func (s *Service) applyMerge(ctx context.Context, workspace, taskID uuid.UUID, c
 	return changed || moved, err
 }
 
-// merge records a merge without a pull request and moves the task when all of its branches are merged.
-func (s *Service) merge(ctx context.Context, workspace uuid.UUID, row sqlc.ClaimDueBranchesRow) (bool, error) {
-	return s.evaluate(ctx, workspace, row.TaskID, func(q *sqlc.Queries) (step, error) {
+// merge records a merge without a pull request and moves the task when all of its branches are merged. It also reports
+// whether the merge was recorded, because a locked branch is skipped.
+func (s *Service) merge(ctx context.Context, workspace uuid.UUID, row sqlc.ClaimDueBranchesRow) (changed, recorded bool, err error) {
+	changed, err = s.evaluate(ctx, workspace, row.TaskID, func(q *sqlc.Queries) (step, error) {
 		rows, err := q.MarkBranchMerged(ctx, sqlc.MarkBranchMergedParams{WorkspaceID: workspace, ID: row.ID, WorkSha: row.WorkSha.String})
 		if err != nil || len(rows) == 0 {
 			return step{}, err
 		}
+		recorded = true
 		err = activity.Record(ctx, q, activity.Entry{Workspace: workspace, Action: "branch.merged", ResourceType: "branch", Resource: row.ID, Repository: rows[0].RepositoryID,
 			Outcome: "success", Metadata: map[string]string{"branch_name": rows[0].BranchName, "base_branch": rows[0].BaseBranch}})
 		return step{changed: true, merged: true}, err
 	})
+	return changed, recorded, err
 }
 
 // start records the first commit of a branch, or new commits after a merge without a pull request, and moves its task out

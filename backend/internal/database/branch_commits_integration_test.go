@@ -3,6 +3,7 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -401,6 +402,89 @@ func TestBranchCommitsDisposable(t *testing.T) {
 		due(id, "301 seconds")
 		if look(t) || mergedAt(t, id) != nil {
 			t.Fatal("only the older commits are in the base")
+		}
+	})
+
+	t.Run("work that moved to another branch does not merge the old one", func(t *testing.T) {
+		id := working(t)
+		work := commits.heads[name(id)]
+		commits.move(name(id), true)
+		if look(t) {
+			t.Fatal("a reset changed the branch")
+		}
+		commits.set(func() { commits.inBase[work] = true })
+		due(id, "301 seconds")
+		if look(t) || mergedAt(t, id) != nil {
+			t.Fatal("the merge of the other branch counts for this one")
+		}
+		f.status(t, id, "in_progress")
+	})
+
+	t.Run("a deletion waits until the merge is stored", func(t *testing.T) {
+		id := working(t)
+		land(id)
+		leave(id)
+		tx, err := f.pool.Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(f.ctx)
+		commits.set(func() {
+			commits.hook = func() {
+				if _, err := tx.Exec(f.ctx, "SELECT 1 FROM branches WHERE id=$1 FOR UPDATE", id); err != nil {
+					t.Error(err)
+				}
+				// The lock ends while an overtaking deletion would wait for it.
+				time.AfterFunc(time.Second, func() { tx.Rollback(f.ctx) })
+			}
+		})
+		if look(t) || deleted(id) {
+			t.Fatal("the deletion overtook the merge")
+		}
+		time.Sleep(1200 * time.Millisecond)
+		due(id, "301 seconds")
+		if !look(t) || !deleted(id) || f.count("SELECT count(*) FROM branches WHERE id=$1 AND merged_at IS NOT NULL", id) != 1 {
+			t.Fatal("the next check did not record both")
+		}
+	})
+
+	t.Run("a request without time to read claims nothing", func(t *testing.T) {
+		id := fresh(t)
+		short, cancel := context.WithTimeout(f.ctx, 900*time.Millisecond)
+		defer cancel()
+		if _, err := f.settle.Refresh(repository.WithLookupMemo(short), f.member.id, f.space); err != nil {
+			t.Fatal(err)
+		}
+		if reads(id) != 0 || f.count("SELECT count(*) FROM branches WHERE id=$1 AND commits_checked_at IS NULL", id) != 1 {
+			t.Fatal("the branch was claimed without time to read it")
+		}
+	})
+
+	t.Run("a refused pull request read is logged by its code", func(t *testing.T) {
+		id := working(t)
+		land(id)
+		f.pulls.lock.Lock()
+		f.pulls.denied = apperr.ProviderDenied
+		f.pulls.lock.Unlock()
+		var log bytes.Buffer
+		service := settle.NewService(f.pool, f.repositories, ci, slog.New(slog.NewTextHandler(&log, nil))).WithCommits(commits, f.service)
+		if changed, err := service.Refresh(repository.WithLookupMemo(f.ctx), f.member.id, f.space); err != nil || changed {
+			t.Fatalf("refresh = %t, %v", changed, err)
+		}
+		if !strings.Contains(log.String(), "branch not compared") || !strings.Contains(log.String(), "github_permission_required") {
+			t.Fatalf("log = %q", log.String())
+		}
+	})
+
+	t.Run("deleting new commits after a merge names them as unmerged", func(t *testing.T) {
+		id := working(t)
+		land(id)
+		look(t)
+		if _, _, err := f.service.Delete(f.ctx, f.member.id, id, uuid.New(), headSHA, name(id)); err != nil {
+			t.Fatal(err)
+		}
+		if f.events(id, "branch.deleted_unmerged") != 1 || f.events(id, "branch.deleted") != 0 {
+			t.Fatal("the activity hides the lost commits")
 		}
 	})
 

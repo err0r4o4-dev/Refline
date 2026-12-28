@@ -111,6 +111,13 @@ UPDATE branches b SET work_sha = sqlc.arg(work_sha)::text FROM (
     AND o.deleted_at IS NULL FOR UPDATE SKIP LOCKED
 ) free WHERE b.id = free.id;
 
+-- name: ClearBranchWork :exec
+-- Forgets work that is no longer on the branch, unless newer work was stored. Skips a locked branch like MarkBranchCommits.
+UPDATE branches b SET work_sha = NULL FROM (
+    SELECT o.id FROM branches o WHERE o.workspace_id = sqlc.arg(workspace_id) AND o.id = sqlc.arg(id)
+    AND o.deleted_at IS NULL AND o.merged_at IS NULL AND o.work_sha = sqlc.arg(work_sha)::text FOR UPDATE SKIP LOCKED
+) free WHERE b.id = free.id;
+
 -- name: MarkBranchMerged :many
 -- Records a merge without a pull request. Skips a locked branch like MarkBranchCommits.
 UPDATE branches b SET has_commits = true, merged_at = now() FROM (

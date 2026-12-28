@@ -131,7 +131,7 @@ The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md)
 | 00021 | `branches.has_commits` | GitHub reported a commit that the base branch does not have. Never becomes false again. Existing branches start with false. |
 | 00021 | `branches.commits_checked_at` | Last time GitHub was asked to compare the branch with its base. |
 | 00022 | `branches.merged_at` | Time at which Refline found that the base branch has the work of the branch without a merged pull request. Null again after new commits. Existing branches start without it, and a rollback drops it. |
-| 00023 | `branches.work_sha` | Newest commit seen on the branch that its base did not have. Proof for `merged_at`. Existing branches start without it. |
+| 00023 | `branches.work_sha` | Newest commit seen on the branch that its base did not have. Proof for `merged_at`. Null again when that commit is on neither the branch nor its base. Existing branches start without it. |
 | 00020 | `branch_actions` | Also accepts `restore`, which needs `expected_sha`. |
 
 Migrations 00012 and 00015 only add objects. Rolling one back deletes the history stored in its tables. Migration 00016 changes no existing data. Rolling it back turns `merged` tasks into `in_progress` and deletes the stored CI states.
