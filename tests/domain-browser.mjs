@@ -75,10 +75,6 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await evaluate(`(()=>{const field=document.querySelector(${JSON.stringify(selector)});field.focus();field.select();return true})()`);
     await send('Input.insertText',{text:value});
   }
-  async function select(selector,value) {
-    await waitFor(`[...(document.querySelector(${JSON.stringify(selector)})?.options??[])].some(option=>option.value===${JSON.stringify(value)})`);
-    assert.ok(await evaluate(`(()=>{const field=document.querySelector(${JSON.stringify(selector)});field.value=${JSON.stringify(value)};field.dispatchEvent(new Event('change',{bubbles:true}));return field.value===${JSON.stringify(value)}})()`));
-  }
   const workspace=`/workspaces/${workspaceId}`;
   async function login(name) {
     loginName=name;
@@ -804,7 +800,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await navigate(`${workspace}/board`);
     await click('New task');
     await fill('#task-title','Browser domain task');
-    await select('#task-type','fix');
+    await evaluate('document.querySelector("#task-type input[value=fix]").click();true');
     await click('Create task');
     await openTask('Browser domain task');
     await click('Edit task');
@@ -814,7 +810,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await filtersInURL('Browser domain updated');
     await click('Create branch');
     await waitFor('document.querySelector("#branch-base")?.value==="main"');
-    assert.equal(await evaluate('document.querySelector("#branch-repository")?.value'),repositoryId,'Task must use its bound repository');
+    assert.ok(await evaluate('!document.querySelector("#branch-repository")&&/^Repository: .+[/].+/.test(document.querySelector("#branch-base-help")?.textContent??"")'),'Task must use its bound repository');
     await click('Generate');
     await waitFor('document.querySelector("#branch-name")?.value==="fix/002-login"');
     assert.equal(branchPosts.length,0,'Generation and preview must not submit a branch');

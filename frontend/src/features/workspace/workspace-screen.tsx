@@ -87,22 +87,20 @@ export function WorkspaceScreen({initialProfile}:{initialProfile:Profile}) {
         <label htmlFor="workspace-name">{t('common.name')}</label><input id="workspace-name" autoFocus {...form.register('name')} aria-invalid={!!form.formState.errors.name}/>
         {form.formState.errors.name && <p className="form-error" role="alert">{msg(t,form.formState.errors.name.message)}</p>}
         <label htmlFor="workspace-repository">{t('workspaces.create.repository')}</label>
-        <select id="workspace-repository" {...form.register('github_repo_id')} aria-invalid={!!form.formState.errors.github_repo_id} disabled={create.isPending||candidates.isPending}>
+        <select id="workspace-repository" {...form.register('github_repo_id')} aria-invalid={!!form.formState.errors.github_repo_id} aria-describedby="workspace-repository-help" disabled={create.isPending||candidates.isPending}>
           <option value="">{t('workspaces.create.choose')}</option>
           {candidates.items.map(item=><option key={item.github_repo_id} value={item.github_repo_id}>{item.owner_name}/{item.repo_name}</option>)}
         </select>
         {form.formState.errors.github_repo_id&&<p className="form-error" role="alert">{msg(t,form.formState.errors.github_repo_id.message)}</p>}
+        <p id="workspace-repository-help" className="field-help">{t('workspaces.create.repositoryHelp')}</p>
         {candidates.isPending&&<LoadingState inline label={t('workspace.loadingRepositories')}/>}
         <RequestError error={candidates.error} onRetry={()=>candidates.refetch()}/>
         {candidates.isSuccess&&!candidates.items.length&&<p className="item-meta">{t('workspaces.create.install')}</p>}
         <LoadMore query={candidates}/>
-        <div className="dialog-actions">
-          {install.data&&<a className="secondary-button" href={install.data.url} target="_blank" rel="noreferrer">{t('workspaces.create.manageApp')}</a>}
-        </div>
         <RequestError error={install.error} onRetry={()=>install.refetch()}/>
         <p className="item-meta">{t('workspaces.create.sync')}</p>
         {create.error && <p className="form-error" role="alert">{msg(t,create.error.message)}</p>}
-        <DiscardGuard guard={guard}><button type="button" className="secondary-button" disabled={create.isPending} onClick={guard.dismiss}>{t('common.cancel')}</button><button className="primary-button" type="submit" disabled={create.isPending}>{create.isPending?t('workspaces.create.creating'):t('workspaces.create.title')}</button></DiscardGuard>
+        <DiscardGuard guard={guard}>{install.data&&<a className="secondary-button" href={install.data.url} target="_blank" rel="noreferrer"><Icon name="external"/>{t('workspaces.create.manageApp')}</a>}<button type="button" className="secondary-button" disabled={create.isPending} onClick={guard.dismiss}>{t('common.cancel')}</button><button className="primary-button" type="submit" disabled={create.isPending}>{create.isPending?t('workspaces.create.creating'):t('workspaces.create.title')}</button></DiscardGuard>
       </form>
     </Dialog>}
     {selected && <WorkspaceDetails id={selected} profile={profile} onProfile={setProfile} onClose={()=>{setSelected(null);requestAnimationFrame(()=>detailOpener.current?.focus());}} onArchived={()=>{setSelected(null);requestAnimationFrame(()=>opener.current?.focus());}}/>}

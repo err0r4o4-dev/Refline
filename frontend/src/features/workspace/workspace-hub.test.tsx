@@ -280,7 +280,8 @@ it('requires task type on creation and sends the selected type',async()=>{
   fireEvent.click(dialog.getByRole('button',{name:'Create task'}));
   expect(await dialog.findByText('Select a task type.')).toBeTruthy();
   expect(creates).toHaveLength(0);
-  fireEvent.change(dialog.getByLabelText('Task type'),{target:{value:'feature'}});
+  expect(dialog.getByRole('radiogroup',{name:'Task type'}).getAttribute('aria-invalid')).toBe('true');
+  fireEvent.click(dialog.getByRole('radio',{name:'Feature'}));
   fireEvent.click(dialog.getByRole('button',{name:'Create task'}));
   await waitFor(()=>expect(creates).toHaveLength(1));
   expect(creates[0]).toMatchObject({title:'New feature',task_type:'feature',repository_id:repository.id});
@@ -300,8 +301,8 @@ it('edits the task type using the current version',async()=>{
   fireEvent.click(await screen.findByRole('button',{name:'Open REF-001 First task'}));
   fireEvent.click(screen.getByRole('button',{name:'Edit task'}));
   const dialog=within(screen.getByRole('dialog',{name:'Edit REF-001'}));
-  expect(dialog.getByLabelText<HTMLSelectElement>('Task type').value).toBe('fix');
-  fireEvent.change(dialog.getByLabelText('Task type'),{target:{value:'docs'}});
+  expect(dialog.getByRole<HTMLInputElement>('radio',{name:'Fix'}).checked).toBe(true);
+  fireEvent.click(dialog.getByRole('radio',{name:'Docs'}));
   fireEvent.click(dialog.getByRole('button',{name:'Save changes'}));
   await waitFor(()=>expect(patches).toEqual([{version:1,task_type:'docs'}]));
 });
@@ -311,7 +312,7 @@ it('allows a legacy task to be edited without guessing its type',async()=>{
   fireEvent.click(await screen.findByRole('button',{name:'Open REF-002 Second task'}));
   fireEvent.click(screen.getByRole('button',{name:'Edit task'}));
   const dialog=within(screen.getByRole('dialog',{name:'Edit REF-002'}));
-  expect(dialog.getByLabelText<HTMLSelectElement>('Task type').value).toBe('');
+  expect(dialog.getAllByRole<HTMLInputElement>('radio').filter(radio=>radio.checked)).toEqual([]);
   fireEvent.change(dialog.getByLabelText('Title'),{target:{value:'Updated legacy task'}});
   fireEvent.click(dialog.getByRole('button',{name:'Save changes'}));
   await waitFor(()=>expect(patches).toEqual([{version:1,title:'Updated legacy task'}]));

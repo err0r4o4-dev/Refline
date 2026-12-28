@@ -120,8 +120,11 @@ const send=(method,params={})=>new Promise((resolve,reject)=>{
   requests.set(requestId,{resolve:value=>{clearTimeout(timeout);resolve(value);},reject:error=>{clearTimeout(timeout);reject(error);}});
   socket.send(JSON.stringify({id:requestId,method,params}));
 });
-const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});assert(!result.exceptionDetails,'Browser evaluation failed');return result.result.value;};
-const waitFor=async expression=>{for(let i=0;i<100;i++){if(await evaluate(`Boolean(${expression})`))return;await delay(100);}throw Error('Browser condition timed out: '+expression);};
+const run=expression=>send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+const failure=result=>result.exceptionDetails&&(result.exceptionDetails.exception?.description??result.exceptionDetails.text);
+const evaluate=async expression=>{const result=await run(expression);assert(!result.exceptionDetails,`Browser evaluation failed: ${failure(result)}`);return result.result.value;};
+// A new document has no body until the parser reaches it, so an expression that throws is not ready yet.
+const waitFor=async expression=>{let last;for(let i=0;i<100;i++){const result=await run(`Boolean(${expression})`);last=failure(result);if(!last&&result.result.value)return;await delay(100);}throw Error(`Browser condition timed out: ${expression}${last?` (${last})`:''}`);};
 // The UI applies a preference before the API stores it, so wait on the fixture itself.
 const persisted=async theme=>{for(let i=0;i<100&&profile.theme!==theme;i++)await delay(100);assert.equal(profile.theme,theme);};
 const screenshot=async name=>{const image=await send('Page.captureScreenshot',{format:'png'});await writeFile(join(output,name+'.png'),Buffer.from(image.data,'base64'));};
@@ -263,11 +266,11 @@ try {
   await evaluate('document.querySelector("#members-tab-invites").click();true');
   await waitFor('document.body.innerText.includes("No invitations yet")');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Invite member").click();true');
-  await waitFor('document.querySelector("dialog")?.open && !!document.querySelector("select[id^=access-]")');
+  await waitFor('document.querySelector("dialog")?.open && !!document.querySelector("input[name^=access]")');
   await checkDialogSizes('invite');
   await evaluate('document.querySelector("#invite-username").focus();true');
   await send('Input.insertText',{text:'fixture-dev'});
-  await evaluate('(()=>{const select=document.querySelector("select[id^=access-]");select.value="pull";select.dispatchEvent(new Event("change",{bubbles:true}));return true})()');
+  await evaluate('document.querySelector("input[name^=access][value=pull]").click();true');
   await evaluate('document.querySelector("dialog button[type=submit]").click();true');
   await waitFor('document.querySelector("dialog")?.textContent.includes("Invitation created") && document.querySelector("dialog")?.textContent.includes("Waiting for GitHub")');
   assert.equal(invitations.length,1);
@@ -290,7 +293,7 @@ try {
   await checkDialogSizes('task-create');
   const taskTitle='Implement database integrity and tenant isolation '+ 'รายละเอียดภาษาไทย'.repeat(5);
   await evaluate('document.querySelector("#task-title").focus();true');await send('Input.insertText',{text:taskTitle});
-  await evaluate(`(()=>{const select=document.querySelector('#task-type');select.value='feature';select.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  await evaluate('document.querySelector("#task-type input[value=feature]").click();true');
   await evaluate('document.querySelector("dialog button[type=submit]").click();true');
   await waitFor('!document.querySelector("dialog") && !!document.querySelector(".task-card")');
   assert.equal(tasks.length,1);assert.equal(tasks[0].assignee_ids[0],profile.user.id);assert.equal(tasks[0].repository_id,repositories[0].id);

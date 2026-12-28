@@ -14,8 +14,9 @@ import { msg } from '@/lib/i18n/locale';
 import { useT } from '@/lib/i18n/provider';
 import { usePages } from '@/lib/use-pages';
 import { api,withCurrentSession,type Invitation,type InvitationCreate,type InvitedRole,type PanelProps,type Repository } from '../auth/api';
-import { accessKeys,roleKeys } from './labels';
+import { accessKeys,roleHintKeys,roleKeys } from './labels';
 
+const accessChoices=[['none','invite.none'],['pull','invite.pull'],['push','invite.push']] as const;
 // Larger invitations may not finish on GitHub within one request.
 const maxRepositories=10;
 const schema=z.object({
@@ -71,12 +72,13 @@ export function InviteDialog({workspaceId,profile,onProfile,roles,onClose}:Panel
     <form onSubmit={form.handleSubmit(submit)} noValidate>
       <label htmlFor="invite-username">{t('invite.username')}</label><input id="invite-username" autoFocus autoComplete="off" spellCheck={false} {...form.register('github_username')} aria-invalid={!!form.formState.errors.github_username}/>
       {form.formState.errors.github_username && <p role="alert" className="form-error">{msg(t,form.formState.errors.github_username.message)}</p>}
-      <label htmlFor="invite-role">{t('invite.role')}</label><select id="invite-role" {...form.register('role')}>{roles.map(role=><option key={role} value={role}>{t(roleKeys[role])}</option>)}</select>
+      <fieldset role="radiogroup" aria-labelledby="invite-role-label"><legend id="invite-role-label">{t('invite.role')}</legend>
+        <div className="option-list">{roles.map(role=><label key={role}><input type="radio" value={role} {...form.register('role')} aria-labelledby={`invite-role-${role}`} aria-describedby={`invite-role-${role}-hint`}/><span id={`invite-role-${role}`}>{t(roleKeys[role])}</span><small id={`invite-role-${role}-hint`}>{t(roleHintKeys[role])}</small></label>)}</div></fieldset>
       <fieldset><legend>{t('invite.access')}</legend>
         {repositories.isPending && <LoadingState inline label={t('workspace.loadingRepositories')}/>}
         <RequestError error={repositories.error} onRetry={()=>repositories.refetch()}/>
         {repositories.isSuccess && active.length===0 && !repositories.hasNextPage && <p className="item-meta">{t('invite.connectFirst')}</p>}
-        {active.map(item=><div className="access-row" key={item.id}><label htmlFor={`access-${item.id}`}>{item.owner_name}/{item.repo_name}</label><select id={`access-${item.id}`} {...form.register(`access.${item.id}`)}><option value="none">{t('invite.none')}</option><option value="pull">{t('invite.pull')}</option><option value="push">{t('invite.push')}</option></select></div>)}
+        {active.map(item=><div className="access-row" key={item.id}><code id={`access-${item.id}`}>{item.owner_name}/{item.repo_name}</code><div className="segment-choices" role="radiogroup" aria-labelledby={`access-${item.id}`}>{accessChoices.map(([value,label])=><label key={value}><input type="radio" value={value} defaultChecked={value==='none'} {...form.register(`access.${item.id}`)}/>{t(label)}</label>)}</div></div>)}
         <LoadMore query={repositories}/>
       </fieldset>
       {accessError && <p role="alert" className="form-error">{accessError}</p>}

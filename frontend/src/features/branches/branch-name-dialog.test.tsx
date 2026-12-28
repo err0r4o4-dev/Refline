@@ -31,6 +31,7 @@ it('prefills the task type prefix and generates for it',async()=>{
   const onGenerate=vi.fn();
   render(<BranchNameDialog task={{...task,task_type:'refactor'} as Task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
   expect(screen.getByLabelText<HTMLInputElement>('Branch name').value).toBe('refactor/');
+  expect(screen.getByLabelText('Branch name').getAttribute('aria-invalid')).toBe('false');
   expect(screen.queryByLabelText('Branch type')).toBeNull();
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate'}));});
   expect(onGenerate).toHaveBeenLastCalledWith({repository_id:'repo',base_branch:'main',type:'refactor'});
@@ -42,6 +43,16 @@ it('generates using the selected existing base branch',()=>{
   fireEvent.change(screen.getByLabelText('Base branch'),{target:{value:'develop'}});
   fireEvent.click(screen.getByRole('button',{name:'Generate'}));
   expect(onGenerate).toHaveBeenCalledExactlyOnceWith({repository_id:'repo',base_branch:'develop'});
+});
+
+it('names the only repository as text and offers a choice only when there are several',()=>{
+  const dialog=(items:Repository[])=><BranchNameDialog task={task} repositories={{...options,items}} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={vi.fn()} onRefresh={vi.fn()}/>;
+  const {rerender}=render(dialog([repo]));
+  expect(screen.queryByLabelText('Repository')).toBeNull();
+  expect(screen.getByText('Repository: acme/api')).toBeTruthy();
+  rerender(dialog([repo,{...repo,id:'other',repo_name:'web'}]));
+  expect(screen.getByLabelText<HTMLSelectElement>('Repository').value).toBe('repo');
+  expect(screen.queryByText('Repository: acme/api')).toBeNull();
 });
 
 it('resets the selected base when the repository changes',()=>{
@@ -135,7 +146,7 @@ it('asks before a typed or generated name is discarded, but not for the prefille
   const onDismiss=vi.fn();
   render(<BranchNameDialog task={{...task,task_type:'fix'} as Task} repositories={options} userId="user" busy={false} error={null} onDismiss={onDismiss} onGenerate={async()=>({id:'s',repository_id:'repo',base_branch:'main',branch_name:'fix/024-login'}) as never} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
   const name=screen.getByLabelText<HTMLInputElement>('Branch name');
-  fireEvent.click(screen.getByRole('button',{name:'Close'}));
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
   expect(onDismiss).toHaveBeenCalledOnce();
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate'}));});
   fireEvent.keyDown(name,{key:'Escape'});
@@ -180,4 +191,26 @@ it.each([['a lost answer',new Error('Connection lost'),'unconfirmed'],['a refusa
   fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/024-login'}});
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Create branch'}));});
   expect(art()).toBe(state);
+});
+
+it('warns about branches of the task that are not merged and still allows another one',()=>{
+  const branch=(id:string,extra:object={})=>({id,task_id:'task',repository_id:'repo',branch_name:`fix/${id}`,status:'created',deleted_at:null,pull_request:null,created_at:'2026-12-28T00:00:00Z',...extra});
+  const merged=branch('merged',{pull_request:{state:'merged'}}),deleted=branch('deleted',{deleted_at:'2026-12-28T01:00:00Z'}),failed=branch('failed',{status:'failed'});
+  let own:object[]=[merged,deleted,failed];
+  vi.mocked(usePages).mockImplementation(key=>(key[0]==='branch-operations'?{...remoteOptions,items:own}:remoteOptions) as unknown as ReturnType<typeof usePages>);
+  const props={task:{...task,workspace_id:'workspace'} as Task,repositories:options,userId:'user',busy:false,error:null,onDismiss:vi.fn(),onGenerate:vi.fn(),onCreate:vi.fn(),onRefresh:vi.fn()};
+  const view=render(<BranchNameDialog {...props}/>);
+  // The task details use the same key, so the dialog sends no request of its own.
+  expect(usePages).toHaveBeenCalledWith(['branch-operations','user','workspace','task'],'tasks/task/branches');
+  expect(screen.queryByRole('note')).toBeNull();
+  own=[merged,branch('open')];
+  view.rerender(<BranchNameDialog {...props}/>);
+  expect(screen.getByRole('note').textContent).toContain('This task already has a branch that is not merged');
+  expect(screen.getByRole('note').textContent).toContain('fix/open');
+  expect(screen.getByRole('note').textContent).not.toContain('fix/merged');
+  own=[branch('open'),branch('second',{pull_request:{state:'open'}})];
+  view.rerender(<BranchNameDialog {...props}/>);
+  expect(screen.getByRole('note').textContent).toContain('This task already has 2 branches that are not merged');
+  fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/third'}});
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(false);
 });

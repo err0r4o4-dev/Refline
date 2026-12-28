@@ -28,7 +28,9 @@ beforeEach(()=>{
 const toasted=()=>[...document.querySelectorAll<HTMLElement>('.toast')].map(item=>item.querySelector('p')!.textContent);
 afterEach(()=>{act(()=>toast.clear());cleanup();vi.unstubAllGlobals();});
 
-const settle=()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,5));});
+const tick=()=>act(async()=>{await new Promise(resolve=>setTimeout(resolve,5));});
+// A slow runner needs more than one tick for a request, so wait for React Query and then for its last render.
+async function settle() {await tick();await waitFor(()=>expect(client.isFetching()+client.isMutating()).toBe(0));await tick();}
 async function show(role:'owner'|'admin'|'member'|'viewer'='owner') {
   client=new QueryClient({defaultOptions:{queries:{retry:false}}});
   render(<QueryClientProvider client={client}><NotificationSettings workspaceId="space" role={role} profile={{user:{id:'user'},csrf_token:'csrf'} as Profile} onProfile={vi.fn()}/><Toaster/></QueryClientProvider>);

@@ -27,6 +27,7 @@ type Method=components['schemas']['BranchMerge']['method'];
 type Change={path:'pull-request';body:components['schemas']['PullRequestCreate']}|{path:'merge';body:components['schemas']['BranchMerge']};
 
 const methodKeys:Record<Method,MessageKey>={merge:'merge.method.merge',squash:'merge.method.squash',rebase:'merge.method.rebase'};
+const methodHints:Record<Method,MessageKey>={merge:'merge.method.merge.hint',squash:'merge.method.squash.hint',rebase:'merge.method.rebase.hint'};
 // Conventional Commits has no hotfix type and shortens feature. The other task types already match.
 function pullRequestTitle({task_type:type,display_id,title}:Task) {
   const prefix=type==='feature'?'feat: ':type==='hotfix'?'fix: ':type?`${type}: `:'';
@@ -236,14 +237,15 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         <label htmlFor="pull-request-title">{t('merge.prTitle')}</label>
         <input id="pull-request-title" value={title} maxLength={256} disabled={!!busy} autoComplete="off" onChange={event=>setTitle(event.target.value)}/>
       </form>}
-      {canWrite&&state==='open'&&!!view.methods.length&&<><label htmlFor="merge-method">{t('merge.method')}</label>
-        <select id="merge-method" value={method} disabled={!!busy} onChange={event=>setChosen(event.target.value as Method)}>{view.methods.map(value=><option key={value} value={value}>{t(methodKeys[value])}</option>)}</select></>}
+      {canWrite&&state==='open'&&!!view.methods.length&&<fieldset id="merge-method" role="radiogroup" aria-labelledby="merge-method-label" disabled={!!busy}><legend id="merge-method-label">{t('merge.method')}</legend>
+        <div className="option-list">{view.methods.map(value=><label key={value}><input type="radio" name="merge-method" value={value} checked={value===method} aria-labelledby={`merge-method-${value}`} aria-describedby={`merge-method-${value}-hint`} onChange={()=>setChosen(value)}/><span id={`merge-method-${value}`}>{t(methodKeys[value])}</span><small id={`merge-method-${value}-hint`}>{t(methodHints[value])}</small></label>)}</div></fieldset>}
       {canWrite&&state==='open'&&!view.methods.length&&<p className="item-meta">{t('merge.noMethods')}</p>}
       <RequestError error={error??pollError??(query.error&&explain(query.error))} onRetry={!busy&&!query.isFetching&&[error,pollError,query.error].some(limited)?()=>void reload():undefined}/>
       {mayNeedApproval(error??pollError??query.error)&&!checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
       <div className="dialog-actions">
         {link&&<a className="secondary-button" href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/>{t(view.mergeability==='conflict'?'merge.resolveOnGithub':'merge.viewPullRequest')}</a>}
         {state==='unresolved'&&<button type="button" className="secondary-button" disabled={query.isFetching} onClick={()=>void reload()}>{query.isFetching&&spinner}{t('branchOp.check')}</button>}
+        {canWrite&&state!=='merged'&&<button type="button" className="secondary-button" disabled={!!busy} onClick={onDismiss}>{t(canOpen||state==='open'?'common.cancel':'common.close')}</button>}
         {canOpen&&<button type="submit" form="open-pull-request" className="primary-button" aria-busy={!!busy} disabled={!!busy||!title.trim()}>{busy&&spinner}{t(busy?'merge.opening':'merge.open')}</button>}
         {canWrite&&state==='open'&&<button type="button" className="primary-button" aria-busy={!!busy} disabled={!!busy||query.isFetching||view.mergeability!=='clean'||!method} onClick={()=>{if(method)void submit({path:'merge',body:{method,head_sha:view.head_sha}});}}>{busy&&spinner}{busy?t('merge.merging'):t('merge.confirm',{base})}</button>}
         {canWrite&&state==='merged'&&!current.deleted_at&&<button type="button" className="secondary-button" data-tone="danger" onClick={()=>onDelete(current)}><Icon name="trash"/>{t('deleteBranch.action')}</button>}
