@@ -31,6 +31,7 @@ it('prefills the task type prefix and generates for it',async()=>{
   const onGenerate=vi.fn();
   render(<BranchNameDialog task={{...task,task_type:'refactor'} as Task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
   expect(screen.getByLabelText<HTMLInputElement>('Branch name').value).toBe('refactor/');
+  expect(screen.getByLabelText('Branch name').getAttribute('aria-invalid')).toBe('false');
   expect(screen.queryByLabelText('Branch type')).toBeNull();
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate'}));});
   expect(onGenerate).toHaveBeenLastCalledWith({repository_id:'repo',base_branch:'main',type:'refactor'});
@@ -42,6 +43,16 @@ it('generates using the selected existing base branch',()=>{
   fireEvent.change(screen.getByLabelText('Base branch'),{target:{value:'develop'}});
   fireEvent.click(screen.getByRole('button',{name:'Generate'}));
   expect(onGenerate).toHaveBeenCalledExactlyOnceWith({repository_id:'repo',base_branch:'develop'});
+});
+
+it('names the only repository as text and offers a choice only when there are several',()=>{
+  const dialog=(items:Repository[])=><BranchNameDialog task={task} repositories={{...options,items}} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={vi.fn()} onRefresh={vi.fn()}/>;
+  const {rerender}=render(dialog([repo]));
+  expect(screen.queryByLabelText('Repository')).toBeNull();
+  expect(screen.getByText('Repository: acme/api')).toBeTruthy();
+  rerender(dialog([repo,{...repo,id:'other',repo_name:'web'}]));
+  expect(screen.getByLabelText<HTMLSelectElement>('Repository').value).toBe('repo');
+  expect(screen.queryByText('Repository: acme/api')).toBeNull();
 });
 
 it('resets the selected base when the repository changes',()=>{
@@ -135,7 +146,7 @@ it('asks before a typed or generated name is discarded, but not for the prefille
   const onDismiss=vi.fn();
   render(<BranchNameDialog task={{...task,task_type:'fix'} as Task} repositories={options} userId="user" busy={false} error={null} onDismiss={onDismiss} onGenerate={async()=>({id:'s',repository_id:'repo',base_branch:'main',branch_name:'fix/024-login'}) as never} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
   const name=screen.getByLabelText<HTMLInputElement>('Branch name');
-  fireEvent.click(screen.getByRole('button',{name:'Close'}));
+  fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
   expect(onDismiss).toHaveBeenCalledOnce();
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate'}));});
   fireEvent.keyDown(name,{key:'Escape'});

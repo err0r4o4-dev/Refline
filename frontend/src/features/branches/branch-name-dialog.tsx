@@ -3,7 +3,6 @@
 import { useRef,useState,type ChangeEvent } from 'react';
 import { Dialog } from '@/components/dialog';
 import { DiscardGuard,useDiscardGuard } from '@/components/discard-guard';
-import { Icon } from '@/components/icon';
 import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
@@ -47,6 +46,8 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
   const pending=useRef(false);
   const choices=repositories.items.filter(repo=>repo.state==='active');
   const selected=choices.find(repo=>repo.id===repository);
+  // A workspace has one repository, so there is a choice only in an older one with several.
+  const single=!!selected&&choices.length===1&&!repositories.isPending&&!repositories.error&&!repositories.hasNextPage;
   const branches=usePages<components['schemas']['RemoteBranch']>(['remote-branches',userId,repository,''],`repositories/${repository}/remote-branches`,!!selected);
   // The task details behind this dialog read the same query. Without an answer there is no warning, because creation does not depend on it.
   const own=usePages<BranchOperation>(['branch-operations',userId,task.workspace_id,task.id],`tasks/${task.id}/branches`);
@@ -107,18 +108,19 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
       <p>{t('branchDlg.unmergedHint')}</p>
     </div>}
     <fieldset disabled={busy} className="task-form-fields">
-      <label htmlFor="branch-repository">{t('branchDlg.repository')}</label>
+      {!single&&<><label htmlFor="branch-repository">{t('branchDlg.repository')}</label>
       <select id="branch-repository" value={repository} onChange={event=>{setRepository(event.target.value);setBaseChoice(null);setNotice('');}}>
         {!selected&&<option value={repository}>{t('branchDlg.selectRepository')}</option>}
         {choices.map(repo=><option key={repo.id} value={repo.id}>{repo.owner_name}/{repo.repo_name}</option>)}
       </select>
       {repositories.isPending&&<LoadingState inline label={t('workspace.loadingRepositories')}/>}
-      <RequestError error={repositories.error} onRetry={repositories.refetch}/><LoadMore query={repositories}/>
+      <RequestError error={repositories.error} onRetry={repositories.refetch}/><LoadMore query={repositories}/></>}
       <label htmlFor="branch-base">{t('branchDlg.base')}</label>
-      <select id="branch-base" value={baseAvailable?base:''} disabled={!selected||branches.isPending||!!branches.error} onChange={event=>{setBaseChoice(event.target.value);setNotice('');}}>
+      <select id="branch-base" value={baseAvailable?base:''} disabled={!selected||branches.isPending||!!branches.error} aria-describedby={single?'branch-base-help':undefined} onChange={event=>{setBaseChoice(event.target.value);setNotice('');}}>
         <option value="">{t('branchDlg.selectBase')}</option>
         {selected&&branches.items.map(branch=><option key={branch.name} value={branch.name}>{branch.name}</option>)}
       </select>
+      {single&&<p id="branch-base-help" className="field-help">{t('branchDlg.repository')}: {selected.owner_name}/{selected.repo_name}</p>}
       {selected&&branches.isPending&&<LoadingState inline label={t('branchDlg.loadingBase')}/>}
       {selected&&!branches.isPending&&!branches.error&&!branches.items.length&&!branches.hasNextPage&&<p role="status">{t('branchDlg.noBase')}</p>}
       {selected&&<><RequestError error={branches.error} onRetry={branches.refetch}/><LoadMore query={branches}/></>}
@@ -126,11 +128,12 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
     <RequestError error={error}/>
     <label htmlFor="branch-name">{t('branchDlg.name')}</label>
     <div className="input-action">
-      <input id="branch-name" value={name} maxLength={128} disabled={busy} autoFocus={!!taken} onChange={changeName} aria-invalid={(!!name&&!valid)||!!nameTaken} aria-describedby={nameTaken?'branch-name-error':undefined} spellCheck={false} autoComplete="off"/>
-      <button type="button" className="secondary-button" disabled={busy||!baseAvailable} onClick={generate}>{busy?t('branchDlg.generating'):<>{t('branchDlg.generate')}<Icon name="sparkles"/></>}</button>
+      <input id="branch-name" value={name} maxLength={128} disabled={busy} autoFocus={!!taken} onChange={changeName} aria-invalid={(!!name&&name!==prefix&&!valid)||!!nameTaken} aria-describedby={nameTaken?'branch-name-error':'branch-name-help'} spellCheck={false} autoComplete="off"/>
+      <button type="button" className="secondary-button" disabled={busy||!baseAvailable} onClick={generate}>{busy?t('branchDlg.generating'):t('branchDlg.generate')}</button>
     </div>
     {nameTaken&&<p id="branch-name-error" role="alert" className="form-error field-error">{t(nameTaken)}</p>}
+    <p id="branch-name-help" className="field-help">{t('branchDlg.nameHelp')}</p>
     <p role="status" className="item-meta">{notice}</p>
-    <DiscardGuard guard={guard}><button type="button" className="secondary-button" disabled={busy} onClick={guard.dismiss}>{t('common.close')}</button><button type="button" className="primary-button" disabled={busy||!valid||!!nameTaken||!baseAvailable} onClick={create}>{t('branchDlg.create')}</button></DiscardGuard>
+    <DiscardGuard guard={guard}><button type="button" className="secondary-button" disabled={busy} onClick={guard.dismiss}>{t('common.cancel')}</button><button type="button" className="primary-button" disabled={busy||!valid||!!nameTaken||!baseAvailable} onClick={create}>{t('branchDlg.create')}</button></DiscardGuard>
   </Dialog>;
 }

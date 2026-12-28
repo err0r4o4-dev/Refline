@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Invitation, PanelProps, Repository } from '../auth/api';
 import { InviteDialog } from './invite-dialog';
@@ -42,7 +42,14 @@ it('reconciles a pending invitation with the original request key', async () => 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(<QueryClientProvider client={client}><InviteDialog {...props} roles={['admin', 'member', 'viewer']} onClose={vi.fn()}/></QueryClientProvider>);
   fireEvent.change(screen.getByLabelText('GitHub username'), { target: { value: 'dev' } });
-  fireEvent.change(await screen.findByLabelText('acme/api'), { target: { value: 'pull' } });
+  const access = within(await screen.findByRole('radiogroup', { name: 'acme/api' }));
+  expect(access.getByRole<HTMLInputElement>('radio', { name: 'No access' }).checked).toBe(true);
+  const role = within(screen.getByRole('radiogroup', { name: 'Workspace role' }));
+  expect(role.getAllByRole<HTMLInputElement>('radio').map(item => [item.value, item.checked])).toEqual([['admin', false], ['member', true], ['viewer', false]]);
+  fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }));
+  expect(await screen.findByText('Select access to at least one repository')).toBeTruthy();
+  expect(requests).toHaveLength(0);
+  fireEvent.click(access.getByRole('radio', { name: 'Read' }));
   fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }));
   expect(await screen.findByText(/Outcome unknown/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Refresh invitation' }));
@@ -50,4 +57,5 @@ it('reconciles a pending invitation with the original request key', async () => 
   expect(requests).toHaveLength(2);
   expect(requests[0].key).toBeTruthy();
   expect(requests[1]).toEqual(requests[0]);
+  expect(JSON.parse(String(requests[0].body))).toEqual({ github_username: 'dev', role: 'member', repositories: [{ repository_id: repository.id, permission: 'pull' }] });
 });

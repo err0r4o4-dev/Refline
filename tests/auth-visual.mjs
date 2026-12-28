@@ -266,11 +266,11 @@ try {
   await evaluate('document.querySelector("#members-tab-invites").click();true');
   await waitFor('document.body.innerText.includes("No invitations yet")');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Invite member").click();true');
-  await waitFor('document.querySelector("dialog")?.open && !!document.querySelector("select[id^=access-]")');
+  await waitFor('document.querySelector("dialog")?.open && !!document.querySelector("input[name^=access]")');
   await checkDialogSizes('invite');
   await evaluate('document.querySelector("#invite-username").focus();true');
   await send('Input.insertText',{text:'fixture-dev'});
-  await evaluate('(()=>{const select=document.querySelector("select[id^=access-]");select.value="pull";select.dispatchEvent(new Event("change",{bubbles:true}));return true})()');
+  await evaluate('document.querySelector("input[name^=access][value=pull]").click();true');
   await evaluate('document.querySelector("dialog button[type=submit]").click();true');
   await waitFor('document.querySelector("dialog")?.textContent.includes("Invitation created") && document.querySelector("dialog")?.textContent.includes("Waiting for GitHub")');
   assert.equal(invitations.length,1);
@@ -293,7 +293,7 @@ try {
   await checkDialogSizes('task-create');
   const taskTitle='Implement database integrity and tenant isolation '+ 'รายละเอียดภาษาไทย'.repeat(5);
   await evaluate('document.querySelector("#task-title").focus();true');await send('Input.insertText',{text:taskTitle});
-  await evaluate(`(()=>{const select=document.querySelector('#task-type');select.value='feature';select.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  await evaluate('document.querySelector("#task-type input[value=feature]").click();true');
   await evaluate('document.querySelector("dialog button[type=submit]").click();true');
   await waitFor('!document.querySelector("dialog") && !!document.querySelector(".task-card")');
   assert.equal(tasks.length,1);assert.equal(tasks[0].assignee_ids[0],profile.user.id);assert.equal(tasks[0].repository_id,repositories[0].id);

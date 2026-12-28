@@ -185,7 +185,7 @@
 .workspace-state { padding: 28px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); text-align: center; overflow-wrap: anywhere; }
 .workspace-state h2 { font-weight: 600; font-size: 1.07rem; }
 .workspace-state p { margin: 8px 0; color: var(--text-muted); }
-.workspace-dialog { position: fixed; inset: 0; margin: auto; width: min(calc(100% - 32px), 440px); max-height: calc(100dvh - 32px); overflow: auto; overflow-wrap: anywhere; color: var(--text); background: var(--canvas); border: 1px solid var(--border); border-radius: 12px; --dialog-x: 22px; padding: 20px var(--dialog-x); box-shadow: 0 24px 64px rgb(0 0 0 / .35); }
+.workspace-dialog { position: fixed; inset: 0; margin: auto; width: min(calc(100% - 32px), 480px); max-height: calc(100dvh - 32px); overflow: auto; overflow-wrap: anywhere; color: var(--text); background: var(--canvas); border: 1px solid var(--border); border-radius: 12px; --dialog-x: 22px; padding: 20px var(--dialog-x); box-shadow: 0 24px 64px rgb(0 0 0 / .35); }
 .workspace-dialog::backdrop { background: rgb(0 0 0 / .55); }
 body:has(dialog[open]) { overflow: hidden; }
 .workspace-dialog h2 { font-size: 1.2rem; font-weight: 620; line-height: 1.35; margin-bottom: 18px; }
@@ -211,19 +211,47 @@ body:has(dialog[open]) { overflow: hidden; }
 .item-actions select, .workspace-dialog select { min-height: var(--control); padding: 4px 10px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--surface); color: var(--text); max-width: 100%; }
 .workspace-dialog form > select { display: block; width: 100%; margin-top: 5px; }
 .workspace-dialog fieldset { margin-top: 18px; min-width: 0; }
-.workspace-dialog legend { font-weight: 550; max-width: 100%; }
-.access-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
-.workspace-dialog .access-row label { margin-top: 0; font-weight: 500; flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.workspace-dialog legend { margin-bottom: 7px; font-size: .93rem; font-weight: 550; max-width: 100%; }
+.workspace-dialog .field-help { margin-top: 5px; color: var(--text-muted); font-size: .93rem; }
+.access-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.access-row + .access-row { margin-top: 8px; }
+.access-row > code { min-width: 0; font-size: .86rem; overflow-wrap: anywhere; }
+
+/* Choices that a form shows at once: task types, options with a description, and a short segment.
+   The radio covers its label, so the label shows the hover, press, focus and checked state. */
+.workspace-dialog :is(.type-choices, .option-list, .segment-choices) label { position: relative; margin-top: 0; cursor: pointer; transition: color 150ms, background-color 150ms, border-color 150ms, opacity 150ms, scale 120ms var(--ease-out); }
+.workspace-dialog :is(.type-choices, .segment-choices) input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: inherit; }
+.workspace-dialog :is(.type-choices, .option-list, .segment-choices) label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.workspace-dialog fieldset:disabled :is(.type-choices, .option-list, .segment-choices) label { opacity: .65; cursor: not-allowed; }
+.type-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.workspace-dialog .type-choices label { display: inline-flex; align-items: center; min-height: max(30px, var(--control-sm)); padding: 2px 11px; border: 1px solid var(--control-border); border-radius: 7px; font-weight: 400; color: var(--text-muted); }
+.type-choices label::before { content: ''; width: 7px; height: 7px; margin-right: 6px; border-radius: 2px; background: var(--task-type-color); }
+.workspace-dialog .type-choices label:hover { border-color: var(--text-muted); color: var(--text); }
+.workspace-dialog .type-choices label:has(:checked) { border-color: var(--task-type-color); background: color-mix(in srgb, var(--task-type-color) 16%, var(--canvas)); color: var(--text); font-weight: 550; }
+.workspace-dialog [aria-invalid='true'] > .type-choices label { border-color: var(--danger); }
+.option-list { border: 1px solid var(--control-border); border-radius: 8px; overflow: hidden; }
+.workspace-dialog .option-list label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 11px; min-height: 44px; padding: 7px 12px; border-top: 1px solid var(--border); font-size: 1rem; font-weight: 400; }
+.workspace-dialog .option-list label:first-child { border-top: 0; }
+.workspace-dialog .option-list label:is(:hover, :has(:checked)) { background: var(--surface-muted); }
+.workspace-dialog .option-list label:has(:focus-visible) { outline-offset: -2px; border-radius: 8px; }
+.workspace-dialog .option-list input { grid-row: 1 / 3; width: 15px; height: 15px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); cursor: inherit; }
+.option-list small { grid-column: 2; font-size: .86rem; color: var(--text-muted); }
+.segment-choices { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--control-border); border-radius: 8px; }
+.workspace-dialog .segment-choices label { display: grid; place-items: center; min-height: max(26px, calc(var(--control-sm) - 2px)); padding: 0 11px; border-radius: 6px; font-weight: 400; color: var(--text-muted); }
+.workspace-dialog .segment-choices label:hover { color: var(--text); }
+.workspace-dialog .segment-choices label:has(:checked) { background: var(--surface-muted); color: var(--text); font-weight: 550; }
 .access-list { margin-top: 8px; font-size: .93rem; overflow-wrap: anywhere; }
 .load-more { margin-top: var(--gap); }
 .management-changes { margin-top: var(--stack); }
 .management-changes h3 { font-size: .93rem; font-weight: 600; }
-.management-changes ul { list-style: none; padding: 0; margin: 6px 0 0; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-muted); }
-.management-changes li { padding: 6px 10px; overflow-wrap: anywhere; }
-.management-changes li + li { border-top: 1px solid var(--border); }
+.management-changes[data-tone='danger'] h3 { color: var(--danger); }
+.management-changes ul { list-style: none; padding: 0; margin: 4px 0 0; }
+.management-changes li { display: flex; align-items: center; gap: 9px; min-height: 30px; min-width: 0; overflow-wrap: anywhere; }
 .workspace-dialog .management-note { margin-top: 10px; color: var(--text-muted); font-size: .93rem; }
 .dialog-actions { margin-top: var(--stack); display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .discard-guard { align-items: center; }
+/* The link out, a deletion and the question stay apart from the buttons that answer the form. */
+.workspace-dialog .dialog-actions > :is(a, [data-tone='danger'], p):first-child:not(:last-child) { margin-right: auto; }
 .dialog-actions > :is(button, a) { min-width: 0; max-width: 100%; white-space: normal; }
 /* The last actions of a dialog stay in view while its content scrolls. */
 .workspace-dialog > .dialog-actions, .workspace-dialog > form > .dialog-actions:last-child, .workspace-dialog > .merge-state > .dialog-actions { position: sticky; bottom: 0; z-index: 1; align-items: center; margin: 18px calc(-1 * var(--dialog-x)) 0; padding: 14px var(--dialog-x); border-top: 1px solid var(--border); background: var(--canvas); }
@@ -403,15 +431,16 @@ body {
 .branch-route::before { top: -2px; left: -5px; }
 .branch-route::after { bottom: -5px; right: -5px; }
 .task-form-fields { margin-top: 0 !important; }
-.task-form-fields select, .task-form-fields textarea, .task-form-fields input[type="date"] { margin-top: 6px; }
+.task-form-fields select, .task-form-fields textarea, .task-form-fields input[type="date"] { margin-top: 5px; }
 .workspace-dialog #task-title { min-height: 44px; font-size: 1.2rem; font-weight: 550; }
-.task-form-fields textarea { min-height: 92px; padding-block: 8px; line-height: 1.5; resize: vertical; }
+.task-form-fields textarea { display: block; min-height: 92px; padding-block: 8px; line-height: 1.5; resize: vertical; }
 /* Four short values in one box. Each control keeps its own label, focus ring and messages. */
-.task-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 18px; border: 1px solid var(--control-border); border-radius: 8px; background: var(--surface); }
+.task-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 18px; border: 1px solid var(--control-border); border-radius: 8px; }
 .task-cells > div { min-width: 0; padding: 8px 8px 5px; border-left: 1px solid var(--border); }
 .task-cells > div:first-child { border-left: 0; }
 .workspace-dialog .task-cells label { margin: 0 4px; font-size: .86rem; font-weight: 400; color: var(--text-muted); }
-.workspace-dialog .task-cells :is(select, input) { min-height: max(28px, var(--control-sm)); margin-top: 1px; padding: 2px 4px; border-color: transparent; border-radius: 6px; background: var(--surface); }
+.workspace-dialog .task-cells :is(select, input) { min-height: max(28px, var(--control-sm)); margin-top: 1px; padding: 2px 4px; border-color: transparent; border-radius: 6px; background: var(--canvas); }
+.workspace-dialog .task-cells select { padding-left: 0; }
 .workspace-dialog .task-cells :is(select, input):hover { background: var(--surface-muted); }
 .task-options { display: grid; gap: 4px; margin-top: 8px; max-height: 180px; overflow: auto; }
 .workspace-dialog .task-options label { display: flex; align-items: center; gap: 8px; min-height: var(--control); margin: 0; font-weight: 450; }
@@ -778,7 +807,6 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .branch-review dd { margin: 0 0 8px; overflow-wrap: anywhere; }
 @media (min-width: 768px) { .workspace-dialog.task-dialog { width: min(calc(100% - 32px), 680px); } }
 .task-dialog .task-options { max-height: 128px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; }
-.task-dialog fieldset fieldset { margin-top: 10px; }
 
 /* Sign in */
 .theme-sun { display: none; }
@@ -878,9 +906,9 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
   .feature-art { order: -1; }
   .workspace-list-bar .search-box.panel-search { order: 1; flex: 1 1 100%; max-width: none; }
 }
-.input-action { position: relative; display: flex; align-items: center; }
-.input-action input { width: 100%; padding-right: 122px; }
-.input-action button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); min-height: 0; height: calc(100% - 8px); padding: 0 10px; }
+.input-action { display: flex; gap: 8px; margin-top: 5px; }
+.workspace-dialog .input-action input { flex: 1; min-width: 0; margin-top: 0; font-family: var(--mono); }
+.input-action button { flex: none; }
 
 /* Micro-interactions. Color and opacity feedback always runs; movement only without a reduced-motion preference.
    Uses the separate scale and translate properties so it never overrides an element's own transform. */
@@ -924,6 +952,7 @@ a.chip:active, .merge-changes summary:active, .sidebar-nav a:active { opacity: .
 
 @media (prefers-reduced-motion: no-preference) {
   :is(.icon-button, .primary-button, .secondary-button, .danger-button, .toolbar-button:not(:has(select)), .task-view-toggle button, .status-tabs button, .filter-chips button, .workspace-switcher-trigger):active:not(:disabled, [aria-disabled='true']) { scale: .97; }
+  .workspace-dialog :is(.type-choices, .segment-choices) label:active:not(:has(:disabled)) { scale: .97; }
   .workspace-switcher-panel[hidden] { translate: 0 -4px; scale: .97; }
   @starting-style {
     .workspace-switcher-panel:not([hidden]) { translate: 0 -4px; scale: .97; }

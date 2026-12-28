@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query';
-import { act,cleanup,fireEvent,render,screen } from '@testing-library/react';
+import { act,cleanup,fireEvent,render,screen,within } from '@testing-library/react';
 import { afterEach,beforeAll,beforeEach,expect,it,vi } from 'vitest';
 import type { components } from '@/lib/api-types';
 import type { Profile } from '../auth/api';
@@ -146,9 +146,9 @@ it('offers no commands or links with unsafe values',async()=>{
 
 it('merges the reviewed head with an allowed method and offers Done',async()=>{
   await show(open,{remaining:2});
-  const method=screen.getByLabelText<HTMLSelectElement>('Merge method');
-  expect([...method.options].map(option=>option.value)).toEqual(['squash','rebase']);
-  expect(method.value).toBe('squash');
+  const methods=within(screen.getByRole('radiogroup',{name:'Merge method'})).getAllByRole<HTMLInputElement>('radio');
+  expect(methods.map(method=>method.value)).toEqual(['squash','rebase']);
+  expect(methods.map(method=>method.checked)).toEqual([true,false]);
   posts=[{body:result('merge','succeeded',merged)}];
   await click('Merge into main',2);
   expect(calls('POST')).toHaveLength(1);

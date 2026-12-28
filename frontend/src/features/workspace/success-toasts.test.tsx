@@ -85,7 +85,7 @@ it('confirms a created task by its ID',async()=>{
   show(<NewTaskButton {...props}/>);
   await press('New task');
   fireEvent.change(await screen.findByLabelText('Title'),{target:{value:'Second'}});
-  fireEvent.change(screen.getByLabelText('Task type'),{target:{value:'fix'}});
+  fireEvent.click(screen.getByRole('radio',{name:'Fix'}));
   await press('Create task');
   expect(await toasted('REF-002 created')).toBeTruthy();
 });

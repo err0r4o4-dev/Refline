@@ -38,16 +38,16 @@ export function WorkspaceDetails({id,profile,onProfile,onClose,onArchived}:{id:s
     {detail.isPending && <LoadingState inline label={t('workspace.loading')}/>}
     {expired && <div role="alert"><p className="form-error">{t('details.expired')}</p><Link className="primary-button" href={signInAgain}>{t('common.signIn')}</Link></div>}
     {detail.error && !expired && <div role="alert"><p className="form-error">{msg(t,detail.error.message)}</p><button className="secondary-button" onClick={()=>detail.refetch()}>{t('common.retry')}</button></div>}
-    {detail.data && !expired && <form onSubmit={submit}>
+    {detail.data && !expired && <form id="workspace-details-form" onSubmit={submit}>
       <p className="workspace-meta">{t(roleKeys[detail.data.role])} · {detail.data.slug} · {detail.data.task_prefix}</p>
       <label htmlFor="detail-name">{t('common.name')}</label><input id="detail-name" readOnly={!editable} {...settings.register('name')} aria-invalid={!!settings.formState.errors.name}/>
       {settings.formState.errors.name && <p role="alert" className="form-error">{msg(t,settings.formState.errors.name.message)}</p>}
       {update.error && <p role="alert" className="form-error">{msg(t,update.error.message)}</p>}
-      {editable && <button className="primary-button" disabled={update.isPending||!isDirty} type="submit">{update.isPending?t('common.saving'):t('common.save')}</button>}
     </form>}
     <DiscardGuard guard={guard}>
       {detail.data?.role==='owner'&&!expired&&<button type="button" className="secondary-button" data-tone="danger" disabled={busy} onClick={()=>{archive.reset();setConfirming(true);}}>{t('details.delete')}</button>}
       <button type="button" className="secondary-button" disabled={busy} onClick={guard.dismiss}>{t('common.close')}</button>
+      {detail.data&&!expired&&editable&&<button type="submit" form="workspace-details-form" className="primary-button" disabled={busy||!isDirty}>{update.isPending?t('common.saving'):t('common.save')}</button>}
     </DiscardGuard>
   </Dialog>
   {confirming&&detail.data&&<ConfirmDialog title={t('details.delete')} message={t('details.deleteConfirm',{name:detail.data.name})} action={t('common.delete')} busy={archive.isPending} error={archive.error} onConfirm={()=>archive.mutate()} onDismiss={()=>setConfirming(false)}/>}

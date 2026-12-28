@@ -2,6 +2,7 @@
 
 import { useMutation,useQueryClient } from '@tanstack/react-query';
 import { useEffect,useState } from 'react';
+import { Avatar } from '@/components/avatar';
 import { Dialog } from '@/components/dialog';
 import { RequestError } from '@/components/request-error';
 import { toast } from '@/components/toast';
@@ -34,11 +35,11 @@ export function GitHubManagementDialog({workspaceId,profile,onProfile,onClose}:P
     <RequestError error={request.error} onRetry={()=>request.mutate(false)}/>
     {preview&&<>
       {!preview.removed.length&&!preview.changed.length&&!preview.added.length&&<p className="management-note" role="status">{t('ghm.noChange')}</p>}
+      {!!preview.removed.length&&<section className="management-changes" data-tone="danger" aria-label={t('ghm.removed.label')}><h3>{t('ghm.removed.title',{count:preview.removed.length})}</h3><ul>{preview.removed.map(item=><li key={item.user_id}><Avatar id={item.user_id} name={item.username} decorative/>{item.username} · {roleName(item.role)}</li>)}</ul></section>}
+      {!!preview.added.length&&<section className="management-changes" aria-label={t('ghm.added.label')}><h3>{t('ghm.added.title',{count:preview.added.length})}</h3><ul>{preview.added.map(item=><li key={item.username}><Avatar id={item.username} name={item.username} decorative/>{item.username} · {roleName(item.new_role)}</li>)}</ul></section>}
+      {!!preview.changed.length&&<section className="management-changes" aria-label={t('ghm.changed.label')}><h3>{t('ghm.changed.title',{count:preview.changed.length})}</h3><ul>{preview.changed.map(item=><li key={item.user_id}><Avatar id={item.user_id} name={item.username} decorative/>{item.username} · {roleName(item.role)} → {roleName(item.new_role??item.role)}</li>)}</ul></section>}
       {preview.pending_invitations>0&&<p className="management-note" role="status">{t(preview.pending_invitations===1?'ghm.pending.one':'ghm.pending.many',{count:preview.pending_invitations})}</p>}
       {preview.sent_invitations>0&&<p className="management-note" role="status">{t('ghm.sent',{count:preview.sent_invitations})}</p>}
-      {!!preview.removed.length&&<section className="management-changes" aria-label={t('ghm.removed.label')}><h3>{t('ghm.removed.title',{count:preview.removed.length})}</h3><ul>{preview.removed.map(item=><li key={item.user_id}>{item.username} · {roleName(item.role)}</li>)}</ul></section>}
-      {!!preview.added.length&&<section className="management-changes" aria-label={t('ghm.added.label')}><h3>{t('ghm.added.title',{count:preview.added.length})}</h3><ul>{preview.added.map(item=><li key={item.username}>{item.username} · {roleName(item.new_role)}</li>)}</ul></section>}
-      {!!preview.changed.length&&<section className="management-changes" aria-label={t('ghm.changed.label')}><h3>{t('ghm.changed.title',{count:preview.changed.length})}</h3><ul>{preview.changed.map(item=><li key={item.user_id}>{item.username} · {roleName(item.role)} → {roleName(item.new_role??item.role)}</li>)}</ul></section>}
       <div className="dialog-actions">
         <button type="button" className="secondary-button" disabled={busy} autoFocus onClick={onClose}>{t('common.cancel')}</button>
         <button type="button" className={preview.removed.length?'danger-button':'primary-button'} disabled={busy} onClick={()=>request.mutate(true)}>{busy?t('common.working'):t('ghm.enable')}</button>
