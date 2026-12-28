@@ -222,6 +222,15 @@ it.each(['board','my-tasks'] as const)('selects the connected repository automat
   expect(within(dialog).queryByRole('combobox',{name:'Repository'})).toBeNull();
 });
 
+it.each(['my-tasks','board'] as const)('shows the active repository on task rows only in the board list (%s)',async section=>{
+  mount(section);
+  if(section==='board')fireEvent.click(await screen.findByRole('button',{name:'List'}));
+  const title=await screen.findByRole('button',{name:'Open REF-001 First task'});
+  const row=title.closest('li')!;
+  expect(within(row).queryAllByText('codeend/api-service')).toHaveLength(section==='board'?1:0);
+  expect(lastQuery().get('repository_id')).toBe(repository.id);
+});
+
 it('shows task search only with tasks and the workspace switcher without a repository selector in the sidebar',async()=>{
   mount('activity');
   await screen.findByRole('navigation',{name:'Workspace'});

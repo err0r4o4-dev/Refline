@@ -225,9 +225,9 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
     const name=t(taskStatusKeys[task.status]);
     return <span className="task-status-control" data-named={named||undefined} title={named?undefined:name}><StatusIcon status={task.status}/>{editable(task)?statusSelect(task,t('tasks.statusOf',{id:task.display_id})):<span className={named?undefined:'sr-only'}>{name}</span>}</span>;
   }
-  // With one repository selected its name would repeat on every card. A row has room for it.
-  function repositoryLine(task:Task,always=false){
-    const text=repositoryNotice(task)??(repo&&!always?null:taskRepo(task));
+  // The board list shows repository names. Cards and My tasks omit a repeated selected repository.
+  function repositoryLine(task:Task,showSelected=false){
+    const text=repositoryNotice(task)??(repo&&!showSelected?null:taskRepo(task));
     return text&&<span className="task-repository" title={text}>{text}</span>;
   }
   function titleButton(task:Task){return <button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={t('tasks.openLabel',{id:task.display_id,title:task.title})} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>;}
@@ -246,7 +246,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
     <PriorityBadge priority={task.priority} compact/>
     <span className="task-id">{task.display_id}</span>
     {statusControl(task,named)}
-    <div className="row-title">{titleButton(task)}{task.task_type&&<TaskTypeBadge type={task.task_type}/>}{repositoryLine(task,true)}{task.status==='merged'&&<MergeState task={task}/>}</div>
+    <div className="row-title">{titleButton(task)}{task.task_type&&<TaskTypeBadge type={task.task_type}/>}{repositoryLine(task,!mine)}{task.status==='merged'&&<MergeState task={task}/>}</div>
     {branchLine(task)}
     {dueDate(task)}
     {assignees(task)}
