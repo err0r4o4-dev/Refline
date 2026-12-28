@@ -203,5 +203,5 @@ it('counts merged tasks as open work',async()=>{
   await wait(0);await wait(0);
   const stat=[...document.querySelectorAll('.stat')].find(item=>item.querySelector('dt')?.textContent==='Merged');
   expect(stat?.querySelector('dd')?.textContent).toBe('1');
-  expect(screen.getByRole('link',{name:'Login'})).toBeTruthy();
+  expect(screen.getByRole('link',{name:'Merged 1'}).getAttribute('href')).toBe('/workspaces/workspace/board?status=merged');
 });

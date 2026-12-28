@@ -6,7 +6,7 @@ import type { components } from '@/lib/api-types';
 import type { Profile } from '../auth/api';
 import type { Task } from '../tasks/task-model';
 import type { BranchOperation } from './branch-operation';
-import { MergeDialog } from './merge-dialog';
+import { mergeArt,MergeDialog } from './merge-dialog';
 
 type View=components['schemas']['MergeView'];
 type Result=components['schemas']['BranchActionResult'];
@@ -760,4 +760,41 @@ it('stops following CI for an idle user and continues with the next input',async
   fireEvent.pointerMove(window);
   await later(10_050);
   expect(fetcher).toHaveBeenCalledTimes(count+1);
+});
+
+const art=()=>document.querySelector('.branch-art-form')?.getAttribute('data-state');
+
+it.each([
+  ['loading',undefined,undefined,'base'],
+  ['unresolved','clean','passed','unconfirmed'],
+  ['none','none',undefined,'unopened'],
+  ['again','none',undefined,'unopened'],
+  ['open','conflict','passed','conflict'],
+  ['open','conflict','failed','conflict'],
+  ['open','clean','failed','failed'],
+  ['open','clean','passed','open'],
+  ['open','retargeted',undefined,'open'],
+  ['open','base_missing',undefined,'open'],
+  ['merged','none',undefined,'merged'],
+] as const)('draws %s with mergeability %s and checks %s as %s',(state,mergeability,checks,drawing)=>{
+  expect(mergeArt(state,mergeability,checks)).toBe(drawing);
+});
+
+it('returns the line to main only after the merge',async()=>{
+  await show(open);
+  expect(art()).toBe('open');
+  let answer:(value:Response)=>void=()=>{};
+  fetcher.mockImplementationOnce(()=>new Promise(resolve=>{answer=resolve;}));
+  await click('Merge into main');
+  expect(screen.getByRole('button',{name:'Merging…'})).toBeTruthy();
+  expect(art()).toBe('open');
+  await act(async()=>{answer(Response.json(result('merge','succeeded',merged)));await new Promise(resolve=>setTimeout(resolve,0));});
+  await settle();
+  expect(art()).toBe('merged');
+});
+
+it('draws a branch that GitHub no longer has as gone',async()=>{
+  await show({...none,head_sha:'',changes:null});
+  expect(screen.getByText('This branch no longer exists on GitHub.')).toBeTruthy();
+  expect(art()).toBe('gone');
 });

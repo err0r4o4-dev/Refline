@@ -29,9 +29,10 @@ export function FeaturedWorkspace({workspace,userId,openedAt}:{workspace:Workspa
       <p>{facts.join(' · ')}</p>
       <Link className="primary-button" href={`/workspaces/${workspace.id}/overview`}>{t('workspaces.open')}<span className="link-arrow"><Icon name="arrowRight"/><LinkPending/></span></Link>
     </div>
-    <svg className="feature-art" viewBox="0 0 460 110" aria-hidden="true">
-      <path d="M8 78H452"/><path className="feature-branch" d="M130 78C175 78 165 30 210 30H290C335 30 325 78 370 78"/>
-      {[[30,78],[130,78],[210,30],[290,30],[370,78],[430,78]].map(([x,y])=><circle key={x} cx={x} cy={y} r="4.5"/>)}
+    <svg className="feature-art" viewBox="0 0 520 150" aria-hidden="true" focusable="false">
+      <path className="main-line" d="M2 28H518"/>
+      <g data-tone="merged"><path className="lane" d="M70 28V104Q70 116 82 116H238Q250 116 250 104V28"/><circle className="stop-solid" cx="250" cy="28" r="5"/></g>
+      <g data-tone="open"><path className="lane" d="M330 28V60Q330 72 342 72H480"/><circle className="stop" cx="480" cy="72" r="6"/><circle className="stop-solid" cx="480" cy="72" r="2.6"/></g>
     </svg>
   </section>;
 }

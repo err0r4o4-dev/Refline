@@ -65,7 +65,7 @@ beforeEach(()=>{
   Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,value:function(this:HTMLDialogElement){this.setAttribute('open','');}});
   Object.defineProperty(HTMLDialogElement.prototype,'close',{configurable:true,value:function(this:HTMLDialogElement){this.removeAttribute('open');}});
 });
-afterEach(()=>{cleanup();resetURL();vi.unstubAllGlobals();Reflect.deleteProperty(HTMLDialogElement.prototype,'showModal');Reflect.deleteProperty(HTMLDialogElement.prototype,'close');});
+afterEach(()=>{cleanup();resetURL();document.cookie='refline-sidebar=;path=/;max-age=0';vi.unstubAllGlobals();Reflect.deleteProperty(HTMLDialogElement.prototype,'showModal');Reflect.deleteProperty(HTMLDialogElement.prototype,'close');});
 
 it('groups navigation, marks the current page and collapses the sidebar',async()=>{
   mount();
@@ -78,7 +78,19 @@ it('groups navigation, marks the current page and collapses the sidebar',async()
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  expect(screen.queryByRole('navigation',{name:'Workspace'})).toBeNull();
+  expect(document.querySelector('.sidebar')!.hasAttribute('data-collapsed')).toBe(true);
+  const rail=screen.getByRole('navigation',{name:'Workspace'});
+  expect(within(rail).getAllByRole('link').map(link=>link.textContent)).toEqual(['Overview','My tasks','Project board','Activity','Branches','Members','Settings']);
+  for(const name of ['Overview','My tasks','Project board','Activity','Branches','Members','Settings'])expect(within(rail).getByRole('link',{name}).getAttribute('data-label')).toBe(name);
+  fireEvent.click(toggle);
+  expect(document.querySelector('.sidebar')!.hasAttribute('data-collapsed')).toBe(false);
+});
+
+it('starts with the sidebar that the server read from the cookie',()=>{
+  mount();cleanup();
+  render(<QueryClientProvider client={new QueryClient()}><WorkspaceHub initialProfile={profile} id={id} section="board" initialCollapsed/></QueryClientProvider>);
+  expect(document.querySelector('.sidebar')!.hasAttribute('data-collapsed')).toBe(true);
+  expect(screen.getByRole('button',{name:'Toggle sidebar'}).getAttribute('aria-expanded')).toBe('false');
 });
 
 it('opens the navigation in a dialog on narrow screens',async()=>{
@@ -362,18 +374,21 @@ it('summarizes workspace data on the overview',async()=>{
   mount('overview');
   const todo=(await screen.findByText('To do',{selector:'dt'})).parentElement!;
   await waitFor(()=>expect(within(todo).getByRole('definition').textContent).toBe('2'));
-  expect((await screen.findByRole('link',{name:'First task'})).getAttribute('href')).toBe(`/workspaces/${id}/my-tasks?task=task-1`);
+  expect(await screen.findByText(/No branches to show/)).toBeTruthy();
+  expect(screen.queryByText('fix/002-second')).toBeNull();
+  expect(screen.queryByRole('link',{name:'First task'})).toBeNull();
   expect(await screen.findByText('created a task')).toBeTruthy();
 });
 
 it('lists branches of the first active repository and sends one request after typing',async()=>{
   mount('branches');
+  fireEvent.click(await screen.findByRole('tab',{name:'On GitHub'}));
   expect((await screen.findByRole('link',{name:'Open fix/a#b on GitHub'})).getAttribute('href')).toBe('https://github.com/codeend/api-service/tree/fix/a%23b');
   expect(screen.getByText('Default')).toBeTruthy();expect(screen.getByText('Protected')).toBeTruthy();
   const search=screen.getByRole('searchbox',{name:'Search branches'});
   for(const value of ['f','fi','fix'])fireEvent.change(search,{target:{value}});
   await waitFor(()=>expect(branchPaths.at(-1)).toContain('q=fix'));
-  expect(branchPaths).toHaveLength(2);
+  expect(branchPaths.filter(path=>!path.includes('protected=true'))).toHaveLength(2);
 });
 
 it('saves workspace settings and keeps them read-only for members',async()=>{
@@ -410,9 +425,7 @@ it('changes the branch naming template with a live example and sends only that s
 it('lists the branches created from Refline with their task and without loading CI results',async()=>{
   mount('branches');
   const tabs=await screen.findByRole('tablist',{name:'Branches'});
-  expect(within(tabs).getByRole('tab',{name:'On GitHub'}).getAttribute('aria-selected')).toBe('true');
-  expect(operationQueries).toHaveLength(0);
-  fireEvent.click(within(tabs).getByRole('tab',{name:'Created from Refline'}));
+  expect(within(tabs).getByRole('tab',{name:'Created from Refline'}).getAttribute('aria-selected')).toBe('true');
   expect(await screen.findByText('fix/001-first')).toBeTruthy();
   expect(operationQueries).toEqual([expect.stringContaining(`repository_id=${repository.id}`)]);
   expect(screen.getByText('Failed').dataset.tone).toBe('danger');

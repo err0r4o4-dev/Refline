@@ -20,7 +20,7 @@ beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;}
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.clearAllMocks();});
 
 const posted:string[]=[];
-async function openRefline(role:Workspace['role'],protection=()=>Response.json({items:[{name:'release/2',sha:head,protected:true,author:null}],next_cursor:null})) {
+async function openRefline(role:Workspace['role'],protection=()=>Response.json({items:[{name:'release/2',sha:head,protected:true,author:null}],next_cursor:null}),pageOverride?:{items:BranchOperation[];next_cursor:string|null}) {
   deleted=false;posted.length=0;
   const page=(items:unknown[])=>Response.json({items,next_cursor:null});
   fetcher.mockImplementation(async(input,options)=>{
@@ -28,17 +28,32 @@ async function openRefline(role:Workspace['role'],protection=()=>Response.json({
     if(options?.method==='POST'&&url==='branches/free/delete'){deleted=true;return Response.json({action:{id:'action',kind:'delete',status:'succeeded',error_code:null},branch:base});}
     if(options?.method==='POST'&&url==='branches/free/restore'){deleted=false;posted.push(String(options.body));return Response.json({action:{id:'action',kind:'restore',status:'succeeded',error_code:null},branch:base});}
     if(url==='workspaces/space/repositories')return page([repository]);
-    if(url.startsWith('workspaces/space/branches'))return page([deleted?{...base,deleted_at:'2026-12-22T00:00:00Z',restorable_sha:head}:base,locked]);
+    if(url.startsWith('workspaces/space/branches'))return pageOverride?Response.json(pageOverride):page([deleted?{...base,deleted_at:'2026-12-22T00:00:00Z',restorable_sha:head}:base,locked]);
     if(url.startsWith('repositories/repo/remote-branches?protected=true'))return protection();
     return page([]);
   });
   vi.stubGlobal('fetch',fetcher);
   render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><BranchesPanel workspaceId="space" role={role} profile={profile} onProfile={vi.fn()} repository={repository}/></QueryClientProvider>);
-  fireEvent.click(await screen.findByRole('tab',{name:'Created from Refline'}));
+  expect((await screen.findByRole('tab',{name:'Created from Refline'})).getAttribute('aria-selected')).toBe('true');
   await screen.findByText('fix/024-login');
 }
 const card=(name:string)=>within(screen.getByText(name).closest('article')!);
 const button=(name:string)=>card(name).getByRole<HTMLButtonElement>('button',{name:'Delete branch'});
+
+it('groups the loaded branches in order and keeps Check status for pending operations',async()=>{
+  await openRefline('member',undefined,{items:[
+    base,{...base,id:'d',branch_name:'fix/deleted',deleted_at:'2026-12-22'},
+    {...base,id:'o',branch_name:'fix/open',pull_request:null},
+    {...base,id:'p',branch_name:'fix/pending',status:'pending',pull_request:null},
+  ],next_cursor:'older'});
+  expect(screen.getAllByRole('heading',{level:2}).map(heading=>heading.textContent)).toEqual(['Needs a check 1+','Open 1+','Merged 1+','Deleted 1+']);
+  expect(card('fix/pending').getByRole('button',{name:'Check status'})).toBeTruthy();
+});
+
+it('omits headings for empty groups',async()=>{
+  await openRefline('member');
+  expect(screen.getAllByRole('heading',{level:2}).map(heading=>heading.textContent)).toEqual(['Merged 2']);
+});
 
 it('deletes a branch from its card, shows the result and restores it',async()=>{
   await openRefline('member');

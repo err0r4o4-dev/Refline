@@ -391,3 +391,21 @@ Five low findings were fixed too. The one about a repeated request that returns 
 - Delete one real branch, and send one real message to Discord and to Slack.
 - The live App has write access to Administration, Actions, Checks and Commit statuses. This design needs only read access to Checks and Commit statuses, and does not use Actions. Consider reducing them.
 - Step 1 was reviewed on 2026-12-23, but its fixes were not reviewed again. The merge code and permissions, and steps 2 and 3, were reviewed on 2026-12-26 ([result](#third-independent-review)).
+
+## UI redesign verification (2026-12-28)
+
+The redesign was tested in the working tree of `feat/ui-redesign`, with `d3f256b` as the baseline. The change covers the frontend and browser fixtures. The API contract, backend and migrations have no changes from this work. The checks used installed frontend dependencies with Node.js 24.22.3, and the domain fixture used Go 1.27.5.
+
+| Check | Result |
+| --- | --- |
+| Focused Overview, branch state, Tasks and Workspace Hub tests | PASS, 174 tests after the review fixes |
+| Frontend suite | PASS, 763 tests in 54 files after the review fixes |
+| Frontend lint, typecheck and production build | PASS |
+| `tests/auth-visual.mjs` | PASS in Chrome on a local fixture. It exercised 1280, 390 and 360 CSS pixels, keyboard interaction, light and dark themes, Thai and 200% CSS zoom. The branch drawing animated under the default motion preference and stayed still with reduced motion. At 360px and 200% zoom, the full-page error actions stayed visible. Narrow layouts used touch emulation. |
+| `tests/domain-e2e.ps1` | PASS on the final build in 144.310 seconds, with disposable PostgreSQL and fake providers. It validated 143 exchanges and 54 of 54 OpenAPI operations, including branch checks, permissions and task interactions. |
+| Tracked and untracked diff whitespace and visual fixture syntax | PASS |
+| Separate Go unit, vet, build, Compose and foundation smoke checks | NOT APPLICABLE to the frontend change. The domain fixture built and exercised the real Go API. |
+
+Real devices, a screen reader and a live GitHub account were outside the local fixture. The redesign has not been released.
+
+An independent read-only reviewer inspected the redacted diff and found two important issues. The task endpoint reports aggregate CI, so ambiguous results now use a task-level label and the branch keeps its actual merge state. The Branch Map now indicates when its repository data is partial and lets the user load the next page. Regression tests cover both fixes. A minor finding remains for the collapsed sidebar in a short viewport, where tooltips are hidden and the controls retain their accessible names. The reviewer inspected the original diff, and Main verified the fixes.

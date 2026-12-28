@@ -22,7 +22,7 @@ type RemoteBranch=components['schemas']['RemoteBranch'];
 export function BranchesPanel(props:PanelProps&{repository?:Repository}) {
   const {workspaceId,profile,repository}=props;
   const t=useT();
-  const [tab,setTab]=useState<'github'|'refline'>('github');
+  const [tab,setTab]=useState<'github'|'refline'>('refline');
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
   const selected=repository?.state==='active'?repository:undefined;
   return <section aria-labelledby="branches-title">
@@ -30,7 +30,7 @@ export function BranchesPanel(props:PanelProps&{repository?:Repository}) {
     {repositories.isPending&&<LoadingState inline label={t('workspace.loadingRepositories')}/>}
     <RequestError error={repositories.error} onRetry={()=>repositories.refetch()}/>
     {repositories.isSuccess&&!selected&&!repositories.hasNextPage&&<div className="workspace-state"><h2>{repository?t('repo.unavailable'):t('branches.noRepositories')}</h2><p>{t('branches.connectHint')}</p></div>}
-    {selected&&<Tabs name="branches" label={t('nav.branches')} tabs={[{id:'github',label:t('branches.tab.github'),icon:'github'},{id:'refline',label:t('branches.tab.refline'),icon:'branch'}]} value={tab} onChange={setTab}>
+    {selected&&<Tabs name="branches" label={t('nav.branches')} tabs={[{id:'refline',label:t('branches.tab.refline'),icon:'branch'},{id:'github',label:t('branches.tab.github'),icon:'github'}]} value={tab} onChange={setTab}>
       {tab==='github'?<BranchList key={selected.id} repository={selected} userId={profile.user.id}/>
         :<ReflineBranches key={selected.id} {...props} repository={selected}/>}
     </Tabs>}
@@ -71,8 +71,8 @@ function BranchList({repository,userId}:{repository:Repository;userId:string}) {
     {list.isPending?<LoadingState inline label={t('branches.loading')}/>:<p role="status" className="task-notice">{notice}</p>}
     <RequestError error={list.error} onRetry={()=>list.refetch()}/>
     {list.isSuccess&&!list.items.length&&!list.hasNextPage&&<div className="workspace-state"><h2>{t('branches.none')}</h2><p>{query?t('branches.tryOther'):t('branches.noneYet')}</p></div>}
-    {list.items.length>0&&<div className="panel-card">
-      <header className="card-header"><h2><Icon name="branch"/>{repository.owner_name}/{repository.repo_name}</h2><span className="item-meta">{t(list.items.length===1&&!list.hasNextPage?'branches.count.one':'branches.count.many',{count:`${list.items.length}${list.hasNextPage?'+':''}`})}</span></header>
+    {list.items.length>0&&<div className="panel-card remote-branch-list">
+      <header className="card-header"><h2>{repository.owner_name}/{repository.repo_name}</h2><span className="item-meta">{t(list.items.length===1&&!list.hasNextPage?'branches.count.one':'branches.count.many',{count:`${list.items.length}${list.hasNextPage?'+':''}`})}</span></header>
       <ul className="data-rows">{list.items.map(branch=><li key={branch.name}>
         <div className="branch-name"><Icon name="branch"/><code>{branch.name}</code></div>
         <div className="row-chips">{branch.name===repository.default_branch&&<span className="chip">{t('branches.default')}</span>}{branch.protected&&<span className="chip" data-tone="accent"><Icon name="lock"/>{t('branches.protected')}</span>}</div>

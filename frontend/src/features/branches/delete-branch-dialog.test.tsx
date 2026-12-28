@@ -336,3 +336,27 @@ it.each([
   expect(screen.getByRole('link',{name:'View pull request'})).toBeTruthy();
   expect(button()).toBeNull();
 });
+
+const art=()=>document.querySelector('.branch-art-form')?.getAttribute('data-state');
+
+it('draws a deletion without an answer as unconfirmed',async()=>{
+  expect(art()).toBe('gone');
+  posts=[new TypeError('Failed to fetch'),result('unknown','github_outcome_unknown'),result('succeeded')];
+  await click('Delete branch');
+  expect(art()).toBe('unconfirmed');
+  await click('Delete branch');
+  expect(art()).toBe('unconfirmed');
+  await click('Check status');
+  expect(art()).toBe('gone');
+});
+
+it('keeps the drawing of the plan after a refusal',async()=>{
+  posts=[result('failed','branch_protected')];
+  await click('Delete branch');
+  expect(art()).toBe('gone');
+});
+
+it('draws a branch that an open pull request keeps as open',async()=>{
+  await unmerged([view({branch:{...fresh,pull_request:{...branch.pull_request!,state:'open'}}})]);
+  expect(art()).toBe('open');
+});

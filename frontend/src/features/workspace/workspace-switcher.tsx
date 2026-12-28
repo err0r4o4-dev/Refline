@@ -25,7 +25,7 @@ export function WorkspaceSwitcher({items,current,id,section,onNavigate}:{items:W
     return ()=>document.removeEventListener('pointerdown',dismiss);
   },[open]);
   return <div ref={container} className="workspace-switcher" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false);}} onKeyDown={event=>{if(open&&event.key==='Escape'){event.stopPropagation();setOpen(false);trigger.current?.focus();}}}>
-    <button ref={trigger} type="button" className="workspace-switcher-trigger" aria-label={t('workspace.one')} aria-expanded={open} aria-controls={panelId} onClick={()=>setOpen(value=>!value)}>
+    <button ref={trigger} type="button" className="workspace-switcher-trigger" aria-label={t('workspace.one')} data-label={current?.name??t('workspace.loading')} aria-expanded={open} aria-controls={panelId} onClick={()=>setOpen(value=>!value)}>
       <Icon name="box"/><span>{current?.name??t('workspace.loading')}</span><Icon name="chevron"/>
     </button>
     <div id={panelId} className="workspace-switcher-panel" hidden={!open}>

@@ -21,15 +21,17 @@ const activity=[];
 const tasks=[];
 const operations=[];
 const branchKeys=new Map();
-let taskRequests=0,taskConflict=false,tasksIncomplete=false,branchRequests=0;
+let taskRequests=0,taskConflict=false,tasksIncomplete=false,branchRequests=0,mergeReads=0;
+let overviewBranches;
+let profileUnavailable=false,workspacesExpired=false;
 let availableRequests=0, remoteBranchRequests=0, invitationKey;
 const candidate={github_repo_id:'42',github_installation_id:'12',owner_name:'refline-fixture',repo_name:'long-repository-name-for-responsive-layout-verification',default_branch:'main',html_url:'https://github.com/refline-fixture/example'};
 const fixture=createServer(async (req,res)=>{
   const reply=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'private, no-store'});res.end(JSON.stringify(data));};
   if (!req.headers.cookie?.split(';').some(cookie=>cookie.trim()===`refline_session=${token}`)) return reply(401,{code:'authentication_required',message:'Authentication required',request_id:'fixture'});
   const path=new URL(req.url,'http://localhost').pathname;
-  if (req.method==='GET' && path==='/api/v1/me') return reply(200,profile);
-  if (req.method==='GET' && path==='/api/v1/workspaces') return reply(200,{items,next_cursor:null});
+  if (req.method==='GET' && path==='/api/v1/me') return profileUnavailable?reply(503,{message:'Unavailable'}):reply(200,profile);
+  if (req.method==='GET' && path==='/api/v1/workspaces') return workspacesExpired?reply(401,{message:'Authentication required'}):reply(200,{items,next_cursor:null});
   if (req.method==='GET' && path==='/api/v1/workspaces/github/repositories') return reply(200,{items:[candidate],next_cursor:null});
   if (req.method==='GET' && path==='/api/v1/workspaces/github/installation-url') return reply(200,{url:'https://github.com/apps/refline-fixture/installations/new'});
   if (req.method==='GET' && path===`/api/v1/workspaces/${items[0]?.id}`) return reply(200,items[0]);
@@ -44,7 +46,13 @@ const fixture=createServer(async (req,res)=>{
   if (req.method==='GET' && path===`${workspacePath}/members`) return reply(200,{items:[{workspace_id:items[0].id,role:'owner',user:profile.user,joined_at:'2026-12-20T00:00:00Z'}],next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/invitations`) return reply(200,{items:invitations,next_cursor:null});
   if (req.method==='GET' && path===`${workspacePath}/activity`) return reply(200,{items:activity,next_cursor:null});
-  if(req.method==='GET' && (path===`${workspacePath}/branches` || path===`/api/v1/tasks/${tasks[0]?.id}/branches`))return reply(200,{items:operations,next_cursor:null});
+  if (req.method==='GET' && path===`${workspacePath}/notifications`) return reply(200,{items:[{provider:'discord',enabled:false,events:[],disabled_reason:'gone'}]});
+  if(req.method==='GET' && path===`${workspacePath}/branches`)return reply(200,{items:overviewBranches??operations,next_cursor:null});
+  if(req.method==='GET' && path===`/api/v1/tasks/${tasks[0]?.id}/branches`)return reply(200,{items:operations,next_cursor:null});
+  if(req.method==='GET' && /^\/api\/v1\/branches\/[^/]+\/merge$/.test(path)){
+    const branch=operations.find(item=>path.includes(item.id));mergeReads++;
+    if(branch)return reply(200,{branch,action:null,head_sha:'0123456789abcdef0123456789abcdef01234567',mergeability:'none',methods:[],checks:null,changes:{commits:[{sha:'0123456789abcdef0123456789abcdef01234567',title:'Add sign-in',author:'Title'}],files:[{path:'src/'+'long-'.repeat(20)+'name.ts',status:'added',additions:120,deletions:4},{path:'src/login.ts',status:'modified',additions:3,deletions:9}],total_commits:1,total_files:2,files_truncated:false}});
+  }
   if(req.method==='GET' && path.startsWith('/api/v1/branches/')){const operation=operations.find(item=>path.endsWith(item.id));if(operation)return reply(200,operation);}
   if (req.method==='GET' && path===`/api/v1/repositories/${repositories[0]?.id}/remote-branches`) {
     if(remoteBranchRequests++===0){await new Promise(resolve=>setTimeout(resolve,350));return reply(502,{message:'Base branches unavailable'});}
@@ -151,9 +159,17 @@ try {
   await new Promise((done,fail)=>{socket.onopen=done;socket.onerror=fail;});socket.onmessage=event=>receive(JSON.parse(event.data));
   await send('Page.enable');await send('Runtime.enable');await send('Network.enable');
   await send('Page.navigate',{url:origin+'/workspaces'});await waitFor('location.pathname==="/login" && !!document.querySelector("#login-title")');
+  assert.equal(await evaluate('document.querySelector("#login-title").textContent'),'From task to branch.');
   for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));await screenshot(`login-${width}`);}
   for(const code of ['oauth_denied','oauth_expired','oauth_failed']){await send('Page.navigate',{url:`${origin}/login?error=${code}`});await waitFor(`location.search==="?error=${code}" && !!document.querySelector('.form-error[role=alert]')`);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));}
   await screenshot('login-error-360');
+  await send('Network.setCookie',{name:'refline-locale',url:origin,value:'th'});
+  await send('Page.reload');
+  await waitFor('document.documentElement.lang==="th" && !!document.querySelector(".sign-in-panel [role=alert]")');
+  await evaluate('document.documentElement.style.zoom="2";true');
+  assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
+  await screenshot('login-error-360-th-zoom');
+  await send('Network.deleteCookies',{name:'refline-locale',url:origin});
   console.log('PASS login error messages at narrow width');
   console.log('PASS unauthenticated protected route and login desktop/mobile');
   await send('Network.setCookie',{name:'refline_session',value:token,url:origin,httpOnly:true,sameSite:'Lax'});
@@ -286,9 +302,29 @@ try {
   await evaluate('[...document.querySelectorAll(".status-tabs button")][0].click();true');
   await size(1280);
   await evaluate('document.querySelector(".sidebar-toggle").click();true');
-  await waitFor('!document.querySelector(".sidebar")');
+  const sidebarWidth='document.querySelector(".sidebar").getBoundingClientRect().width';
+  await waitFor(`document.querySelector(".sidebar[data-collapsed]") && ${sidebarWidth}===56`);
+  // Every section, the switcher and Sign out keep their names in the rail.
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".sidebar [data-label]")].filter(item=>item.getBoundingClientRect().height<28).length'),0);
+  await evaluate('document.querySelector(".sidebar .workspace-switcher-trigger").click();true');
+  await waitFor('!document.querySelector(".sidebar .workspace-switcher-panel").hidden');
+  await delay(250); // The list grows while it opens.
+  assert.deepEqual(await evaluate('(()=>{const panel=document.querySelector(".sidebar .workspace-switcher-panel"),list=panel.getBoundingClientRect();return {gap:Math.round(list.left-document.querySelector(".sidebar .workspace-switcher-trigger").getBoundingClientRect().right),width:Math.round(list.width),above:panel.contains(document.elementFromPoint(list.right-8,list.top+20))}})()'),{gap:8,width:240,above:true},'The switcher list must open beside its icon, above the page');
+  await screenshot('sidebar-rail-switcher-1280');
+  await evaluate('document.querySelector(".sidebar .workspace-switcher-trigger").click();true');
+  // The server renders the width from the cookie, so the first frame after a reload is already narrow.
+  const watch=await send('Page.addScriptToEvaluateOnNewDocument',{source:'(function first(){const bar=document.querySelector(".sidebar");if(bar)window.firstSidebarWidth=bar.getBoundingClientRect().width;else requestAnimationFrame(first);})()'});
+  await send('Page.reload');
+  await waitFor('window.firstSidebarWidth!==undefined && !!document.querySelector(".task-card")');
+  assert.equal(await evaluate('window.firstSidebarWidth'),56);
+  await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:watch.identifier});
+  // Tab from the page's first control shows the tooltip.
+  await evaluate('document.querySelector(".sidebar-nav a").focus();true');
+  for(const type of ['keyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+  await waitFor('getComputedStyle(document.activeElement,"::after").opacity==="1" && document.activeElement.dataset.label==="My tasks"');
+  await screenshot('sidebar-rail-tooltip-1280');
   await evaluate('document.querySelector(".sidebar-toggle").click();true');
-  await waitFor('!!document.querySelector(".sidebar nav")');
+  await waitFor(`!document.querySelector(".sidebar[data-collapsed]") && ${sidebarWidth}===204`);
   await size(360);
   console.log('PASS workspace shell, menu dialog, status tabs, sidebar toggle and board at 200% zoom');
   await evaluate('document.querySelector(".task-title-button").click();true');
@@ -334,8 +370,17 @@ try {
   await waitFor('document.querySelector("dialog .branch-command")?.innerText.includes("git switch fix/001-manual")');
   assert.equal(operations.length,2);
   await checkDialogSizes('branch-created');
+  const redraw='getComputedStyle(document.querySelector("dialog .branch-art-form [data-draw]")).animationName';
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'},{name:'prefers-reduced-motion',value:'reduce'}]});
+  assert.equal(await evaluate(redraw),'none');
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'dark'},{name:'prefers-reduced-motion',value:'no-preference'}]});
+  assert.equal(await evaluate(redraw),'branch-draw');
   await evaluate('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Close").click();true');
   await waitFor('document.querySelector(".task-details-dialog")?.querySelectorAll(".branch-operation").length===2');
+  // One of the two branches exists on GitHub, so its changes load by themselves and its actions stay at the bottom.
+  await waitFor('document.querySelector(".detail-changes")?.innerText.includes("2 files")');
+  assert(await evaluate(`(()=>{const foot=document.querySelector('.task-details-dialog .detail-foot').getBoundingClientRect();return foot.height>0&&foot.bottom<=innerHeight+1})()`),'The actions of the branch must stay visible');
+  assert.equal(mergeReads,1);
   console.log('PASS branch suggestion error, manual input, generation, regeneration and responsive modal');
   await evaluate('document.documentElement.style.zoom="2";true');
   assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector("dialog").scrollWidth<=document.querySelector("dialog").clientWidth+1'));
@@ -384,11 +429,46 @@ try {
   await evaluate('document.querySelector(".filter-toggle").click();true');
   await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent==="Clear filters").click();true');
   await waitFor('!!document.querySelector(".task-card")');
-  for(const [section,ready,query=''] of [['overview','.overview-tasks li'],['my-tasks','.task-card'],['activity','.activity-item'],['settings','.repository-grid li','?tab=integrations'],['branches','.data-rows li'],['members','.member-rows li'],['settings','#settings-name']]){
+  const daysAgo=days=>new Date(Date.now()-days*86_400_000).toISOString();
+  const live=operations.find(operation=>operation.status==='created');
+  overviewBranches=[
+    {...live,created_at:daysAgo(3)},
+    {...live,id:'019abc00-0000-7000-8000-000000000079',branch_name:'fix/001-previous',created_at:daysAgo(11),pull_request:{number:7,state:'merged',merged_at:daysAgo(5)}},
+  ];
+  for(const [section,ready,query=''] of [['overview','.map-row'],['my-tasks','.task-card'],['activity','.activity-item'],['settings','.repository-grid li','?tab=integrations'],['branches','.branch-group article'],['members','.member-rows li'],['settings','#settings-name']]){
     const name=query?'settings-integrations':section;
     await send('Page.navigate',{url:`${sectionPath}/${section}${query}`});await waitFor(`location.pathname.endsWith('/${section}') && !!document.querySelector(${JSON.stringify(ready)})`);
+    if(section==='overview'){
+      await size(1024);
+      await waitFor('document.querySelectorAll(".map-row").length===2');
+      await screenshot('overview-1024-sidebar');
+      await evaluate('document.querySelector(".sidebar-toggle").click();true');
+      await waitFor('document.querySelector(".sidebar[data-collapsed]") && !!document.querySelector(".map-lines")');
+      await screenshot('overview-1024-rail');
+      await evaluate('document.querySelector(".sidebar-toggle").click();true');
+      await waitFor('!document.querySelector(".sidebar[data-collapsed]")');
+      await evaluate('document.querySelector(".map-scope button:last-child").click();true');
+      await waitFor('document.querySelectorAll(".map-row").length===1');
+      await evaluate('document.querySelector(".map-scope button:first-child").click();true');
+      await waitFor('document.querySelectorAll(".map-row").length===2');
+      await size(390);
+      await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+      assert(await evaluate('getComputedStyle(document.querySelector(".map-row .branch-glyph")).display!=="none"'));
+      const locale={name:'refline-locale',url:origin};
+      await send('Network.setCookie',{...locale,value:'th'});
+      await send('Page.reload');
+      await waitFor('document.documentElement.lang==="th" && document.querySelectorAll(".map-row").length===2');
+      assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
+      await screenshot('overview-390-th-reduced-motion');
+      await send('Network.deleteCookies',locale);
+      await send('Page.reload');
+      await waitFor('document.documentElement.lang==="en" && document.querySelectorAll(".map-row").length===2');
+      overviewBranches=undefined;
+    }
     for(const theme of ['light','dark']){
       await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
+      await waitFor(`getComputedStyle(document.documentElement).colorScheme===${JSON.stringify(theme)}`);
+      await delay(200);
       for(const width of [1280,390,360]){await size(width);assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),`${name} overflows at ${width}`);await checkPageEdges(name,width);await screenshot(`${name}-${width}-${theme}`);}
     }
     await evaluate('document.documentElement.style.zoom="2";true');
@@ -396,6 +476,16 @@ try {
     assert(zoomed.scroll<=zoomed.width+1,section+JSON.stringify(zoomed));
     await screenshot(`${name}-zoom-360`);
     await evaluate('document.documentElement.style.zoom="1";true');
+    if(section==='settings'&&!query){
+      await evaluate('document.querySelector("#settings-tab-notifications").click();true');
+      await waitFor('document.querySelector("#discord-url") && document.body.innerText.includes("Notifications were turned off because the webhook or its channel no longer exists.")');
+      assert(await evaluate('document.body.innerText.includes("everyone in the channel can read them")'));
+      for(const width of [1280,390,360]){
+        await size(width);
+        assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
+        await screenshot(`settings-notifications-${width}`);
+      }
+    }
   }
   console.log('PASS overview, my tasks, activity, settings integrations, branches, members and general settings at 1280/390/360, light/dark and 200% zoom');
   const destination={...repositories[0],id:'019abc00-0000-7000-8000-000000000099',repo_name:'destination'};
@@ -440,5 +530,21 @@ try {
   await evaluate(`document.querySelector('dialog[aria-label="Archive task"] .danger-button').click();true`);
   await waitFor('document.body.innerText.includes("No tasks found")');assert(tasks[0].archived_at);
   console.log('PASS task board, modal, status, conflict refresh, List, Search, My tasks, archive, Light/Dark/System, 1280/390/360 and 200% zoom');
+  await size(360);
+  const fallback=async (path,title)=>{
+    await send('Page.navigate',{url:origin+path});
+    await waitFor(`document.querySelector(".foundation h1")?.textContent===${JSON.stringify(title)}`);
+    await evaluate('document.documentElement.style.zoom="2";true');
+    assert(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
+    assert(await evaluate('document.querySelector(".foundation .primary-button").getBoundingClientRect().bottom<=innerHeight+1'));
+    await screenshot(`fallback-${title.toLowerCase().replaceAll(' ','-')}-360`);
+  };
+  await fallback('/unknown-page','Page not found');
+  profileUnavailable=true;
+  await fallback('/workspaces','Unable to load your workspace');
+  profileUnavailable=false;
+  workspacesExpired=true;
+  await fallback('/workspaces','Session expired');
+  console.log('PASS not found, unavailable and expired full-page states at 360px and 200% zoom');
   console.log(`Screenshots: ${output}`);
 } finally {clearTimeout(deadline);socket?.close();browser?.kill();next?.kill();fixture.close();}

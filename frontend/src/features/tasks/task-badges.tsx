@@ -10,7 +10,9 @@ export function StatusIcon({status}:{status:Status}) {
   return <span className="status-indicator" data-status={status} aria-hidden="true">{status==='done'&&<Icon name="check"/>}</span>;
 }
 
-export function PriorityBadge({priority}:{priority:Priority}) {
+// Compact is for cards and rows: the bars keep the name for screen readers and as a tooltip. Urgent also has a mark, so it is not only a colour.
+export function PriorityBadge({priority,compact=false}:{priority:Priority;compact?:boolean}) {
   const t=useT();
-  return <span className="priority" data-priority={priority}><span className="priority-bars" aria-hidden="true"><i/><i/><i/></span>{t(priorityKeys[priority])}</span>;
+  const name=t(priorityKeys[priority]);
+  return <span className="priority" data-priority={priority} title={compact?name:undefined}><span className="priority-bars" aria-hidden="true"><i/><i/><i/>{priority==='urgent'&&<b>!</b>}</span>{compact?<span className="sr-only">{name}</span>:name}</span>;
 }

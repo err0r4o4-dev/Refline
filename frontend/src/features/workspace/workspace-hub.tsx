@@ -23,13 +23,14 @@ import { useKeptFocus } from './keep-focus';
 import { recordOpened } from './last-opened';
 import type { Section } from './sections';
 import { SettingsPanel } from './settings-panel';
+import { useSidebarChoice } from './use-sidebar-choice';
 import { WorkspaceNav } from './workspace-nav';
 import { WorkspaceSwitcher } from './workspace-switcher';
 
-export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab}:{initialProfile:Profile;id:string;section:Section;taskId?:string;settingsTab?:'integrations'}) {
+export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initialCollapsed=false}:{initialProfile:Profile;id:string;section:Section;taskId?:string;settingsTab?:'integrations';initialCollapsed?:boolean}) {
   const t=useT();
   const [profile,setProfile]=useState(initialProfile);
-  const [collapsed,setCollapsed]=useState(false);
+  const [collapsed,setCollapsed]=useSidebarChoice(initialCollapsed);
   const [menuOpen,setMenuOpen]=useState(false);
   const {filters,repository:namedRepository,change:changeFilters}=useTaskFilters(section==='my-tasks');
   const [repositoryChosen,setRepositoryChosen]=useState(false);
@@ -58,11 +59,11 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab}:{ini
   function selectRepository(id:string){setRepositoryChosen(true);changeFilters({},id);}
   const nav={id,workspace:workspace.data,section,profile,account,repository,workspaces:<WorkspaceSwitcher items={workspaceList.items} current={workspace.data} id={id} section={section}/>};
   return <div className="hub">
-    {!collapsed&&<aside className="sidebar" aria-label={t('nav.sidebar')}><WorkspaceNav {...nav}/></aside>}
+    <aside className="sidebar" aria-label={t('nav.sidebar')} data-collapsed={collapsed||undefined}><WorkspaceNav {...nav} collapsed={collapsed}/></aside>
     <div className="hub-body">
       <header className="topbar">
         <div className="breadcrumb">
-          <button type="button" className="icon-button sidebar-toggle" aria-expanded={!collapsed} onClick={()=>setCollapsed(value=>!value)}><Icon name="menu"/><span className="sr-only">{t('nav.toggleSidebar')}</span></button>
+          <button type="button" className="icon-button sidebar-toggle" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}><Icon name="menu"/><span className="sr-only">{t('nav.toggleSidebar')}</span></button>
           <button type="button" className="icon-button menu-toggle" aria-haspopup="dialog" onClick={()=>setMenuOpen(true)}><Icon name="menu"/><span className="sr-only">{t('nav.openMenu')}</span></button>
           {workspace.data&&<span className="breadcrumb-workspace">{workspace.data.name}</span>}
         </div>

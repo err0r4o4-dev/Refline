@@ -10,6 +10,15 @@ const icons:Record<string,IconName>={workspace:'box',task:'checkSquare',label:'t
 const outcomes={success:'outcome.success',failure:'outcome.failure',pending:'outcome.pending'} as const satisfies Record<Activity['outcome'],MessageKey>;
 const timeFormat=(locale:Locale)=>new Intl.DateTimeFormat(intlLocale[locale],{timeStyle:'short'});
 const dayFormat=(locale:Locale)=>new Intl.DateTimeFormat(intlLocale[locale],{dateStyle:'medium'});
+const failedBranchActions=new Set(['branch.failed','branch.conflict','branch.merge_failed','branch.delete_failed','branch.restore_failed']);
+
+export function activityNode({action,outcome}:Activity):'merge'|'branch'|'failed'|null {
+  if(!action.startsWith('branch.'))return null;
+  if(outcome==='failure'||failedBranchActions.has(action))return 'failed';
+  if(outcome!=='success')return null;
+  if(action==='branch.merged')return 'merge';
+  return action==='branch.created'?'branch':null;
+}
 
 function details({metadata}:Activity,t:Translate):string[] {
   const text=(key:string)=>{const value=metadata[key];return typeof value==='string'?value:'';};
@@ -30,14 +39,14 @@ export function groupByDay(items:Activity[],now=new Date(),locale:Locale='en'):{
   return groups;
 }
 
-export function ActivityItem({item,members,showDate=false}:{item:Activity;members:Member[];showDate?:boolean}) {
+export function ActivityItem({item,members,showDate=false,timeline=false}:{item:Activity;members:Member[];showDate?:boolean;timeline?:boolean}) {
   const t=useT();
   const {locale}=useLocale();
   const user=members.find(member=>member.user.id===item.actor_id)?.user;
   const actor=user?.username??(item.actor_id?t('activity.someMember'):'GitHub');
   const created=new Date(item.created_at);
   const action=actions[item.action];
-  return <li className="activity-item">
+  return <li className="activity-item" data-node={timeline?activityNode(item)??undefined:undefined}>
     {item.actor_id?<Avatar id={item.actor_id} name={actor} imageUrl={user?.avatar_url}/>:<span className="avatar" aria-hidden="true"><Icon name={icons[item.resource_type]??'activity'}/></span>}
     <div><p><strong>{actor}</strong> <span>{action?t(action):item.action}</span></p><p className="activity-details">{details(item,t).map(value=><span className="chip" key={value}>{value}</span>)}{item.outcome!=='success'&&<span className="chip" data-outcome={item.outcome}>{t(outcomes[item.outcome])}</span>}</p></div>
     <time dateTime={item.created_at}>{showDate&&`${dayFormat(locale).format(created)}, `}{timeFormat(locale).format(created)}</time>

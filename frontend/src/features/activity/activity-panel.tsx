@@ -30,7 +30,7 @@ export function ActivityPanel(props:PanelProps) {
     {list.isSuccess && list.items.length===0 && !list.hasNextPage && <div className="workspace-state"><h2>{t('activity.emptyTitle')}</h2><p>{t('activity.emptyBody')}</p></div>}
     {list.items.length>0 && <div className="panel-card timeline">{groupByDay(list.items,new Date(),locale).map(group=><section key={group.day} aria-label={group.label||group.day}>
       <h2>{group.label||group.day}{group.label&&<span>{group.day}</span>}</h2>
-      <ol>{group.items.map(item=><ActivityItem key={item.id} item={item} members={members.items}/>)}</ol>
+      <ol>{group.items.map(item=><ActivityItem key={item.id} item={item} members={members.items} timeline/>)}</ol>
     </section>)}</div>}
     <LoadMore query={list}/>
   </section>;

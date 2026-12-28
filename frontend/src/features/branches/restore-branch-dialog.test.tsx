@@ -107,3 +107,22 @@ it('explains a denial by GitHub with the approval page',async()=>{
   await click('Restore branch');
   expect(await screen.findByRole('link',{name:'Open approval page on GitHub'})).toBeTruthy();
 });
+
+const art=()=>document.querySelector('.branch-art-form')?.getAttribute('data-state');
+
+it('draws the branch only after GitHub has confirmed the restore',async()=>{
+  expect(art()).toBe('planned');
+  posts=[new TypeError('Failed to fetch'),result('unknown','github_outcome_unknown'),result('succeeded')];
+  await click('Restore branch');
+  expect(art()).toBe('unconfirmed');
+  await click('Restore branch');
+  expect(art()).toBe('unconfirmed');
+  await click('Check status');
+  expect(art()).toBe('created');
+});
+
+it('keeps the drawing of the plan after a refusal',async()=>{
+  posts=[result('failed','github_rejected')];
+  await click('Restore branch');
+  expect(art()).toBe('planned');
+});

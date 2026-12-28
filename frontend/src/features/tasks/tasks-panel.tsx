@@ -1,10 +1,10 @@
 'use client';
 
 import { useMutation,useQueryClient } from '@tanstack/react-query';
-import { useEffect,useEffectEvent,useState,useSyncExternalStore,type MouseEvent } from 'react';
+import { useEffect,useEffectEvent,useState,useSyncExternalStore,type MouseEvent,type ReactNode } from 'react';
 import { AvatarGroup } from '@/components/avatar';
 import { ConfirmDialog,Dialog } from '@/components/dialog';
-import { Icon,type IconName } from '@/components/icon';
+import { Icon } from '@/components/icon';
 import { LoadingState } from '@/components/loading-state';
 import { LoadMore } from '@/components/load-more';
 import { RequestError } from '@/components/request-error';
@@ -15,18 +15,22 @@ import { useActive } from '@/lib/use-active';
 import { usePages } from '@/lib/use-pages';
 import { api,APIError,withCurrentSession,type Member,type PanelProps,type Repository } from '../auth/api';
 import { BranchNameDialog,type Suggestion,type SuggestionInput } from '../branches/branch-name-dialog';
-import { BranchOperations,type BranchCreate,type BranchOperation } from '../branches/branch-operation';
+import { type BranchCreate,type BranchOperation } from '../branches/branch-operation';
+import { joinBranches } from '../branches/branch-state';
 import { DeleteBranchDialog } from '../branches/delete-branch-dialog';
 import { RestoreBranchDialog } from '../branches/restore-branch-dialog';
 import { MergeDialog } from '../branches/merge-dialog';
+import { useWorkspaceBranches } from '../branches/use-workspace-branches';
 import { WorkspaceMembers } from '../workspace/workspace-members';
-import { ArchivedTasks,RestoreButton } from './archived-tasks';
+import { ArchivedTasks } from './archived-tasks';
 import { MergeState } from './merge-state';
 import { MoveTaskDialog } from './move-task-dialog';
 import { PriorityBadge,StatusIcon,TaskTypeBadge } from './task-badges';
+import { TaskBranch } from './task-branch';
+import { TaskDetail } from './task-detail';
 import { TaskDialog } from './task-dialog';
 import { noFilters,type TaskFilters } from './task-filters';
-import { formatCardDate,formatDueDate,groupTasks,inactiveRepositoryKeys,localDay,needsDoneConfirmation,sortKeys,sortTasks,taskChanges,priorities,priorityKeys,statuses,taskStatusKeys,type Priority,type Sort,type Status,type Task,type TaskFormInput,type TaskGroup,type TaskUpdate } from './task-model';
+import { formatCardDate,formatDueDate,groupTasks,inactiveRepositoryKeys,localDay,needsDoneConfirmation,sortKeys,sortTasks,taskChanges,priorities,priorityKeys,statuses,taskStatusKeys,type Priority,type Sort,type Status,type Task,type TaskFormInput,type TaskUpdate } from './task-model';
 import { useMergeChecks } from './use-merge-checks';
 
 type View='board'|'list'|'archived';
@@ -38,8 +42,6 @@ const detailBreakpoint='(max-width: 1279px)';
 function subscribeDetail(callback:()=>void){const media=window.matchMedia(detailBreakpoint);media.addEventListener('change',callback);return ()=>media.removeEventListener('change',callback);}
 function mobileDetail(){return window.matchMedia(detailBreakpoint).matches;}
 function serverDetail(){return false;}
-
-const groupIcons:Record<TaskGroup['id'],IconName>={overdue:'info',today:'calendar',upcoming:'clock',unscheduled:'circle',completed:'check'};
 
 export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;onFilter:(change:Partial<TaskFilters>)=>void;repository:string;selectedRepository?:Repository;onRepositoryChange:(id:string)=>void;initialTask?:string;linkedTask?:Task}) {
   const {workspaceId,profile,onProfile,role,mine,onFilter,repository:repo}=props;
@@ -96,6 +98,8 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   async function refreshBranches(repositoryId?:string){
     await Promise.all([client.invalidateQueries({queryKey:['branch-operations',profile.user.id,workspaceId]}),client.invalidateQueries({queryKey:['activity',profile.user.id,workspaceId]}),...(repositoryId?[client.invalidateQueries({queryKey:['remote-branches',profile.user.id,repositoryId]})]:[])]);
   }
+  // GitHub may also have moved the task.
+  async function branchChanged(branch:BranchOperation){await Promise.all([refreshBranches(branch.repository_id),refresh()]);}
   async function createBranch(task:Task,input:BranchCreate,idempotencyKey:string){
     try{return await withCurrentSession(profile,onProfile,csrf=>api<BranchOperation>(`tasks/${task.id}/branches`,{method:'POST',body:input,csrf,idempotencyKey}));}
     finally{await refreshBranches(input.repository_id);}
@@ -111,6 +115,9 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   // Other people's changes wait until the user has finished.
   const working=!!dragged||dialogOpen||save.isPending||move.isPending||archive.isPending||!!restoring;
   const tasks=usePages<Task>(listKey,path,true,present&&!working&&!covered&&30_000);
+  // Only an addition to the tasks: its error stays silent, and a task without a match shows nothing.
+  const branches=useWorkspaceBranches(workspaceId,profile.user.id,present&&!working&&!covered&&30_000,!inArchive);
+  const taskBranches=joinBranches(branches.items),allBranches=branches.isSuccess&&!branches.hasNextPage&&!branches.incomplete;
   useMergeChecks({workspaceId,profile,onProfile,tasks:tasks.items,enabled:writable&&!inArchive&&present&&!working&&!covered&&tasks.isSuccess&&!tasks.error,onChanged:()=>void client.invalidateQueries({queryKey:key,refetchType:working?'none':'active'})});
   // A link can name a task that is not in the loaded pages.
   const active=tasks.items.find(task=>task.id===selected)??linked;
@@ -143,6 +150,8 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   const resume=useEffectEvent(()=>{
     if(!tasks.data||(tasks.error instanceof APIError&&tasks.error.status===401)||tasks.paused())return;
     if(client.getQueryState(listKey)?.isInvalidated||(!covered&&tasks.repeatable&&Date.now()-tasks.dataUpdatedAt>10_000))void tasks.refetch({cancelRefetch:false});
+    // The branches follow the tasks. A first load that failed is repeated here, because it shows no loading state.
+    if(!inArchive&&!covered&&!branches.paused()&&!(branches.error instanceof APIError&&branches.error.status===401)&&(branches.isError||branches.repeatable)&&Date.now()-Math.max(branches.dataUpdatedAt,branches.errorUpdatedAt)>10_000)void branches.refetch({cancelRefetch:false});
   });
   // On mount the query already requests an old list, and this joins that request.
   // Details that cover the list pause only the timer, so a cancelled request is repeated behind them.
@@ -210,28 +219,40 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
     if((event.target as Element).closest('button,select')||window.getSelection()?.isCollapsed===false)return;
     setSelected(id);
   }
-  function statusSelect(task:Task,name:string){return <select aria-label={name} value={task.status} disabled={move.isPending} onChange={event=>moveTask(task,event.target.value as Status)}>{statuses.map(value=><option key={value} value={value}>{t(taskStatusKeys[value])}</option>)}</select>;}
+  // A disabled control would lose its focus while the change is saved. moveTask ignores a second change.
+  function statusSelect(task:Task,name:string){return <select aria-label={name} value={task.status} aria-disabled={move.isPending||undefined} onChange={event=>moveTask(task,event.target.value as Status)}>{statuses.map(value=><option key={value} value={value}>{t(taskStatusKeys[value])}</option>)}</select>;}
+  // The title says the status that the circle shows. Rows under a due date have no status heading, so they name it.
+  function statusControl(task:Task,named=false){
+    const name=t(taskStatusKeys[task.status]);
+    return <span className="task-status-control" data-named={named||undefined} title={named?undefined:name}><StatusIcon status={task.status}/>{editable(task)?statusSelect(task,t('tasks.statusOf',{id:task.display_id})):<span className={named?undefined:'sr-only'}>{name}</span>}</span>;
+  }
+  // With one repository selected its name would repeat on every card. A row has room for it.
+  function repositoryLine(task:Task,always=false){
+    const text=repositoryNotice(task)??(repo&&!always?null:taskRepo(task));
+    return text&&<span className="task-repository" title={text}>{text}</span>;
+  }
+  function titleButton(task:Task){return <button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={t('tasks.openLabel',{id:task.display_id,title:task.title})} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>;}
+  function dueDate(task:Task){return task.due_date&&<time className="row-due" dateTime={task.due_date} title={formatDueDate(task.due_date,locale)} data-due={task.status!=='done'&&task.due_date<=today?'now':undefined}>{formatCardDate(task.due_date,new Date(),locale)}</time>;}
+  function assignees(task:Task){return <span className="task-people">{task.assignee_ids.length?<AvatarGroup people={people(task)} max={3} label={t('tasks.assignees')}/>:t('task.unassigned')}</span>;}
+  function branchLine(task:Task){return <TaskBranch branches={taskBranches.get(task.id)} task={task} complete={allBranches}/>;}
   function card(task:Task){return <article key={task.id} className="task-card" data-task-type={task.task_type??undefined} data-selected={task.id===selected||undefined} data-dragging={task.id===dragged||undefined} draggable={editable(task)&&!move.isPending} onClick={event=>openFromCard(event,task.id)} onDragStart={event=>{event.dataTransfer.setData('text/plain',task.id);event.dataTransfer.effectAllowed='move';setDragged(task.id);}} onDragEnd={()=>setDragged(null)} onDragOver={event=>{if(dragged){event.preventDefault();event.stopPropagation();}}} onDrop={event=>{event.preventDefault();event.stopPropagation();drop(task.status,task);}}>
-    <div className="task-card-meta"><span>{task.display_id}</span><PriorityBadge priority={task.priority}/></div>
-    <button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={t('tasks.openLabel',{id:task.display_id,title:task.title})} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>
-    {task.task_type&&<TaskTypeBadge type={task.task_type}/>}
-    <p className="task-repository"><Icon name="database"/><span>{repositoryNotice(task)??taskRepo(task)}</span></p>
+    <div className="task-card-meta">{statusControl(task)}<span className="task-id">{task.display_id}</span><PriorityBadge priority={task.priority} compact/></div>
+    {titleButton(task)}
+    {repositoryLine(task)}
+    <div className="task-card-footer">{task.task_type&&<TaskTypeBadge type={task.task_type}/>}{dueDate(task)}{assignees(task)}</div>
     {task.status==='merged'&&<MergeState task={task} onDone={editable(task)?()=>moveTask(task,'done'):undefined}/>}
-    <div className="task-card-footer">
-      <span className="task-status-control"><StatusIcon status={task.status}/>{editable(task)?statusSelect(task,t('tasks.statusOf',{id:task.display_id})):t(taskStatusKeys[task.status])}</span>
-      {task.due_date&&<time dateTime={task.due_date} title={formatDueDate(task.due_date,locale)}>{formatCardDate(task.due_date,new Date(),locale)}</time>}
-      {task.assignee_ids.length?<AvatarGroup people={people(task)} max={3} label={t('tasks.assignees')}/>:<span>{t('task.unassigned')}</span>}
-    </div>
+    {branchLine(task)}
   </article>;}
-  function row(task:Task){return <li key={task.id} className="task-card task-row" data-selected={task.id===selected||undefined} data-done={task.status==='done'||undefined} onClick={event=>openFromCard(event,task.id)}>
-    <span className="item-meta">{task.display_id}</span>
-    <div className="row-title"><button type="button" id={`task-${task.id}`} className="task-title-button" aria-label={t('tasks.openLabel',{id:task.display_id,title:task.title})} aria-current={task.id===selected||undefined} onClick={()=>setSelected(task.id)}>{task.title}</button>{task.task_type&&<TaskTypeBadge type={task.task_type}/>}<span className="item-meta">{repositoryNotice(task)??taskRepo(task)}</span>{task.status==='merged'&&<MergeState task={task}/>}</div>
-    <span className="task-status-control chip"><StatusIcon status={task.status}/>{editable(task)?statusSelect(task,t('tasks.statusOf',{id:task.display_id})):t(taskStatusKeys[task.status])}</span>
-    <span>{task.assignee_ids.length?<AvatarGroup people={people(task)} max={3} label={t('tasks.assignees')}/>:<span className="item-meta">{t('task.unassigned')}</span>}</span>
-    <PriorityBadge priority={task.priority}/>
-    {task.due_date?<time className="row-due" dateTime={task.due_date} title={formatDueDate(task.due_date,locale)} data-due={task.status!=='done'&&task.due_date<=today?'now':undefined}><Icon name="calendar"/>{formatCardDate(task.due_date,new Date(),locale)}</time>:<span className="item-meta row-due">{t('tasks.noDueDate')}</span>}
+  function row(task:Task,named:boolean){return <li key={task.id} className="task-card task-row" data-selected={task.id===selected||undefined} data-done={task.status==='done'||undefined} onClick={event=>openFromCard(event,task.id)}>
+    <PriorityBadge priority={task.priority} compact/>
+    <span className="task-id">{task.display_id}</span>
+    {statusControl(task,named)}
+    <div className="row-title">{titleButton(task)}{task.task_type&&<TaskTypeBadge type={task.task_type}/>}{repositoryLine(task,true)}{task.status==='merged'&&<MergeState task={task}/>}</div>
+    {branchLine(task)}
+    {dueDate(task)}
+    {assignees(task)}
   </li>;}
-  function table(items:Task[]){return <div className="task-table"><div className="task-row task-row-head" aria-hidden="true"><span>{t('tasks.col.id')}</span><span>{t('tasks.col.task')}</span><span>{t('task.status')}</span><span>{t('task.assignee')}</span><span>{t('task.priority')}</span><span>{t('task.dueDate')}</span></div><ul>{items.map(row)}</ul></div>;}
+  function group(id:string,name:string,items:Task[],status?:Status){return items.length>0&&<section key={id} className="task-group" data-group={id} aria-label={name}><header className="group-head">{status&&<StatusIcon status={status}/>}<h2>{name}</h2><span className="count">{items.length}</span></header><ul className="task-table">{items.map(task=>row(task,!status))}</ul></section>;}
   const today=localDay();
   // My tasks lists work still to do, so finished tasks stay out unless the status filter asks for them.
   const visible=mine&&!status?tasks.items.filter(task=>task.status!=='done'):tasks.items;
@@ -239,45 +260,14 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   const shownStatus=status||mobileStatus;
   const activeFilters=[priority,status,assignee].filter(Boolean).length;
   const full=!!active&&expanded&&!overlay;
-  const properties=active&&<dl className="detail-properties">
-      <div><dt><Icon name="circle"/>{t('task.status')}</dt><dd>{editable(active)?statusSelect(active,t('tasks.taskStatus')):t(taskStatusKeys[active.status])}</dd></div>
-      {active.merge_checks&&<div><dt><Icon name="branch"/>{t('mergeState.label')}</dt><dd><MergeState task={active} onDone={editable(active)?()=>moveTask(active,'done'):undefined}/></dd></div>}
-      <div><dt><Icon name="priority"/>{t('task.priority')}</dt><dd><PriorityBadge priority={active.priority}/></dd></div>
-      <div><dt><Icon name="tag"/>{t('task.type')}</dt><dd>{active.task_type?<TaskTypeBadge type={active.task_type}/>:t('task.unclassified')}</dd></div>
-      <div><dt><Icon name="user"/>{t('task.assignee')}</dt><dd>{active.assignee_ids.length?<><AvatarGroup people={people(active)} label={t('tasks.assignees')}/><span>{people(active).map(person=>person.name).join(', ')}</span></>:t('task.unassigned')}</dd></div>
-      <div><dt><Icon name="calendar"/>{t('task.dueDate')}</dt><dd>{active.due_date?<time dateTime={active.due_date}>{formatDueDate(active.due_date,locale)}</time>:t('tasks.noDueDate')}</dd></div>
-      <div><dt><Icon name="database"/>{t('branchDlg.repository')}</dt><dd><span>{repositoryNotice(active)??taskRepo(active)}</span></dd></div>
-    </dl>;
-  const readOnlyNote=active?.archived_at?<p role="note" className="detail-note">{t('tasks.archivedNote')}{writable&&active.repository_state!=='active'?` ${t('tasks.archivedInactive')}`:''}</p>:active&&active.repository_state!=='active'&&<p role="note" className="detail-note">{t('tasks.readOnly')}{writable?` ${t('tasks.readOnlyMove')}`:''}</p>;
-  const branch=active&&<><BranchOperations path={`tasks/${active.id}/branches`} queryKey={['branch-operations',profile.user.id,workspaceId,active.id]} workspaceId={workspaceId} userId={profile.user.id} repositories={repositories.items} canWrite={editable(active)} onMerge={(branch,remaining)=>setMerging({branch,remaining})} onDelete={(branch,creator)=>setDeleting({branch,creator})} onRestore={setRecovering}/>
-        {editable(active)&&<button type="button" className="primary-button" onClick={()=>{suggestion.reset();setNaming(active);}}><Icon name="branch"/>{t('branchDlg.create')}</button>}</>;
-  const actions=active&&<>
-    {active.archived_at&&canRestore(active)&&<div className="item-actions"><RestoreButton task={active} restoring={restoring} onRestore={restoreTask}/></div>}
-    {writable&&!active.archived_at&&!editable(active)&&<div className="item-actions"><button type="button" className="primary-button" onClick={()=>{move.reset();setRelocating(active);}}>{t('tasks.moveAnother')}</button></div>}
-    {editable(active)&&<div className="item-actions"><button type="button" className="secondary-button" onClick={()=>{archive.reset();setArchiving(active);}}>{t('tasks.archive')}</button></div>}
-  </>;
-  const editButton=active&&editable(active)&&<button type="button" className="icon-button" title={t('tasks.edit')} onClick={()=>startEdit(active)}><Icon name="edit"/><span className="sr-only">{t('tasks.edit')}</span></button>;
-  const detail=active&&<>
-    <div className="detail-top"><strong>{active.display_id}</strong><div>{!overlay&&<button type="button" className="icon-button" title={t('tasks.fullView')} onClick={()=>setExpanded(true)}><Icon name="expand"/><span className="sr-only">{t('tasks.fullView')}</span></button>}{editButton}<button type="button" className="icon-button" title={t('common.close')} onClick={()=>closeDetail(active.id)}><Icon name="close"/><span className="sr-only">{t('common.close')}</span></button></div></div>
-    <h2 className="detail-title">{active.title}</h2>
-    <p className="task-description">{active.description||t('tasks.noDescription')}</p>
-    {readOnlyNote}{properties}
-    {branch&&<section className="detail-branch" aria-labelledby="detail-branch-title"><h3 id="detail-branch-title"><Icon name="branch"/>{t('tasks.gitBranch')}</h3>{branch}</section>}
-    {actions}
-  </>;
-  const fullPage=full&&<div className="task-page">
-    <button type="button" className="back-link" onClick={()=>setExpanded(false)}><Icon name="arrowLeft"/>{mine?t('tasks.backMine'):t('tasks.backBoard')}</button>
-    <div className="task-page-heading"><span className="chip">{active.display_id}</span><h1 id="tasks-title">{active.title}</h1>{editButton}</div>
-    <p role="status" className="task-notice">{move.isPending&&t('tasks.moving')}</p><RequestError error={tasks.error} onRetry={tasks.refetch}/>{!relocating&&<RequestError error={move.error}/>}{inArchive&&<RequestError error={restore.error}/>}
-    {readOnlyNote}
-    <div className="task-page-grid">
-      <section className="panel-card" aria-label={t('task.description')}><header className="card-header"><h2><Icon name="text"/>{t('task.description')}</h2></header><p className="task-description">{active.description||t('tasks.noDescription')}</p></section>
-      <div><section className="panel-card" aria-label={t('tasks.properties')}><header className="card-header"><h2><Icon name="info"/>{t('tasks.properties')}</h2></header>{properties}{actions}</section>
-      {branch&&<section className="panel-card task-page-branch" aria-label={t('nav.group.development')}><header className="card-header"><h2><Icon name="branch"/>{t('nav.group.development')}</h2></header>{branch}</section>}</div>
-    </div>
-  </div>;
+  function detail(variant:'panel'|'dialog'|'full',notice?:ReactNode){
+    return active&&<TaskDetail variant={variant} task={active} workspaceId={workspaceId} userId={profile.user.id} repositories={repositories.items} writable={writable} editable={editable(active)} canRestore={canRestore(active)} restoring={restoring}
+      status={editable(active)?statusSelect(active,t('tasks.taskStatus')):t(taskStatusKeys[active.status])} people={people(active)} repository={repositoryNotice(active)??taskRepo(active)} notice={notice} backLabel={mine?t('tasks.backMine'):t('tasks.backBoard')}
+      onEdit={()=>startEdit(active)} onExpand={()=>setExpanded(true)} onBack={()=>setExpanded(false)} onClose={()=>closeDetail(active.id)} onArchive={()=>{archive.reset();setArchiving(active);}} onRestore={restoreTask} onRelocate={()=>{move.reset();setRelocating(active);}} onDone={()=>moveTask(active,'done')} onCreateBranch={()=>{suggestion.reset();setNaming(active);}}
+      onMerge={(branch,remaining)=>setMerging({branch,remaining})} onDelete={(branch,creator)=>setDeleting({branch,creator})} onRestoreBranch={setRecovering} onBranchChanged={branchChanged}/>;
+  }
   return <section className={`tasks-panel${active&&!overlay&&!full?' has-detail':''}`} aria-labelledby="tasks-title">
-    {full?fullPage:<div className="tasks-main">
+    {full?detail('full',<><p role="status" className="task-notice">{move.isPending&&t('tasks.moving')}</p><RequestError error={tasks.error} onRetry={tasks.refetch}/>{!relocating&&<RequestError error={move.error}/>}{inArchive&&<RequestError error={restore.error}/>}</>):<div className="tasks-main">
     <div className="workspace-heading"><h1 id="tasks-title" tabIndex={-1}>{mine?t('nav.myTasks'):t('nav.board')}</h1><div className="heading-actions"><WorkspaceMembers workspaceId={workspaceId} profile={profile}/>{writable&&<button type="button" className="primary-button" disabled={!canCreate} onClick={()=>startEdit()}><Icon name="plus"/>{t('task.new')}</button>}</div></div>
     {writable&&!canCreate&&<p className="item-meta" role="status">{t('tasks.selectRepoHint')}</p>}
     <div className="task-toolbar">
@@ -295,22 +285,22 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
     {inArchive&&<RequestError error={restore.error}/>}
     {tasks.incomplete&&<div role="status" className="task-notice"><p>{t('tasks.incomplete')}</p><button className="secondary-button" disabled={retrying===path} onClick={()=>{setRetrying(path);void tasks.refetch().finally(()=>setRetrying(current=>current===path?'':current));}}>{t('tasks.tryAgain')}</button></div>}
     {tasks.isSuccess&&!visible.length&&!tasks.hasNextPage&&!tasks.incomplete&&<div className="workspace-state"><h3>{t('tasks.none.title')}</h3><p>{mine?t('tasks.none.mine'):t(inArchive?'tasks.none.archived':'tasks.none.board')}</p></div>}
-    {view==='board'&&!status&&<div className="status-tabs" role="group" aria-label={t('tasks.boardStatus')}>{statuses.map(value=><button key={value} type="button" aria-pressed={mobileStatus===value} onClick={()=>setMobileStatus(value)}>{t(taskStatusKeys[value])}<span className="count">{ordered.filter(task=>task.status===value).length}</span></button>)}</div>}
-    {view==='board'?<div className="task-board">{statuses.filter(value=>!status||status===value).map(value=>{const items=ordered.filter(task=>task.status===value);return <section key={value} className="task-column" data-mobile-active={value===shownStatus||undefined} aria-label={t(taskStatusKeys[value])} onDragOver={event=>{if(dragged)event.preventDefault();}} onDrop={event=>{event.preventDefault();drop(value);}}>
+    {view==='board'&&!status&&<div className="status-tabs" role="group" aria-label={t('tasks.boardStatus')}>{statuses.map(value=><button key={value} type="button" aria-pressed={mobileStatus===value} onClick={()=>setMobileStatus(value)}><StatusIcon status={value}/>{t(taskStatusKeys[value])}<span className="count">{ordered.filter(task=>task.status===value).length}</span></button>)}</div>}
+    {view==='board'?<div className="task-board">{statuses.filter(value=>!status||status===value).map(value=>{const items=ordered.filter(task=>task.status===value);return <section key={value} className="task-column" data-tone={value} data-mobile-active={value===shownStatus||undefined} aria-label={t(taskStatusKeys[value])} onDragOver={event=>{if(dragged)event.preventDefault();}} onDrop={event=>{event.preventDefault();drop(value);}}>
       <header><StatusIcon status={value}/><h2>{t(taskStatusKeys[value])}</h2><span className="count">{items.length}</span>{writable&&<button type="button" className="icon-button" aria-label={t('tasks.addToColumn',{status:t(taskStatusKeys[value])})} disabled={!canCreate} onClick={()=>startEdit(undefined,value)}><Icon name="plus"/></button>}</header>
       {items.map(card)}{!items.length&&<p className="task-empty">{t('tasks.noTasks')}</p>}
       {writable&&<button type="button" className="task-add" disabled={!canCreate} onClick={()=>startEdit(undefined,value)}><Icon name="plus"/>{t('tasks.add')}<span className="sr-only">{t('tasks.addTo',{status:t(taskStatusKeys[value])})}</span></button>}
-    </section>;})}</div>:inArchive?tasks.items.length>0&&<div className="task-list"><div className="panel-card"><ArchivedTasks tasks={tasks.items} selected={selected} restoring={restoring} canRestore={canRestore} repository={task=>repositoryNotice(task)??taskRepo(task)} onOpen={setSelected} onRowClick={openFromCard} onRestore={restoreTask}/></div></div>:ordered.length>0&&<div className="task-list">{mine?groupTasks(ordered,today).map(group=><section key={group.id} className="panel-card" data-group={group.id} aria-label={t(group.labelKey)}><header className="card-header"><h2><Icon name={groupIcons[group.id]}/>{t(group.labelKey)}<span className="item-meta">({group.tasks.length})</span></h2></header>{table(group.tasks)}</section>):<div className="panel-card">{table(ordered)}</div>}</div>}
+    </section>;})}</div>:inArchive?tasks.items.length>0&&<div className="task-list"><ArchivedTasks tasks={tasks.items} selected={selected} restoring={restoring} canRestore={canRestore} repository={task=>repositoryNotice(task)??taskRepo(task)} onOpen={setSelected} onRowClick={openFromCard} onRestore={restoreTask}/></div>:ordered.length>0&&<div className="task-list">{mine?groupTasks(ordered,today).map(item=>group(item.id,t(item.labelKey),item.tasks)):statuses.map(value=>group(value,t(taskStatusKeys[value]),ordered.filter(task=>task.status===value),value))}</div>}
     <LoadMore query={tasks}/>
     </div>}
-    {active&&!overlay&&!full&&<aside className="task-detail" aria-label={t('tasks.detailsOf',{id:active.display_id})}>{detail}</aside>}
-    {active&&overlay&&!dialogOpen&&<Dialog title={t('tasks.details')} className="task-details-dialog" closable={false} onDismiss={()=>setSelected(null)}><RequestError error={move.error}/>{inArchive&&<RequestError error={restore.error}/>}{detail}</Dialog>}
+    {active&&!overlay&&!full&&<aside className="task-detail" aria-label={t('tasks.detailsOf',{id:active.display_id})}>{detail('panel')}</aside>}
+    {active&&overlay&&!dialogOpen&&<Dialog title={t('tasks.details')} className="task-details-dialog" closable={false} onDismiss={()=>setSelected(null)}>{detail('dialog',<><RequestError error={move.error}/>{inArchive&&<RequestError error={restore.error}/>}</>)}</Dialog>}
     {editor&&<TaskDialog currentUserId={profile.user.id} task={editor.task} initialStatus={editor.status} initialRepository={repo||undefined} repositories={repositories} members={members} busy={save.isPending} error={editor.task&&versionConflict(save.error)?new APIError(409,'task.conflict'):save.error} onDismiss={()=>setEditor(null)} onSave={input=>saveTask(editor.task,input)}/>}
     {confirming&&<ConfirmDialog title={t('mergeState.confirmTitle')} message={t(confirming.task.merge_checks==='failed'?'mergeState.confirmFailed':'mergeState.confirmWaiting',{id:confirming.task.display_id})} action={t('mergeState.moveDone')} busy={false} onConfirm={()=>{setConfirming(null);confirming.run();}} onDismiss={()=>setConfirming(null)}/>}
     {archiving&&<ConfirmDialog title={t('tasks.archive.title')} message={t('tasks.archive.message',{id:archiving.display_id})} action={t('tasks.archive')} busy={archive.isPending} error={archive.error} onConfirm={()=>archive.mutate(archiving)} onDismiss={()=>setArchiving(null)}/>}
     {relocating&&<MoveTaskDialog task={relocating} repositories={repositories} busy={move.isPending} error={move.error} onDismiss={()=>{move.reset();setRelocating(null);}} onMove={repository_id=>move.mutate({task:relocating,input:{version:relocating.version,repository_id}})}/>}
     {naming&&<BranchNameDialog task={naming} repositories={repositories} userId={profile.user.id} busy={suggestion.isPending} error={suggestion.error} onDismiss={()=>{suggestion.reset();setNaming(null);}} onGenerate={input=>suggestion.mutateAsync({task:naming,input})} onCreate={(input,key)=>createBranch(naming,input,key)} onRefresh={async id=>{const result=await api<BranchOperation>(`branches/${id}`);await refreshBranches();return result;}}/>}
-    {merging&&active&&<MergeDialog branch={merging.branch} task={active} remaining={merging.remaining} canWrite={editable(active)} profile={profile} onProfile={onProfile} onChanged={async()=>{await Promise.all([refreshBranches(merging.branch.repository_id),refresh()]);}} onDone={()=>{setMerging(null);moveTask(active,'done');}} onDelete={branch=>{setMerging(null);setDeleting({branch});}} onDismiss={()=>setMerging(null)}/>}
+    {merging&&active&&<MergeDialog branch={merging.branch} task={active} remaining={merging.remaining} canWrite={editable(active)} profile={profile} onProfile={onProfile} onChanged={()=>branchChanged(merging.branch)} onDone={()=>{setMerging(null);moveTask(active,'done');}} onDelete={branch=>{setMerging(null);setDeleting({branch});}} onDismiss={()=>setMerging(null)}/>}
     {deleting&&<DeleteBranchDialog branch={deleting.branch} creator={deleting.creator} profile={profile} onProfile={onProfile} onChanged={()=>refreshBranches(deleting.branch.repository_id)} onDismiss={()=>setDeleting(null)}/>}
     {recovering&&<RestoreBranchDialog branch={recovering} profile={profile} onProfile={onProfile} onChanged={()=>refreshBranches(recovering.repository_id)} onDismiss={()=>setRecovering(null)}/>}
   </section>;
