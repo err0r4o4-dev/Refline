@@ -42,7 +42,8 @@ type fakeRepo struct {
 	organization  bool
 	installation  int64
 	access        map[int64]repository.Permission
-	invitations   map[int64]int64 // invitation ID to user
+	teamAccess    map[int64]repository.Permission // organization/team grants that direct collaborator removal does not revoke
+	invitations   map[int64]int64                 // invitation ID to user
 }
 
 // fakeGitHub evaluates every call as the token's user, like user access tokens do.
@@ -278,6 +279,48 @@ func (f *fakeGitHub) PendingInvitation(_ context.Context, _, owner, name string,
 		}
 	}
 	return 0, nil
+}
+
+func (f *fakeGitHub) RemoveCollaborator(_ context.Context, token, owner, name, username string) error {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	caller, err := f.caller(token)
+	if err != nil {
+		return err
+	}
+	_, repo := f.find(owner, name)
+	if repo == nil || repo.access[caller] < repository.Admin {
+		return apperr.ProviderDenied
+	}
+	userID, ok := f.users[strings.ToLower(username)]
+	if !ok {
+		return apperr.ProviderNotFound
+	}
+	delete(repo.access, userID)
+	if teamPerm := repo.teamAccess[userID]; teamPerm > repository.None {
+		repo.access[userID] = teamPerm
+	}
+	for id, invitee := range repo.invitations {
+		if invitee == userID {
+			delete(repo.invitations, id)
+		}
+	}
+	return nil
+}
+
+func (f *fakeGitHub) IsCollaborator(_ context.Context, token, owner, name, username string) (bool, error) {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	caller, err := f.caller(token)
+	if err != nil {
+		return false, err
+	}
+	_, repo := f.find(owner, name)
+	if repo == nil || repo.access[caller] < repository.Push {
+		return false, apperr.ProviderDenied
+	}
+	userID, ok := f.users[strings.ToLower(username)]
+	return ok && repo.access[userID] > repository.None, nil
 }
 
 func (f *fakeGitHub) set(change func()) {

@@ -176,7 +176,7 @@ export interface paths {
         post?: never;
         /**
          * Remove permitted workspace membership
-         * @description Retains historical references. Does not automatically revoke GitHub repository access.
+         * @description Retains historical references. In a manual workspace, GitHub repository access is not changed. In a GitHub-managed workspace, revokes direct collaborator access on connected active repositories first and returns 409 if organization or team access remains.
          */
         delete: operations["removeMember"];
         options?: never;
@@ -870,7 +870,7 @@ export interface components {
             role: "owner" | "admin" | "member" | "viewer";
             /** Format: date-time */
             created_at: string;
-            /** @description Membership is derived from connected GitHub repositories. */
+            /** @description Collaborators of connected GitHub repositories join automatically while preserving workspace roles customized in Refline. */
             github_managed?: boolean;
         };
         WorkspaceCreate: {

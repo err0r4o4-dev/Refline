@@ -302,6 +302,11 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
   - [x] Approve the approach and format (approved by the user on 2026-12-29)
   - [x] Pass the Go and frontend gates, foundation smoke and domain E2E
   - [ ] Release in the order migration 00025, API, frontend
+- [ ] Hybrid member management in GitHub-managed workspaces (extends R04): invite, change roles, and remove members from Refline while preserving GitHub synchronization. See the [design](docs/superpowers/specs/2026-12-29-hybrid-member-management-design.md)
+  - [x] Approve Approach 1 (Hybrid) (approved by the user on 2026-12-29)
+  - [x] Migration 00026 (`workspace_members.role_customized`), API, Members UI in English and Thai, OpenAPI contract, Go and frontend gates, `foundation-smoke.ps1` (`TestHybridMemberManagementDisposable`), and `domain-e2e.ps1` (158 validated exchanges, 56/56 OpenAPI operations)
+  - [ ] Verify live GitHub collaborator invitation and removal on a real repository
+  - [ ] Release in the order migration 00026, API, frontend
 - [ ] Keep the board search and filters in the URL, so that a filtered view can be shared and survives a reload (extends R06). See the [design](docs/superpowers/specs/2026-12-25-board-filters-in-url-design.md) and the [plan](docs/superpowers/plans/2026-12-25-board-filters-in-url.md)
   - [x] The API, the database and the frontend accept a board or My Tasks page as the sign-in destination
   - [x] The URL holds the search and filters

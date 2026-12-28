@@ -287,6 +287,31 @@ func (a *API) CancelInvitation(ctx context.Context, token, owner, name string, i
 	return failure(err)
 }
 
+func (a *API) RemoveCollaborator(ctx context.Context, token, owner, name, username string) error {
+	client, err := a.as(token)
+	if err != nil {
+		return err
+	}
+	_, err = client.Repositories.RemoveCollaborator(ctx, owner, name, username)
+	return failure(err)
+}
+
+func (a *API) IsCollaborator(ctx context.Context, token, owner, name, username string) (bool, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return false, err
+	}
+	ok, _, err := client.Repositories.IsCollaborator(ctx, owner, name, username)
+	if err != nil {
+		mapped := failure(err)
+		if errors.Is(mapped, apperr.ProviderNotFound) {
+			return false, nil
+		}
+		return false, mapped
+	}
+	return ok, nil
+}
+
 // PendingInvitation returns the open invitation for a user, or zero when none exists.
 func (a *API) PendingInvitation(ctx context.Context, token, owner, name string, user int64) (int64, error) {
 	client, err := a.as(token)

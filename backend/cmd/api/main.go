@@ -112,7 +112,7 @@ func run(logger *slog.Logger) error {
 	logger.Info("CI after a merge", "read_on_webhooks", appConfig.PrivateKey != nil)
 	settler.Register(router, requireMembership)
 	merges.WithSettler(settler).Register(router, requireMembership)
-	member.NewService(pool, api, authService, logger).WithSharedLimit(sharedLimit).Register(router, requireMembership)
+	member.NewService(pool, api, authService, logger).WithSharedLimit(sharedLimit).WithWorkspaceForget(repositories.ForgetWorkspace).Register(router, requireMembership)
 	activity.NewService(pool, repositories, logger).Register(router, requireMembership)
 	webhook.NewHandler(pool, appConfig.WebhookSecret, logger).WithNotifications(notifications).WithSettler(settler).Register(router)
 	server := &http.Server{

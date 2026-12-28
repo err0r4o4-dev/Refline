@@ -83,8 +83,81 @@ func strongestGrants(roster []Collaborator) map[int64]Collaborator {
 	return strongest
 }
 
-func syncRoster(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID, roster []Collaborator) error {
-	strongest := strongestGrants(roster)
+type repoCollaborators struct {
+	repositoryID uuid.UUID
+	items        []Collaborator
+}
+
+func flattenRoster(byRepo []repoCollaborators) []Collaborator {
+	var all []Collaborator
+	for _, entry := range byRepo {
+		all = append(all, entry.items...)
+	}
+	return all
+}
+
+type pendingGrant struct {
+	invitationID uuid.UUID
+	role         string
+}
+
+func neededPermission(requested string) Permission {
+	if requested == "push" {
+		return Push
+	}
+	return Pull
+}
+
+// satisfiedInvitations returns pending unexpired invitations whose inviter can still grant the role and whose
+// requested repository permissions are all met by the given GitHub collaborator permissions.
+func satisfiedInvitations(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID, githubUserID pgtype.Int8, accessByRepo map[uuid.UUID]map[int64]Permission) (map[int64]pendingGrant, error) {
+	rows, err := q.ListPendingManagedInvitations(ctx, sqlc.ListPendingManagedInvitationsParams{WorkspaceID: workspaceID, GithubUserID: githubUserID})
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	type group struct {
+		userID int64
+		role   string
+		ok     bool
+	}
+	byID := map[uuid.UUID]*group{}
+	order := make([]uuid.UUID, 0)
+	for _, row := range rows {
+		g, exists := byID[row.ID]
+		if !exists {
+			g = &group{userID: row.GithubUserID, role: row.Role, ok: true}
+			byID[row.ID] = g
+			order = append(order, row.ID)
+		}
+		if !row.Usable || accessByRepo[row.RepositoryID][row.GithubUserID] < neededPermission(row.RequestedPermission) {
+			g.ok = false
+		}
+	}
+	result := map[int64]pendingGrant{}
+	for _, id := range order {
+		if g := byID[id]; g.ok {
+			result[g.userID] = pendingGrant{invitationID: id, role: g.role}
+		}
+	}
+	return result, nil
+}
+
+func syncRoster(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID, byRepo []repoCollaborators) error {
+	accessByRepo := make(map[uuid.UUID]map[int64]Permission, len(byRepo))
+	for _, entry := range byRepo {
+		perms := make(map[int64]Permission, len(entry.items))
+		for _, item := range entry.items {
+			if previous, ok := perms[item.ID]; !ok || previous < item.Permission {
+				perms[item.ID] = item.Permission
+			}
+		}
+		accessByRepo[entry.repositoryID] = perms
+	}
+	strongest := strongestGrants(flattenRoster(byRepo))
+	grants, err := satisfiedInvitations(ctx, q, workspaceID, pgtype.Int8{}, accessByRepo)
+	if err != nil {
+		return err
+	}
 	users := sqlc.UpsertUsersParams{Ids: []uuid.UUID{}, GithubIds: []int64{}, Usernames: []string{}, AvatarUrls: []string{}}
 	for _, item := range strongest {
 		id, err := uuid.NewV7()
@@ -104,10 +177,34 @@ func syncRoster(ctx context.Context, q *sqlc.Queries, workspaceID uuid.UUID, ros
 	if err != nil {
 		return err
 	}
-	members := sqlc.UpsertGitHubMembersParams{WorkspaceID: workspaceID, UserIds: make([]uuid.UUID, 0, len(rows)), Roles: make([]string, 0, len(rows))}
+	members := sqlc.UpsertGitHubMembersParams{
+		WorkspaceID: workspaceID,
+		UserIds:     make([]uuid.UUID, 0, len(rows)),
+		Roles:       make([]string, 0, len(rows)),
+		Customized:  make([]bool, 0, len(rows)),
+	}
 	for _, row := range rows {
+		role := githubWorkspaceRole(strongest[row.GithubID].Permission)
+		customized := false
+		if grant, ok := grants[row.GithubID]; ok {
+			changed, err := q.CompleteManagedInvitation(ctx, grant.invitationID)
+			if err != nil {
+				return err
+			}
+			if changed > 0 {
+				role = grant.role
+				customized = true
+				if err := activity.Record(ctx, q, activity.Entry{
+					Workspace: workspaceID, Actor: row.ID, Action: "member.joined", ResourceType: "member", Resource: row.ID,
+					Outcome: "success", Metadata: map[string]string{"username": strongest[row.GithubID].Username, "role": grant.role},
+				}); err != nil {
+					return err
+				}
+			}
+		}
 		members.UserIds = append(members.UserIds, row.ID)
-		members.Roles = append(members.Roles, githubWorkspaceRole(strongest[row.GithubID].Permission))
+		members.Roles = append(members.Roles, role)
+		members.Customized = append(members.Customized, customized)
 	}
 	if err := q.UpsertGitHubMembers(ctx, members); err != nil {
 		return err
@@ -184,7 +281,7 @@ func (s *Service) CreateManaged(ctx context.Context, actor uuid.UUID, input work
 	if err != nil {
 		return workspace.Workspace{}, err
 	}
-	if err := syncRoster(ctx, q, workspaceID, roster); err != nil {
+	if err := syncRoster(ctx, q, workspaceID, []repoCollaborators{{repositoryID: repo.ID, items: roster}}); err != nil {
 		return workspace.Workspace{}, err
 	}
 	if err := workspace.RecordCreated(ctx, q, actor, workspaceID); err != nil {
@@ -349,7 +446,7 @@ func (b rosterBasis) equal(other rosterBasis) bool {
 // is then read without a connection, and the change is applied again on the same basis. A newer basis starts over.
 func (s *Service) changeRepositories(ctx context.Context, actor, workspaceID uuid.UUID, token string, change func(*sqlc.Queries) (managed bool, err error), record func(*sqlc.Queries) error) error {
 	var basis *rosterBasis
-	var roster []Collaborator
+	var roster []repoCollaborators
 	errPlanned := errors.New("planned")
 	attempt := func(q *sqlc.Queries) error {
 		managed, err := change(q)
@@ -392,8 +489,8 @@ func (s *Service) changeRepositories(ctx context.Context, actor, workspaceID uui
 
 // connectedRoster reads the complete collaborator roster after proving administration access to every given repository.
 // Callers must recheck the repositories before they apply it.
-func (s *Service) connectedRoster(ctx context.Context, repositories []sqlc.ManagedRepositoriesRow, token string) ([]Collaborator, error) {
-	var roster []Collaborator
+func (s *Service) connectedRoster(ctx context.Context, repositories []sqlc.ManagedRepositoriesRow, token string) ([]repoCollaborators, error) {
+	roster := make([]repoCollaborators, 0, len(repositories))
 	for _, ref := range repositories {
 		remote, err := LookupInstalled(ctx, s.provider, token, ref.GithubInstallationID, ref.GithubRepoID, ref.OwnerName, ref.RepoName)
 		if err != nil {
@@ -406,7 +503,7 @@ func (s *Service) connectedRoster(ctx context.Context, repositories []sqlc.Manag
 		if err != nil {
 			return nil, err
 		}
-		roster = append(roster, items...)
+		roster = append(roster, repoCollaborators{repositoryID: ref.ID, items: items})
 	}
 	return roster, nil
 }
@@ -512,15 +609,21 @@ func (s *Service) reconcileActor(ctx context.Context, actor uuid.UUID, discover 
 
 // membershipBasis is the state that an actor's GitHub permissions apply to.
 type membershipBasis struct {
-	managed      bool   // false when GitHub no longer manages the workspace
-	role         string // empty without an active membership
-	repositories []sqlc.ManagedRepositoriesRow
-	epoch        int64 // a webhook reports a change on GitHub only here
-	syncedAt     pgtype.Timestamptz
+	managed              bool   // false when GitHub no longer manages the workspace
+	githubID             int64
+	username             string
+	role                 string // empty without an active membership
+	roleCustomized       bool
+	hasPendingInvitation bool
+	repositories         []sqlc.ManagedRepositoriesRow
+	epoch                int64 // a webhook reports a change on GitHub only here
+	syncedAt             pgtype.Timestamptz
 }
 
 func (b membershipBasis) equal(other membershipBasis) bool {
-	return b.managed == other.managed && b.role == other.role && b.epoch == other.epoch && b.syncedAt == other.syncedAt && slices.Equal(b.repositories, other.repositories)
+	return b.managed == other.managed && b.githubID == other.githubID && b.role == other.role &&
+		b.roleCustomized == other.roleCustomized && b.hasPendingInvitation == other.hasPendingInvitation &&
+		b.epoch == other.epoch && b.syncedAt == other.syncedAt && slices.Equal(b.repositories, other.repositories)
 }
 
 func readMembershipBasis(ctx context.Context, q *sqlc.Queries, actor, workspaceID uuid.UUID) (basis membershipBasis, err error) {
@@ -531,11 +634,15 @@ func readMembershipBasis(ctx context.Context, q *sqlc.Queries, actor, workspaceI
 	if err != nil {
 		return basis, err
 	}
-	basis.managed, basis.epoch, basis.syncedAt = true, state.MembershipEpoch, state.RosterSyncedAt
-	basis.role, err = q.GetActiveRole(ctx, sqlc.GetActiveRoleParams{WorkspaceID: workspaceID, UserID: actor})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	actorBasis, err := q.GetActorMembershipBasis(ctx, sqlc.GetActorMembershipBasisParams{WorkspaceID: workspaceID, ActorID: actor})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return basis, nil
+	}
+	if err != nil {
 		return basis, err
 	}
+	basis.managed, basis.epoch, basis.syncedAt = true, state.MembershipEpoch, state.RosterSyncedAt
+	basis.githubID, basis.username, basis.role, basis.roleCustomized, basis.hasPendingInvitation = actorBasis.GithubID, actorBasis.Username, actorBasis.Role, actorBasis.RoleCustomized, actorBasis.HasPendingInvitation
 	basis.repositories, err = q.ManagedRepositories(ctx, workspaceID)
 	return basis, err
 }
@@ -567,12 +674,15 @@ func (s *Service) reconcileOnce(ctx context.Context, actor, workspaceID uuid.UUI
 		return nil
 	}
 	wanted := map[int64][]int64{}
+	repoByGitHubID := make(map[int64]uuid.UUID, len(before.repositories))
 	for _, ref := range before.repositories {
+		repoByGitHubID[ref.GithubRepoID] = ref.ID
 		if slices.Contains(installations, ref.GithubInstallationID) {
 			wanted[ref.GithubInstallationID] = append(wanted[ref.GithubInstallationID], ref.GithubRepoID)
 		}
 	}
 	strongest := None
+	accessByRepo := make(map[uuid.UUID]map[int64]Permission, len(before.repositories))
 	for installation, repositoryIDs := range wanted {
 		found, err := scanInstallation(ctx, memoized(s.provider), token, installation, repositoryIDs)
 		if err != nil {
@@ -580,6 +690,9 @@ func (s *Service) reconcileOnce(ctx context.Context, actor, workspaceID uuid.UUI
 		}
 		for _, remote := range found {
 			strongest = max(strongest, remote.Permission)
+			if repoID, ok := repoByGitHubID[remote.ID]; ok {
+				accessByRepo[repoID] = map[int64]Permission{before.githubID: remote.Permission}
+			}
 		}
 	}
 	unchanged := func(q *sqlc.Queries) error {
@@ -592,8 +705,12 @@ func (s *Service) reconcileOnce(ctx context.Context, actor, workspaceID uuid.UUI
 		}
 		return nil
 	}
-	role := githubWorkspaceRole(strongest)
-	if role == before.role {
+	githubRole := githubWorkspaceRole(strongest)
+	wantedRole := githubRole
+	if githubRole != "" && before.role != "" && before.roleCustomized {
+		wantedRole = before.role
+	}
+	if wantedRole == before.role && (!before.hasPendingInvitation || githubRole == "") {
 		return unchanged(s.queries) // nothing to write, so no transaction or lock is needed
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -610,10 +727,32 @@ func (s *Service) reconcileOnce(ctx context.Context, actor, workspaceID uuid.UUI
 	if err := unchanged(q); err != nil {
 		return err
 	}
-	if role == "" {
+	if githubRole == "" {
 		err = q.RemoveGitHubMember(ctx, sqlc.RemoveGitHubMemberParams{WorkspaceID: workspaceID, UserID: actor})
 	} else {
-		err = q.UpsertGitHubMember(ctx, sqlc.UpsertGitHubMemberParams{WorkspaceID: workspaceID, UserID: actor, Role: role})
+		upsertRole, customized := githubRole, false
+		if before.hasPendingInvitation {
+			grants, err := satisfiedInvitations(ctx, q, workspaceID, pgtype.Int8{Int64: before.githubID, Valid: true}, accessByRepo)
+			if err != nil {
+				return err
+			}
+			if grant, ok := grants[before.githubID]; ok {
+				changed, err := q.CompleteManagedInvitation(ctx, grant.invitationID)
+				if err != nil {
+					return err
+				}
+				if changed > 0 {
+					upsertRole, customized = grant.role, true
+					if err := activity.Record(ctx, q, activity.Entry{
+						Workspace: workspaceID, Actor: actor, Action: "member.joined", ResourceType: "member", Resource: actor,
+						Outcome: "success", Metadata: map[string]string{"username": before.username, "role": grant.role},
+					}); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		err = q.UpsertGitHubMember(ctx, sqlc.UpsertGitHubMemberParams{WorkspaceID: workspaceID, UserID: actor, Role: upsertRole, RoleCustomized: customized})
 	}
 	if err != nil {
 		return err
@@ -788,7 +927,7 @@ func (s *Service) EnableGitHubManagement(ctx context.Context, actor, workspaceID
 	if err != nil {
 		return ManagementPreview{}, err
 	}
-	preview := planManagement(members, strongestGrants(roster))
+	preview := planManagement(members, strongestGrants(flattenRoster(roster)))
 	open, err := q.CountOpenInvitations(ctx, workspaceID)
 	if err != nil {
 		return ManagementPreview{}, err
@@ -803,6 +942,9 @@ func (s *Service) EnableGitHubManagement(ctx context.Context, actor, workspaceID
 		return preview, nil
 	}
 	if err := q.EnableGitHubMembership(ctx, workspaceID); err != nil {
+		return ManagementPreview{}, err
+	}
+	if err := q.ResetCustomizedRoles(ctx, workspaceID); err != nil {
 		return ManagementPreview{}, err
 	}
 	if err := syncRoster(ctx, q, workspaceID, roster); err != nil {

@@ -594,7 +594,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
       } else {
         await click('Enable GitHub membership');
         await waitFor(`!${dialog}&&document.body.innerText.includes('Members have been synchronized.')&&!(${button('Manage membership with GitHub')})`);
-        assert.ok(await evaluate(`!document.body.innerText.includes('Invite member')`),'Manual invitation controls must disappear after opt-in');
+        assert.ok(await evaluate(`document.body.innerText.includes('Invite member')`),'Hybrid invitation controls must remain available after opt-in');
         await shot(`${name}-members-managed`);
       }
     }

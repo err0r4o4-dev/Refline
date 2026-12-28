@@ -18,6 +18,7 @@ import (
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/auth"
 	"refline/backend/internal/health"
+	"refline/backend/internal/member"
 	"refline/backend/internal/repository"
 	"refline/backend/internal/task"
 	"refline/backend/internal/workspace"
@@ -64,6 +65,16 @@ func (o *observedGitHub) Collaborators(ctx context.Context, token, owner, name s
 	return items, more, err
 }
 
+func (o *observedGitHub) RemoveCollaborator(ctx context.Context, token, owner, name, username string) error {
+	o.observe(ctx)
+	return o.fakeGitHub.RemoveCollaborator(ctx, token, owner, name, username)
+}
+
+func (o *observedGitHub) IsCollaborator(ctx context.Context, token, owner, name, username string) (bool, error) {
+	o.observe(ctx)
+	return o.fakeGitHub.IsCollaborator(ctx, token, owner, name, username)
+}
+
 // observedFixture serves the production route wiring, including the membership middleware, over an observed GitHub.
 type observedFixture struct {
 	managementFixture
@@ -85,6 +96,7 @@ func newObservedFixture(t *testing.T, env string, ttl time.Duration) observedFix
 	workspace.NewService(m.f.pool, logger).RegisterReadAndUpdate(router, require)
 	service.Register(router, require)
 	service.RegisterManagedCreation(router, require)
+	member.NewService(m.f.pool, observed, m.f.auth, logger).WithWorkspaceForget(service.ForgetWorkspace).Register(router, require)
 	task.NewService(m.f.pool, service, logger).Register(router, require)
 	activity.NewService(m.f.pool, service, logger).Register(router, require)
 	m.f.router = router

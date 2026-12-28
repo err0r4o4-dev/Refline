@@ -175,7 +175,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	workspace.NewService(pool, logger).RegisterReadAndUpdate(router, membership)
 	repositories.Register(router, membership)
 	repositories.RegisterManagedCreation(router, membership)
-	member.NewService(pool, github, service, logger).WithSharedLimit(sharedLimit).Register(router, membership)
+	member.NewService(pool, github, service, logger).WithSharedLimit(sharedLimit).WithWorkspaceForget(repositories.ForgetWorkspace).Register(router, membership)
 	task.NewService(pool, repositories, logger).Register(router, membership)
 	branch.NewService(pool, repositories, &fixtureNamingProvider{}, "LLM-Model", 4, logger).Register(router, membership)
 	refs := domainBranchRefs{&fixtureBranchRefs{refs: map[string]string{}, loseResponse: true}}

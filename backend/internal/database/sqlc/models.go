@@ -285,11 +285,12 @@ type Workspace struct {
 }
 
 type WorkspaceMember struct {
-	WorkspaceID uuid.UUID
-	UserID      uuid.UUID
-	Role        string
-	JoinedAt    time.Time
-	RemovedAt   pgtype.Timestamptz
+	WorkspaceID    uuid.UUID
+	UserID         uuid.UUID
+	Role           string
+	JoinedAt       time.Time
+	RemovedAt      pgtype.Timestamptz
+	RoleCustomized bool
 }
 
 type WorkspaceRepositoryBinding struct {

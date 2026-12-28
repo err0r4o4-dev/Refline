@@ -95,6 +95,9 @@ func (s *Service) SetReconcileTTL(ttl time.Duration) {
 	s.fresh, s.access = newFreshness(ttl), newAccessCache(ttl)
 }
 
+// ForgetWorkspace ends the reuse of every GitHub answer about a workspace that this process changed.
+func (s *Service) ForgetWorkspace(workspace uuid.UUID) { s.forgetWorkspace(workspace) }
+
 // forgetWorkspace ends the reuse of every GitHub answer about a workspace that this process changed.
 func (s *Service) forgetWorkspace(workspace uuid.UUID) {
 	s.fresh.forgetWorkspace(workspace)

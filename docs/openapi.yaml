@@ -741,7 +741,7 @@
         ],
         "operationId": "removeMember",
         "summary": "Remove permitted workspace membership",
-        "description": "Retains historical references. Does not automatically revoke GitHub repository access.",
+        "description": "Retains historical references. In a manual workspace, GitHub repository access is not changed. In a GitHub-managed workspace, revokes direct collaborator access on connected active repositories first and returns 409 if organization or team access remains.",
         "parameters": [
           {
             "$ref": "#/components/parameters/UserId"
@@ -3670,7 +3670,7 @@
           },
           "github_managed": {
             "type": "boolean",
-            "description": "Membership is derived from connected GitHub repositories."
+            "description": "Collaborators of connected GitHub repositories join automatically while preserving workspace roles customized in Refline."
           }
         },
         "required": [
