@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
 import type { BranchTone } from './branch-state';
 
-// A small sign beside a branch name: the line leaves the base branch, returns to it, or is the base branch itself.
-export function BranchGlyph({tone,shape}:{tone:BranchTone;shape:'out'|'back'|'base'}):ReactNode {
+// A small sign beside a branch name: the line leaves the base branch, returns to it, is gone, or is the base branch itself.
+export function BranchGlyph({tone,shape}:{tone:BranchTone;shape:'out'|'back'|'base'|'gone'}):ReactNode {
   return <svg className="branch-glyph" viewBox="0 0 28 14" data-tone={tone} aria-hidden="true" focusable="false">
-    <path className="glyph-main" d="M1 2.6h26"/>
+    <path className="glyph-main" d={shape==='base'?'M1 7h26':'M1 2.6h26'}/>
     {shape==='out'&&<><path className="glyph-branch" d="M4 2.6l5 8.4h14"/><circle cx="24" cy="11" r="2.6"/></>}
     {shape==='back'&&<><path className="glyph-branch" d="M4 2.6l5 8.4h8l5-8.4"/><circle cx="22" cy="2.6" r="2.6"/></>}
   </svg>;

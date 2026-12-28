@@ -112,7 +112,7 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
   </div>;
   return <article className="branch-operation" data-list-row={taskHref?true:undefined} aria-label={steps.length?branch.branch_name:undefined}>
     {taskHref&&<>
-      <BranchGlyph tone={glyphTone} shape={merged&&!branch.deleted_at?'back':branch.status==='created'&&!branch.deleted_at?'out':'base'}/>
+      <BranchGlyph tone={glyphTone} shape={merged&&!branch.deleted_at?'back':branch.status==='created'&&!branch.deleted_at?'out':'gone'}/>
       <code className="branch-row-name" title={t('branchOp.meta',{context,base:branch.base_branch})}>{branch.branch_name}</code>
       <Link className="branch-row-task" href={taskHref}>{t('branchOp.openTask')}</Link>
       <span className="branch-row-state" data-tone={glyphTone}>{branch.status==='created'&&!branch.deleted_at

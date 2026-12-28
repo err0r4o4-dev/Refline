@@ -64,7 +64,7 @@ Use dark foreground on orange primary controls. Use a contrast-safe accent-text 
 
 Draw the 44px workspace grid behind the content with a low-contrast tint. Use `--lift` for panels on the canvas and `--float` for popovers and the raised task detail. Use borders between rows and between sections in Settings.
 
-Use orange for the base line and status colours for the branch lines and nodes. A solid line shows confirmed GitHub state. A dashed line marks a planned or unconfirmed step. Circles mark status or a point where a branch leaves or returns to its base. Keep state available as text and use branch glyphs when there is no room for a time axis.
+Use orange for the base line and status colours for the branch lines and nodes. A solid line shows confirmed GitHub state. A dashed line marks a planned or unconfirmed step. Circles mark status or a point where a branch leaves or returns to its base. Keep state available as text and use branch glyphs when there is no room for a time axis. The small branch glyphs draw their base line in `accent`, as in the mockup; larger drawings use `main-line`. Outline icons use a 1.8 stroke.
 
 ## App shell and board
 

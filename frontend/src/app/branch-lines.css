@@ -1,6 +1,6 @@
 /* Drawings of branches. Orange is only the base branch, and --tone is the state of the branch that leaves it. */
 .branch-glyph { width: 28px; height: 14px; flex: none; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.branch-glyph .glyph-main { stroke: var(--main-line); }
+.branch-glyph .glyph-main { stroke: var(--accent); }
 .branch-glyph .glyph-branch { stroke: var(--tone); }
 .branch-glyph circle { fill: var(--tone); }
 
