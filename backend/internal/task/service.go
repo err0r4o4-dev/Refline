@@ -298,9 +298,9 @@ func record(ctx context.Context, q *sqlc.Queries, actor uuid.UUID, row sqlc.Task
 	return activity.Record(ctx, q, activity.Entry{Workspace: row.WorkspaceID, Actor: actor, Action: action, ResourceType: "task", Resource: row.ID, Repository: row.RepositoryID, Outcome: "success"})
 }
 
-var systemMoves = map[string]string{"merged": "task.merged", "done": "task.completed"}
+var systemMoves = map[string]string{"in_progress": "task.started", "merged": "task.merged", "done": "task.completed"}
 
-// MoveBySystem moves a task to the end of the merged or done column after a verified event. The caller holds the
+// MoveBySystem moves a task to the end of a column after a verified event. The caller holds the
 // workspace lock. It reports false when the task is archived or not in one of the from statuses.
 func MoveBySystem(ctx context.Context, q *sqlc.Queries, workspace, id uuid.UUID, from []string, to string) (bool, error) {
 	row, err := q.GetWorkspaceTask(ctx, sqlc.GetWorkspaceTaskParams{WorkspaceID: workspace, ID: id})

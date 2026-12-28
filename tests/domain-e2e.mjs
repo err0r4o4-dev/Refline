@@ -155,7 +155,7 @@ function browser() {
   assert.equal(replay.id,created.id);
   const linked=(await dev.request('GET',`${taskPath}/branches`,200)).result;
   assert.equal(linked.items.length,2);
-  assert.equal(created.pull_request,null);
+  assert.equal(created.pull_request,null);assert.equal(created.has_commits,false);
   const mergePath=`/branches/${created.id}/merge`,openPath=`/branches/${created.id}/pull-request`;
   const before=(await viewer.request('GET',mergePath,200)).result;
   assert.equal(before.mergeability,'none');assert.equal(before.checks,null);assert.equal(before.changes.total_commits,1);

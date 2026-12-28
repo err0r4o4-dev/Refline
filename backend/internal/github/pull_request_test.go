@@ -435,3 +435,21 @@ func TestBranchInUse(t *testing.T) {
 		}
 	}
 }
+
+func TestHasCommits(t *testing.T) {
+	has := func(status int, body string) (bool, error) {
+		return reply(t, "GET", "/repos/acme/api/compare/main...feature/x", status, body, nil).HasCommits(context.Background(), "token", "acme", "api", "main", "feature/x")
+	}
+	for body, want := range map[string]bool{`{"ahead_by":2}`: true, `{"ahead_by":1,"behind_by":4}`: true, `{"ahead_by":0,"behind_by":3}`: false} {
+		if got, err := has(200, body); err != nil || got != want {
+			t.Errorf("%s = %t, %v", body, got, err)
+		}
+	}
+	// A missing count is no evidence that the branch is empty.
+	if _, err := has(200, `{}`); !errors.Is(err, apperr.ProviderUnavailable) {
+		t.Errorf("without a count = %v", err)
+	}
+	if _, err := has(404, `{}`); !errors.Is(err, apperr.ProviderNotFound) {
+		t.Errorf("without the branch = %v", err)
+	}
+}

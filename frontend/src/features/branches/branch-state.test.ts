@@ -1,11 +1,11 @@
 import { describe,expect,it } from 'vitest';
-import { branchGroup,branchState,branchSteps,isLive,joinBranches,mainBranch } from './branch-state';
+import { awaitsCommits,branchGroup,branchState,branchSteps,isLive,joinBranches,mainBranch } from './branch-state';
 import type { BranchOperation } from './branch-operation';
 
 type Pull=NonNullable<BranchOperation['pull_request']>;
 const pull=(state:Pull['state']):Pull=>({number:7,state,head_sha:'sha',html_url:'https://github.com/acme/api/pull/7',merged_at:state==='merged'?'2026-12-20T00:00:00Z':null,merged_by:null});
 let count=0;
-const branch=(change:Partial<BranchOperation>={}):BranchOperation=>({id:`branch-${++count}`,workspace_id:'workspace',task_id:'task',repository_id:'repo',branch_name:'fix/001-login',base_branch:'main',base_sha:'sha',status:'created',remote_sha:'sha',html_url:null,error_code:null,pull_request:null,deleted_at:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',...change} as BranchOperation);
+const branch=(change:Partial<BranchOperation>={}):BranchOperation=>({id:`branch-${++count}`,workspace_id:'workspace',task_id:'task',repository_id:'repo',branch_name:'fix/001-login',base_branch:'main',base_sha:'sha',status:'created',remote_sha:'sha',has_commits:false,task_archived:false,html_url:null,error_code:null,pull_request:null,deleted_at:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',...change} as BranchOperation);
 
 describe('branchState',()=>{
   it.each([
@@ -21,6 +21,19 @@ describe('branchState',()=>{
   ] as const)('reads %j with checks %s',(pull_request,checks,expected)=>{
     expect(branchState(branch({pull_request}),checks)).toEqual(expected);
   });
+});
+
+it('turns blue with the first commit and leaves later states to the pull request',()=>{
+  expect(branchState(branch({has_commits:true}))).toEqual({tone:'open',key:'branchState.commits'});
+  expect(branchState(branch({has_commits:true,pull_request:pull('open')}))).toEqual({tone:'open',key:'branchState.open',number:7});
+  expect(branchState(branch({has_commits:true,pull_request:pull('closed')}))).toEqual({tone:'branch',key:'branchState.closed'});
+  expect(branchState(branch({has_commits:true,pull_request:pull('merged')}))).toEqual({tone:'merged',key:'branchState.merged'});
+});
+
+it('waits for commits only where a first one can still appear',()=>{
+  expect(awaitsCommits(branch())).toBe(true);
+  expect(awaitsCommits(branch({pull_request:pull('open')}))).toBe(true);
+  for(const change of [{has_commits:true},{task_archived:true},{deleted_at:day(21)},{status:'unknown'},{pull_request:pull('merged')}] as const)expect(awaitsCommits(branch(change))).toBe(false);
 });
 
 it('counts a branch as live only while GitHub has it',()=>{

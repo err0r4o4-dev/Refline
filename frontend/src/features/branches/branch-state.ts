@@ -15,10 +15,15 @@ export function branchGroup(branch:BranchOperation):BranchGroup {
 // Created and not deleted, so GitHub has confirmed that it exists.
 export function isLive(branch:BranchOperation):boolean {return branch.status==='created'&&!branch.deleted_at;}
 
+// GitHub is asked only for the first commit, and the server skips these branches too.
+export function awaitsCommits(branch:BranchOperation):boolean {
+  return isLive(branch)&&!branch.has_commits&&!branch.task_archived&&branch.pull_request?.state!=='merged';
+}
+
 // The API reports CI per task, so only the caller knows whether the checks belong to this branch.
 export function branchState(branch:BranchOperation,checks?:Task['merge_checks']):BranchState {
   const pull=branch.pull_request;
-  if(!pull)return {tone:'branch',key:'branchState.none'};
+  if(!pull)return branch.has_commits?{tone:'open',key:'branchState.commits'}:{tone:'branch',key:'branchState.none'};
   if(pull.state==='open')return {tone:'open',key:'branchState.open',number:pull.number};
   if(pull.state==='closed')return {tone:'branch',key:'branchState.closed'};
   if(checks==='failed')return {tone:'failed',key:'branchState.failed'};

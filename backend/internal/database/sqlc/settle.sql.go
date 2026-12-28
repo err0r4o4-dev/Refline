@@ -13,6 +13,58 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimDueBranches = `-- name: ClaimDueBranches :many
+UPDATE branches b SET commits_checked_at = now() FROM (
+    SELECT o.id FROM branches o
+    JOIN tasks t ON t.workspace_id = o.workspace_id AND t.id = o.task_id AND t.archived_at IS NULL
+    WHERE o.workspace_id = $1 AND o.repository_id = $2
+    AND o.status = 'created' AND o.deleted_at IS NULL AND NOT o.has_commits
+    AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = o.workspace_id AND p.branch_id = o.id AND p.state = 'merged')
+    AND (o.commits_checked_at IS NULL OR o.commits_checked_at <= now() - CASE WHEN o.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END)
+    ORDER BY o.commits_checked_at NULLS FIRST, o.id LIMIT $3 FOR UPDATE OF o SKIP LOCKED
+) due WHERE b.id = due.id
+RETURNING b.id, b.task_id, b.base_branch, b.branch_name
+`
+
+type ClaimDueBranchesParams struct {
+	WorkspaceID  uuid.UUID
+	RepositoryID uuid.UUID
+	ClaimLimit   int32
+}
+
+type ClaimDueBranchesRow struct {
+	ID         uuid.UUID
+	TaskID     uuid.UUID
+	BaseBranch string
+	BranchName string
+}
+
+// The new time keeps other boards from reading the same branch.
+func (q *Queries) ClaimDueBranches(ctx context.Context, arg ClaimDueBranchesParams) ([]ClaimDueBranchesRow, error) {
+	rows, err := q.db.Query(ctx, claimDueBranches, arg.WorkspaceID, arg.RepositoryID, arg.ClaimLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClaimDueBranchesRow
+	for rows.Next() {
+		var i ClaimDueBranchesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TaskID,
+			&i.BaseBranch,
+			&i.BranchName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimDueMerges = `-- name: ClaimDueMerges :many
 UPDATE pull_requests p SET merge_checks_at = now() FROM (
     SELECT o.id, b.task_id FROM pull_requests o
@@ -83,6 +135,37 @@ func (q *Queries) ClearMergeMoves(ctx context.Context, arg ClearMergeMovesParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const dueCommitRepositories = `-- name: DueCommitRepositories :many
+SELECT DISTINCT b.repository_id FROM branches b
+JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id AND t.archived_at IS NULL
+JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id AND r.state = 'active'
+WHERE b.workspace_id = $1 AND b.status = 'created' AND b.deleted_at IS NULL AND NOT b.has_commits
+AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = b.workspace_id AND p.branch_id = b.id AND p.state = 'merged')
+AND (b.commits_checked_at IS NULL OR b.commits_checked_at <= now() - CASE WHEN b.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END)
+ORDER BY b.repository_id
+`
+
+// Repositories with a branch that is due for another look for its first commit. The conditions match ClaimDueBranches.
+func (q *Queries) DueCommitRepositories(ctx context.Context, workspaceID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, dueCommitRepositories, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var repository_id uuid.UUID
+		if err := rows.Scan(&repository_id); err != nil {
+			return nil, err
+		}
+		items = append(items, repository_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const dueMergeRepositories = `-- name: DueMergeRepositories :many
@@ -198,6 +281,27 @@ func (q *Queries) ListTaskMerges(ctx context.Context, arg ListTaskMergesParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const markBranchCommits = `-- name: MarkBranchCommits :execrows
+UPDATE branches b SET has_commits = true FROM (
+    SELECT o.id FROM branches o WHERE o.workspace_id = $1 AND o.id = $2
+    AND o.deleted_at IS NULL AND NOT o.has_commits FOR UPDATE SKIP LOCKED
+) free WHERE b.id = free.id
+`
+
+type MarkBranchCommitsParams struct {
+	WorkspaceID uuid.UUID
+	ID          uuid.UUID
+}
+
+// Skips a locked branch: its holder may wait for the workspace, which the caller has locked. A later request repeats it.
+func (q *Queries) MarkBranchCommits(ctx context.Context, arg MarkBranchCommitsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markBranchCommits, arg.WorkspaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const pendingMergeMoves = `-- name: PendingMergeMoves :many

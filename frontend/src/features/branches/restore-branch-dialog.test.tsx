@@ -11,7 +11,7 @@ type Result=components['schemas']['BranchActionResult'];
 type Reply={status?:number;body:unknown}|Error;
 
 const head='1234567'+'0'.repeat(33);
-const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,html_url:null,error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:'2026-12-22T00:00:00Z',restorable_sha:head,task_archived:false,pull_request:null};
+const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,has_commits:true,html_url:null,error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:'2026-12-22T00:00:00Z',restorable_sha:head,task_archived:false,pull_request:null};
 const result=(status:Result['action']['status'],error_code:string|null=null):Reply=>({body:{action:{id:'action',kind:'restore',status,error_code},branch} satisfies Result});
 const refused=(code:string):Reply=>({status:409,body:{code,message:'server text'}});
 let posts:Reply[];

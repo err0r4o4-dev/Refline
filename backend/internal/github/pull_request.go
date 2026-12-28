@@ -263,6 +263,22 @@ func (a *API) ContainsCommit(ctx context.Context, token, owner, repo, head, sha 
 	return false, apperr.ProviderUnavailable
 }
 
+// HasCommits reports whether head has commits that base does not have.
+func (a *API) HasCommits(ctx context.Context, token, owner, repo, base, head string) (bool, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return false, err
+	}
+	result, _, err := client.Repositories.CompareCommits(ctx, owner, repo, base, head, &gh.ListOptions{PerPage: 1})
+	if err != nil {
+		return false, failure(err)
+	}
+	if result.AheadBy == nil {
+		return false, apperr.ProviderUnavailable
+	}
+	return result.GetAheadBy() > 0, nil
+}
+
 // CommitExists reports whether GitHub still has a commit. It can remove one that no branch uses.
 func (a *API) CommitExists(ctx context.Context, token, owner, repo, sha string) (bool, error) {
 	client, err := a.as(token)
