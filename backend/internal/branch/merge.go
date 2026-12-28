@@ -48,8 +48,8 @@ type PullRequestProvider interface {
 	FindOpenPullRequest(ctx context.Context, token, owner, repo, head, base string) (repository.PullRequest, error)
 	LatestPullRequest(ctx context.Context, token, owner, repo, head, base string) (repository.PullRequest, error)
 	MergedPullRequest(ctx context.Context, token, owner, repo, head, base string, since time.Time) (repository.PullRequest, error)
-	CreatePullRequest(ctx context.Context, token, owner, repo, head, base, title string) (repository.PullRequest, error)
-	MergePullRequest(ctx context.Context, token, owner, repo string, number int64, method, headSHA string) (string, error)
+	CreatePullRequest(ctx context.Context, token, owner, repo, head, base, title, body string) (repository.PullRequest, error)
+	MergePullRequest(ctx context.Context, token, owner, repo string, number int64, method, headSHA, commitTitle, commitMessage string) (string, error)
 	Compare(ctx context.Context, token, owner, repo, base, head string) (repository.Changes, error)
 	PullRequestChanges(ctx context.Context, token, owner, repo string, number int64) (repository.Changes, error)
 	MergeMethods(ctx context.Context, token, owner, repo string) ([]string, error)
@@ -635,8 +635,22 @@ func usedWhileDeleted(ctx context.Context, q *sqlc.Queries, b *subject, pull rep
 	return pull.HeadSHA != restored.ExpectedSha.String && (!pull.Merged || pull.MergedAt.Before(restored.AttemptedAt)), nil
 }
 
+const maxMessageRunes = 4000
+
 func validTitle(title string) bool {
 	return title != "" && utf8.ValidString(title) && utf8.RuneCountInString(title) <= 256 && !strings.ContainsFunc(title, unicode.IsControl)
+}
+
+func normalizeBody(value string) string {
+	value = strings.ReplaceAll(value, "\r\n", "\n")
+	value = strings.ReplaceAll(value, "\r", "\n")
+	return strings.TrimSpace(value)
+}
+
+func validBody(body string) bool {
+	return body != "" && utf8.ValidString(body) && utf8.RuneCountInString(body) <= maxMessageRunes && !strings.ContainsFunc(body, func(r rune) bool {
+		return unicode.IsControl(r) && r != '\n' && r != '\t'
+	})
 }
 
 // refusal maps a provider error to a final result, or to unknown when GitHub may have applied the change.
@@ -656,9 +670,10 @@ func refusal(err error) outcome {
 
 // Open creates the pull request for a branch, or adopts one that is already open on GitHub.
 // The bool reports whether this request made the attempt.
-func (s *MergeService) Open(ctx context.Context, actor, id, key uuid.UUID, title string) (ActionResult, bool, error) {
+func (s *MergeService) Open(ctx context.Context, actor, id, key uuid.UUID, title, body string) (ActionResult, bool, error) {
 	title = strings.TrimSpace(title)
-	if key == uuid.Nil || !validTitle(title) {
+	body = normalizeBody(body)
+	if key == uuid.Nil || !validTitle(title) || !validBody(body) {
 		return ActionResult{}, false, apperr.ErrInvalid
 	}
 	ctx = repository.WithLookupMemo(ctx)
@@ -666,7 +681,7 @@ func (s *MergeService) Open(ctx context.Context, actor, id, key uuid.UUID, title
 	if err != nil {
 		return ActionResult{}, false, err
 	}
-	hash := fingerprintAction(actor, id, "open_pr", title)
+	hash := fingerprintAction(actor, id, "open_pr", title, body)
 	if result, found, err := s.replay(ctx, actor, b, key, hash); found || err != nil {
 		return result, false, err
 	}
@@ -719,7 +734,7 @@ func (s *MergeService) Open(ctx context.Context, actor, id, key uuid.UUID, title
 	}
 	o := outcome{status: "succeeded", pull: existing}
 	if existing == nil {
-		created, err := s.provider.CreatePullRequest(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName, b.row.BaseBranch, title)
+		created, err := s.provider.CreatePullRequest(ctx, b.target.Token, b.owner(), b.repo(), b.row.BranchName, b.row.BaseBranch, title, body)
 		switch {
 		case err == nil && b.matches(created):
 			o.pull = &created
@@ -766,8 +781,17 @@ func (s *MergeService) conclude(ctx context.Context, actor uuid.UUID, b *subject
 }
 
 // Merge merges the reviewed head into the base branch. GitHub refuses the request if the head has moved.
-func (s *MergeService) Merge(ctx context.Context, actor, id, key uuid.UUID, method, head string) (ActionResult, bool, error) {
+func (s *MergeService) Merge(ctx context.Context, actor, id, key uuid.UUID, method, head, commitTitle, commitMessage string) (ActionResult, bool, error) {
+	commitTitle = strings.TrimSpace(commitTitle)
+	commitMessage = normalizeBody(commitMessage)
 	if key == uuid.Nil || !validSHA(head) || !slices.Contains([]string{"merge", "squash", "rebase"}, method) {
+		return ActionResult{}, false, apperr.ErrInvalid
+	}
+	if method == "rebase" {
+		if commitTitle != "" || commitMessage != "" {
+			return ActionResult{}, false, apperr.ErrInvalid
+		}
+	} else if !validTitle(commitTitle) || !validBody(commitMessage) {
 		return ActionResult{}, false, apperr.ErrInvalid
 	}
 	ctx = repository.WithLookupMemo(ctx)
@@ -775,7 +799,7 @@ func (s *MergeService) Merge(ctx context.Context, actor, id, key uuid.UUID, meth
 	if err != nil {
 		return ActionResult{}, false, err
 	}
-	hash := fingerprintAction(actor, id, "merge", method, head)
+	hash := fingerprintAction(actor, id, "merge", method, head, commitTitle, commitMessage)
 	if result, found, err := s.replay(ctx, actor, b, key, hash); found || err != nil {
 		return result, false, err
 	}
@@ -818,7 +842,7 @@ func (s *MergeService) Merge(ctx context.Context, actor, id, key uuid.UUID, meth
 		result, _, err := s.replay(ctx, actor, b, key, hash)
 		return result, false, err
 	}
-	sha, err := s.provider.MergePullRequest(ctx, b.target.Token, b.owner(), b.repo(), pull.Number, method, head)
+	sha, err := s.provider.MergePullRequest(ctx, b.target.Token, b.owner(), b.repo(), pull.Number, method, head, commitTitle, commitMessage)
 	if err != nil {
 		return s.conclude(ctx, actor, b, action, refusal(err))
 	}

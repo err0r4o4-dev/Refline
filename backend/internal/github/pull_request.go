@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	gh "github.com/google/go-github/v93/github"
 	"refline/backend/internal/apperr"
@@ -21,8 +22,21 @@ func validSHA(sha string) bool {
 	return err == nil && len(sha) == 40 && sha == strings.ToLower(sha)
 }
 
+func cleanPullTitle(raw string) string {
+	title := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, raw))
+	if runes := []rune(title); len(runes) > 256 {
+		return string(runes[:256])
+	}
+	return title
+}
+
 func pullRequest(item *gh.PullRequest) (repository.PullRequest, error) {
-	result := repository.PullRequest{Number: int64(item.GetNumber()), Open: item.GetState() == "open", Merged: item.GetMerged(), Mergeable: item.Mergeable,
+	result := repository.PullRequest{Number: int64(item.GetNumber()), Title: cleanPullTitle(item.GetTitle()), Open: item.GetState() == "open", Merged: item.GetMerged(), Mergeable: item.Mergeable,
 		HeadSHA: item.GetHead().GetSHA(), HeadBranch: item.GetHead().GetRef(), BaseBranch: item.GetBase().GetRef(), HeadRepositoryID: item.GetHead().GetRepo().GetID(),
 		CreatedAt: item.GetCreatedAt().Time, UpdatedAt: item.GetUpdatedAt().Time, Commits: item.GetCommits(), Files: item.GetChangedFiles()}
 	if result.Merged {
@@ -155,12 +169,12 @@ func (a *API) MergedPullRequest(ctx context.Context, token, owner, repo, head, b
 }
 
 // CreatePullRequest treats a malformed success as uncertain.
-func (a *API) CreatePullRequest(ctx context.Context, token, owner, repo, head, base, title string) (repository.PullRequest, error) {
+func (a *API) CreatePullRequest(ctx context.Context, token, owner, repo, head, base, title, body string) (repository.PullRequest, error) {
 	client, err := a.as(token)
 	if err != nil {
 		return repository.PullRequest{}, err
 	}
-	item, _, err := client.PullRequests.Create(ctx, owner, repo, gh.CreatePullRequest{Title: &title, Head: head, Base: base})
+	item, _, err := client.PullRequests.Create(ctx, owner, repo, gh.CreatePullRequest{Title: &title, Body: &body, Head: head, Base: base})
 	if err != nil {
 		return repository.PullRequest{}, failure(err)
 	}
@@ -172,12 +186,18 @@ func (a *API) CreatePullRequest(ctx context.Context, token, owner, repo, head, b
 }
 
 // MergePullRequest merges only if the head still is headSHA. A malformed success is uncertain.
-func (a *API) MergePullRequest(ctx context.Context, token, owner, repo string, number int64, method, headSHA string) (string, error) {
+func (a *API) MergePullRequest(ctx context.Context, token, owner, repo string, number int64, method, headSHA, commitTitle, commitMessage string) (string, error) {
 	client, err := a.as(token)
 	if err != nil {
 		return "", err
 	}
-	result, _, err := client.PullRequests.Merge(ctx, owner, repo, int(number), "", &gh.PullRequestOptions{SHA: headSHA, MergeMethod: method})
+	options := &gh.PullRequestOptions{SHA: headSHA, MergeMethod: method}
+	message := ""
+	if method != "rebase" {
+		options.CommitTitle = commitTitle
+		message = commitMessage
+	}
+	result, _, err := client.PullRequests.Merge(ctx, owner, repo, int(number), message, options)
 	if err != nil {
 		var response *gh.ErrorResponse
 		if errors.As(err, &response) && response.Response != nil {

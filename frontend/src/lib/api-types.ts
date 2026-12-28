@@ -1244,15 +1244,23 @@ export interface components {
             changes: components["schemas"]["MergeChanges"] | null;
             /** @description CI result of head_sha, or of the merge commit on the base branch after a merge. Null without an open or merged pull request, when the merge commit is unknown, and when changes=false. */
             checks: components["schemas"]["MergeChecks"] | null;
+            /** @description Current title of the open pull request on GitHub, or null when no pull request is open. */
+            pull_request_title: string | null;
         };
         PullRequestCreate: {
             title: string;
+            /** @description Pull request description shown on GitHub before merging. */
+            body: string;
         };
         BranchMerge: {
             /** @enum {string} */
             method: "merge" | "squash" | "rebase";
             /** @description Head that the user reviewed. The merge is refused if the branch has moved. */
             head_sha: string;
+            /** @description Merge or squash commit title. Required for merge and squash, and omitted for rebase. */
+            commit_title?: string;
+            /** @description Merge or squash commit message body. Required for merge and squash, and omitted for rebase. */
+            commit_message?: string;
         };
         BranchDelete: {
             /** @description Head that the user saw. The deletion is refused if the branch has moved. */
