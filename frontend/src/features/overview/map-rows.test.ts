@@ -11,7 +11,7 @@ const branch=(change:Partial<BranchOperation>={}):BranchOperation=>({
   id:'branch',task_id:task.id,repository_id:repo.id,base_branch:'main',status:'created',
   created_at:'2026-12-20T12:00:00Z',deleted_at:null,pull_request:null,...change,
 } as BranchOperation);
-const pull=(state:'merged'|'closed',merged_at:string|null=null)=>({state,merged_at,number:7} as NonNullable<BranchOperation['pull_request']>);
+const pull=(state:'open'|'merged'|'closed',merged_at:string|null=null)=>({state,merged_at,number:7} as NonNullable<BranchOperation['pull_request']>);
 const merged=pull('merged','2026-12-24T12:00:00Z');
 const map=(branches:BranchOperation[],scope:MapScope='recent',repositories=[repo])=>{
   const data=mapRows({branches,tasks:[task],repositories,scope,now});
@@ -56,6 +56,32 @@ it('draws an older open branch from the left and treats a closed PR as unmerged'
   expect(map([open,branch({pull_request:merged})],'open').rows).toMatchObject([
     {start:0,end:null,clipped:true,state:{tone:'branch',key:'branchState.closed'}},
   ]);
+});
+
+it.each([
+  ['merged',{status:'merged'}],
+  ['completed',{status:'done'}],
+  ['archived',{status:'todo',archived_at:'2026-12-26T12:00:00Z'}],
+] as [string,Partial<Task>][])('leaves the branch of a %s task out of Open only, unless its pull request is open',(_,change)=>{
+  const ids=(source:BranchOperation,scope:MapScope)=>mapRows({branches:[source],tasks:[{...task,...change}],repositories:[repo],scope,now})
+    .groups.flatMap(group=>group.rows.map(row=>row.branch.id));
+  expect(ids(branch(),'open')).toEqual([]);
+  expect(ids(branch({has_commits:true}),'open')).toEqual([]);
+  expect(ids(branch({pull_request:pull('closed')}),'open')).toEqual([]);
+  expect(ids(branch({pull_request:pull('open')}),'open')).toEqual(['branch']);
+  expect(ids(branch(),'recent')).toEqual(['branch']);
+});
+
+it('leaves the branch of an archived task out of Open only when the task is not loaded',()=>{
+  const archived=branch({task_id:'unknown',task_archived:true});
+  expect(map([archived],'open').rows).toEqual([]);
+  expect(map([{...archived,pull_request:pull('open')}],'open').rows).toHaveLength(1);
+  expect(map([branch({task_id:'unknown'})],'open').rows).toHaveLength(1);
+});
+
+it('does not count finished branches toward the limit of Open only',()=>{
+  const finished=Array.from({length:12},(_,index)=>branch({id:`finished-${index}`,task_archived:true,created_at:'2026-12-24T12:00:00Z'}));
+  expect(map([...finished,branch()],'open')).toMatchObject({more:0,rows:[{branch:{id:'branch'}}]});
 });
 
 it('clamps a future creation and keeps a branch without a loaded task',()=>{
