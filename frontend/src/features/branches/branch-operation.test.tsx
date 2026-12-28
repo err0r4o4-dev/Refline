@@ -90,7 +90,7 @@ it('offers no deletion while the task is archived',()=>{
 });
 
 it('offers to restore a deleted branch only at a known commit and to people who can write',()=>{
-  const onRestore=vi.fn(),name={name:'Restore branch'},unknown=/last commit of this branch is not known/;
+  const onRestore=vi.fn(),name={name:'Restore branch'},unknown=/last commit of this branch is unknown/;
   const gone={...branch,deleted_at:'2026-12-22T00:00:00Z',restorable_sha:'1'.repeat(40)};
   const {rerender}=render(<BranchOperationCard branch={gone} canWrite onRestore={onRestore}/>);
   fireEvent.click(screen.getByRole('button',name));
@@ -110,7 +110,7 @@ it('shows failures and the delete action in the danger tone',()=>{
   const pull={number:7,state:'merged' as const,head_sha:'sha',html_url:'https://github.com/acme/api/pull/7',merged_at:null,merged_by:null};
   const {rerender}=render(<BranchOperationCard branch={{...branch,pull_request:pull}} canWrite onDelete={vi.fn()}/>);
   expect(screen.getByRole('button',{name:'Delete branch'}).dataset.tone).toBe('danger');
-  for(const [status,label] of [['failed','Failed'],['conflict','Conflict']] as const){
+  for(const [status,label] of [['failed','Failed'],['conflict','Name conflict']] as const){
     rerender(<BranchOperationCard branch={{...branch,status}}/>);
     expect(screen.getByText(label).dataset.tone).toBe('danger');
   }

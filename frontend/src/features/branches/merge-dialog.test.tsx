@@ -65,7 +65,7 @@ async function click(name:string|RegExp,times=1) {
 
 it('has nothing to open without commits',async()=>{
   await show({...none,changes:{...changes,commits:[],files:[],total_commits:0,total_files:0}});
-  expect(screen.getByText('This branch has no commits that main does not already have.')).toBeTruthy();
+  expect(screen.getByText('This branch has no commits that are not already in main.')).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Open pull request'})).toBeNull();
 });
 
@@ -109,7 +109,7 @@ it('polls while GitHub checks for conflicts, and every 10 seconds after 20 secon
   expect(fetcher).toHaveBeenCalledTimes(3);
   expect(fetcher.mock.calls[1][0]).toBe('/api/v1/branches/branch/merge?changes=false');
   await advance(20000);
-  expect(screen.getByRole('status').textContent).toContain('GitHub has not finished checking');
+  expect(screen.getByRole('status').textContent).toContain('GitHub has not completed the conflict check');
   const slowed=fetcher.mock.calls.length;
   await advance(10000);
   expect(fetcher.mock.calls.length).toBe(slowed+1);
@@ -154,9 +154,9 @@ it('merges the reviewed head with an allowed method and offers Done',async()=>{
   expect(calls('POST')).toHaveLength(1);
   expect(JSON.parse(String(calls('POST')[0][1]?.body))).toEqual({method:'squash',head_sha:head});
   expect(screen.getByText('Merged into main.')).toBeTruthy();
-  expect(screen.getByText('2 other branches of this task are not merged yet.')).toBeTruthy();
+  expect(screen.getByText('2 other branches of this task have not been merged.')).toBeTruthy();
   expect(callbacks.onDone).not.toHaveBeenCalled();
-  await click('Move task to Done');
+  await click('Move task to Completed');
   expect(callbacks.onDone).toHaveBeenCalledOnce();
 });
 
@@ -178,10 +178,10 @@ it('offers to delete a merged branch only to writers and only once',async()=>{
 it('opens another pull request for new commits of a merged branch',async()=>{
   const again:View={...open,branch:{...branch,pull_request:merged},mergeability:'none',methods:[]};
   await show(again);
-  expect(screen.getByText('The previous pull request was merged, but this branch has new commits. You can open a new one into main.')).toBeTruthy();
+  expect(screen.getByText('The previous pull request was merged, but this branch has new commits. You may open a new one into main.')).toBeTruthy();
   expect(screen.getByText('<b>Add</b> login')).toBeTruthy();
   // The work is not finished, and the server would refuse the deletion.
-  expect(screen.queryByRole('button',{name:'Move task to Done'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Move task to Completed'})).toBeNull();
   expect(screen.queryByRole('button',{name:'Delete branch'})).toBeNull();
   const second={...pull,number:8};
   posts=[{status:201,body:result('open_pr','succeeded',second)}];views=[{body:{...open,branch:{...branch,pull_request:second}}}];
@@ -199,23 +199,23 @@ it('does not offer another pull request to a viewer',async()=>{
 it('does not offer Done for a finished task',async()=>{
   await show({...open,branch:{...branch,pull_request:merged},mergeability:'none',methods:[],changes:null},{task:{...task,status:'done'}});
   expect(screen.getByText('Merged into main.')).toBeTruthy();
-  expect(screen.queryByRole('button',{name:'Move task to Done'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Move task to Completed'})).toBeNull();
 });
 
 it('leaves the move to Done to CI and offers it only when CI cannot decide',async()=>{
   const view={...open,branch:{...branch,pull_request:merged},mergeability:'none' as const,methods:[],changes:null};
   await show(view,{task:{...task,status:'merged',merge_checks:'waiting'}});
-  expect(screen.getByText('The task is in Merged. It moves to Done when CI passes.')).toBeTruthy();
-  expect(screen.queryByRole('button',{name:'Move task to Done'})).toBeNull();
+  expect(screen.getByText('The task is in Merged. It will move to Completed when CI passes.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Move task to Completed'})).toBeNull();
   cleanup();views=[];
   await show(view,{remaining:1,task:{...task,status:'in_progress',merge_checks:'waiting'}});
-  expect(screen.queryByText(/It moves to Done when CI passes/)).toBeNull();
-  expect(screen.getByText('1 other branch of this task is not merged yet.')).toBeTruthy();
+  expect(screen.queryByText(/It will move to Completed when CI passes/)).toBeNull();
+  expect(screen.getByText('1 other branch of this task has not been merged.')).toBeTruthy();
   for(const merge_checks of ['failed','none','unavailable'] as const){
     cleanup();views=[];
     await show(view,{task:{...task,status:'merged',merge_checks}});
-    expect(screen.queryByText(/It moves to Done when CI passes/)).toBeNull();
-    await click('Move task to Done');
+    expect(screen.queryByText(/It will move to Completed when CI passes/)).toBeNull();
+    await click('Move task to Completed');
   }
   expect(callbacks.onDone).toHaveBeenCalledTimes(3);
 });
@@ -248,7 +248,7 @@ it('never calls an unconfirmed result merged',async()=>{
   await show(open);
   posts=[{status:202,body:result('merge','unknown',pull,'github_outcome_unknown')}];
   await click('Merge into main');
-  expect(screen.getByRole('status').textContent).toContain('not confirmed');
+  expect(screen.getByRole('status').textContent).toContain('not yet confirmed');
   expect(document.body.textContent).not.toContain('Merged into main');
   expect(screen.queryByRole('button',{name:'Merge into main'})).toBeNull();
   views=[{body:{...open,branch:{...branch,pull_request:merged},action:result('merge','succeeded',merged).action,mergeability:'none',methods:[],changes:null}}];
@@ -262,7 +262,7 @@ it('explains an attempt that was not applied and then makes a new one',async()=>
   await click('Merge into main');
   views=[{body:{...open,action:result('merge','failed',pull,'not_applied').action}}];
   await click('Check status');
-  expect(screen.getByRole('alert').textContent).toContain('did not apply the earlier attempt');
+  expect(screen.getByRole('alert').textContent).toContain('did not apply the previous attempt');
   await click('Merge into main');
   expect(keyOf(calls('POST')[1])).not.toBe(keyOf(calls('POST')[0]));
 });
@@ -293,7 +293,7 @@ it('explains a missing base branch and missing merge methods',async()=>{
   expect(screen.queryByRole('button',{name:'Open pull request'})).toBeNull();
   cleanup();views=[];
   await show({...open,methods:[]});
-  expect(screen.getByText('This repository does not allow any merge method that Refline supports.')).toBeTruthy();
+  expect(screen.getByText('This repository does not allow any merge method supported by Refline.')).toBeTruthy();
 });
 
 it('mentions the App permission when GitHub denies a change',async()=>{
@@ -334,7 +334,7 @@ it('copies the approval link for the owner, or shows it when copying is blocked'
   await show({status:409,body:{code:'github_permission_required',message:'denied'}});
   await click('Copy link');
   expect(writeText).toHaveBeenCalledWith(approvalURL);
-  expect(screen.getByRole('status').textContent).toBe('Link copied');
+  expect(screen.getByRole('status').textContent).toBe('The link has been copied');
   expect(screen.queryByText(approvalURL)).toBeNull();
   await click('Copy link');
   expect(screen.getByText(approvalURL)).toBeTruthy();
@@ -369,10 +369,10 @@ it('explains a missing App permission',async()=>{
 
 it.each<[string,Checks,string]>([
   ['passed',passed,'CI passed.'],
-  ['failed',{state:'failed',denied:false,total:3,items:[{name:'lint',state:'failed',url:null,provider:null},{name:'build',state:'passed',url:null,provider:null},{name:'e2e',state:'passed',url:null,provider:null}]},'CI failed: 1 of 3. You can still merge.'],
-  ['running',{state:'running',denied:false,total:1,items:[{name:'build',state:'running',url:null,provider:null}]},'CI is still running. You can wait or merge now.'],
+  ['failed',{state:'failed',denied:false,total:3,items:[{name:'lint',state:'failed',url:null,provider:null},{name:'build',state:'passed',url:null,provider:null},{name:'e2e',state:'passed',url:null,provider:null}]},'CI failed: 1 of 3 checks. Merging is still permitted.'],
+  ['running',{state:'running',denied:false,total:1,items:[{name:'build',state:'running',url:null,provider:null}]},'CI is still running. You may wait or merge now.'],
   ['none',{state:'none',denied:false,total:0,items:[]},'This commit has no CI checks.'],
-  ['unavailable',{state:'unavailable',denied:false,total:0,items:[]},'Could not read the CI result. Check it on GitHub before merging.'],
+  ['unavailable',{state:'unavailable',denied:false,total:0,items:[]},'Unable to read the CI result. Please check it on GitHub before merging.'],
 ])('explains CI without blocking the merge: %s',async(_,checks,text)=>{
   await show({...open,checks});
   expect(screen.getByText(text)).toBeTruthy();
@@ -383,7 +383,7 @@ it.each<[string,Checks,string]>([
 it('does not promise a merge that is not possible',async()=>{
   const checks:Checks={state:'failed',denied:false,total:1,items:[{name:'lint',state:'failed',url:null,provider:null}]};
   await show({...open,mergeability:'conflict',checks});
-  expect(screen.getByText('CI failed: 1 of 1.')).toBeTruthy();
+  expect(screen.getByText('CI failed: 1 of 1 checks.')).toBeTruthy();
   cleanup();views=[];
   await show({...open,checks:{...checks,state:'running'}},{canWrite:false});
   expect(screen.getByText('CI is still running.')).toBeTruthy();
@@ -536,7 +536,7 @@ it('waits for CI after opening a pull request and then warns about its failure',
   views=[{body:{...open,checks:failedChecks}}];
   await pass(10000);
   await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
-  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+  expect(screen.getByText('CI failed: 1 of 1 checks. Merging is still permitted.')).toBeTruthy();
 });
 
 it.each<[string,Checks]>([
@@ -561,7 +561,7 @@ it('follows CI that had passed before the pull request was opened',async()=>{
   views=[{body:{...open,checks:failedChecks}}];
   await pass(10000);
   await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
-  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+  expect(screen.getByText('CI failed: 1 of 1 checks. Merging is still permitted.')).toBeTruthy();
 });
 
 it('stops following passed CI of a new pull request after two minutes',async()=>{
@@ -588,7 +588,7 @@ it('follows CI that has passed for a head pushed while the dialog is open',async
   views=[{body:{...open,head_sha:next,checks:failedChecks}}];
   await pass(10000);
   await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
-  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+  expect(screen.getByText('CI failed: 1 of 1 checks. Merging is still permitted.')).toBeTruthy();
 });
 
 it('follows CI that has passed after an unconfirmed opening is confirmed',async()=>{
@@ -602,7 +602,7 @@ it('follows CI that has passed after an unconfirmed opening is confirmed',async(
   views=[{body:{...open,checks:failedChecks}}];
   await pass(10000);
   await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
-  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+  expect(screen.getByText('CI failed: 1 of 1 checks. Merging is still permitted.')).toBeTruthy();
 });
 
 it.each<[string,Reply]>([
@@ -619,7 +619,7 @@ it.each<[string,Reply]>([
   views=[{body:{...open,head_sha:next,checks:failedChecks}}];
   await pass(10000);
   await until(()=>!!screen.queryByText(/^CI failed: 1 of 1/));
-  expect(screen.getByText('CI failed: 1 of 1. You can still merge.')).toBeTruthy();
+  expect(screen.getByText('CI failed: 1 of 1 checks. Merging is still permitted.')).toBeTruthy();
 });
 
 it('does not follow CI that has passed for a pull request opened earlier',async()=>{

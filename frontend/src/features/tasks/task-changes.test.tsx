@@ -101,7 +101,7 @@ it('keeps the rest of the details usable while it loads and when it fails',async
   const alerts=screen.getAllByRole('alert');
   expect(alerts).toHaveLength(1);
   expect(section()!.contains(alerts[0])).toBe(true);
-  expect(alerts[0].textContent).toContain('The changes could not be read from GitHub.');
+  expect(alerts[0].textContent).toContain('Unable to retrieve the changes from GitHub.');
   answer=()=>respond(view());
   fireEvent.click(within(section()!).getByRole('button',{name:'Retry'}));
   await wait(0);

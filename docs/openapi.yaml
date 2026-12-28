@@ -4421,6 +4421,18 @@
               "test",
               "chore"
             ]
+          },
+          "exclude_names": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[a-z0-9][a-z0-9_/-]*$"
+            },
+            "maxItems": 20,
+            "uniqueItems": true,
+            "description": "Optional draft or previously rejected branch names from the form to avoid repeating for this task."
           }
         },
         "required": [

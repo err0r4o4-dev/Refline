@@ -77,7 +77,7 @@ it('groups navigation, marks the current page and collapses the sidebar',async()
   expect(isSection('repositories')).toBe(false);
   expect(within(nav).getByRole('link',{name:'Project board'}).getAttribute('aria-current')).toBe('page');
   expect(screen.getByRole('heading',{level:1,name:'Project board'})).toBeTruthy();
-  const toggle=screen.getByRole('button',{name:'Toggle sidebar'});
+  const toggle=screen.getByRole('button',{name:'Show or hide sidebar'});
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
@@ -93,7 +93,7 @@ it('starts with the sidebar that the server read from the cookie',()=>{
   mount();cleanup();
   render(<QueryClientProvider client={new QueryClient()}><WorkspaceHub initialProfile={profile} id={id} section="board" initialCollapsed/></QueryClientProvider>);
   expect(document.querySelector('.sidebar')!.hasAttribute('data-collapsed')).toBe(true);
-  expect(screen.getByRole('button',{name:'Toggle sidebar'}).getAttribute('aria-expanded')).toBe('false');
+  expect(screen.getByRole('button',{name:'Show or hide sidebar'}).getAttribute('aria-expanded')).toBe('false');
 });
 
 it('opens the navigation in a dialog on narrow screens',async()=>{
@@ -278,7 +278,7 @@ it('requires task type on creation and sends the selected type',async()=>{
   const dialog=within(screen.getByRole('dialog',{name:'New task'}));
   fireEvent.change(dialog.getByLabelText('Title'),{target:{value:'New feature'}});
   fireEvent.click(dialog.getByRole('button',{name:'Create task'}));
-  expect(await dialog.findByText('Select a task type.')).toBeTruthy();
+  expect(await dialog.findByText('Please select a task type.')).toBeTruthy();
   expect(creates).toHaveLength(0);
   expect(dialog.getByRole('radiogroup',{name:'Task type'}).getAttribute('aria-invalid')).toBe('true');
   fireEvent.click(dialog.getByRole('radio',{name:'Feature'}));
@@ -334,7 +334,7 @@ it('opens a task in the full view and returns to the board',async()=>{
   expect(screen.queryByRole('complementary',{name:'Details of REF-001'})).toBeNull();
   fireEvent.change(screen.getByRole('combobox',{name:'Task status'}),{target:{value:'done'}});
   await waitFor(()=>expect(patches).toHaveLength(1));
-  fireEvent.click(screen.getByRole('button',{name:'Back to board'}));
+  fireEvent.click(screen.getByRole('button',{name:'Return to board'}));
   expect(screen.getByRole('heading',{level:1,name:'Project board'})).toBeTruthy();
 });
 
@@ -387,7 +387,7 @@ it('summarizes workspace data on the overview',async()=>{
   mount('overview');
   const todo=(await screen.findByText('To do',{selector:'dt'})).parentElement!;
   await waitFor(()=>expect(within(todo).getByRole('definition').textContent).toBe('2'));
-  expect(await screen.findByText(/No branches to show/)).toBeTruthy();
+  expect(await screen.findByText(/no branches to display/)).toBeTruthy();
   expect(screen.queryByText('fix/002-second')).toBeNull();
   expect(screen.queryByRole('link',{name:'First task'})).toBeNull();
   expect(await screen.findByText('created a task')).toBeTruthy();

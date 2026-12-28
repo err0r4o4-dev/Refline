@@ -112,3 +112,77 @@ func TestSuggestWithUsage(t *testing.T) {
 		t.Fatal("provider usage should be available without logging prompt or response content")
 	}
 }
+
+func TestSuggestIncludesAvoidNamesAndRetryPrompt(t *testing.T) {
+	adapter := NewClient("https://router.example/v1", "fixture-key", "LLM-Model", time.Second)
+	var systemMsg, userMsg string
+	adapter.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		var body struct {
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		systemMsg = body.Messages[0].Content
+		userMsg = body.Messages[1].Content
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"branch_name\":\"fix/024-oauth-redirect\"}"},"finish_reason":"stop"}]}`))}, nil
+	})
+	name, err := adapter.Suggest(context.Background(), Input{
+		Title:       "แก้ไขหน้าล็อกอิน",
+		Description: "แก้ redirect หลัง OAuth callback",
+		TaskNumber:  24,
+		Type:        "fix",
+		Priority:    "high",
+		Template:    "{type}/{task_number}-{slug}",
+		AvoidNames:  []string{" Fix/024-Login ", "fix/024-login", "", "fix/024-auth-bug"},
+		Retry:       true,
+	})
+	if err != nil || name != "fix/024-oauth-redirect" {
+		t.Fatalf("unexpected result: name=%q err=%v", name, err)
+	}
+	if !strings.Contains(systemMsg, "avoid_names") || !strings.Contains(systemMsg, "previous proposal duplicated") {
+		t.Fatalf("expected avoid_names and retry guidance in system prompt: %q", systemMsg)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(userMsg), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasRetry := payload["Retry"]; hasRetry {
+		t.Fatal("internal Retry flag must not be serialized in user payload")
+	}
+	if payload["priority"] != "high" {
+		t.Fatalf("expected priority in payload, got %v", payload["priority"])
+	}
+	avoid, ok := payload["avoid_names"].([]any)
+	if !ok || len(avoid) != 2 || avoid[0] != "fix/024-login" || avoid[1] != "fix/024-auth-bug" {
+		t.Fatalf("unexpected avoid_names payload: %#v", payload["avoid_names"])
+	}
+}
+
+func TestCloudflareMinimalDataStillSendsAvoidNames(t *testing.T) {
+	adapter := NewClient("https://api.cloudflare.com/client/v4/accounts/fixture/ai/v1", "fixture-key", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", time.Second)
+	var userMsg string
+	adapter.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		var body struct{ Messages []struct{ Content string } }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		userMsg = body.Messages[1].Content
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"{\"branch_name\":\"fix/024-session-check\"}"},"finish_reason":"stop"}]}`))}, nil
+	})
+	if _, err := adapter.Suggest(context.Background(), Input{
+		Title:       "Fix login",
+		Description: "private-description-body",
+		TaskNumber:  24,
+		Template:    "{type}/{task_number}-{slug}",
+		AvoidNames:  []string{"fix/024-login"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(userMsg, "private-description-body") {
+		t.Fatal("hosted provider must not receive description")
+	}
+	if !strings.Contains(userMsg, `"avoid_names":["fix/024-login"]`) {
+		t.Fatalf("hosted provider should still receive avoid_names: %s", userMsg)
+	}
+}

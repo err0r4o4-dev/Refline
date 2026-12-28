@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act,cleanup,fireEvent,render,screen } from '@testing-library/react';
 import { afterEach,beforeAll,beforeEach,expect,it,vi } from 'vitest';
-import { BranchNameDialog } from './branch-name-dialog';
+import { BranchNameDialog,type Suggestion } from './branch-name-dialog';
 import { APIError,type Repository } from '../auth/api';
 import type { Task } from '../tasks/task-model';
 import { usePages } from '@/lib/use-pages';
@@ -33,7 +33,7 @@ it('prefills the task type prefix and generates for it',async()=>{
   expect(screen.getByLabelText<HTMLInputElement>('Branch name').value).toBe('refactor/');
   expect(screen.getByLabelText('Branch name').getAttribute('aria-invalid')).toBe('false');
   expect(screen.queryByLabelText('Branch type')).toBeNull();
-  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate'}));});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate name'}));});
   expect(onGenerate).toHaveBeenLastCalledWith({repository_id:'repo',base_branch:'main',type:'refactor'});
 });
 
@@ -41,7 +41,7 @@ it('generates using the selected existing base branch',()=>{
   const onGenerate=vi.fn();
   render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
   fireEvent.change(screen.getByLabelText('Base branch'),{target:{value:'develop'}});
-  fireEvent.click(screen.getByRole('button',{name:'Generate'}));
+  fireEvent.click(screen.getByRole('button',{name:'Generate name'}));
   expect(onGenerate).toHaveBeenCalledExactlyOnceWith({repository_id:'repo',base_branch:'develop'});
 });
 
@@ -63,7 +63,7 @@ it('resets the selected base when the repository changes',()=>{
   fireEvent.change(screen.getByLabelText('Base branch'),{target:{value:'develop'}});
   fireEvent.change(screen.getByLabelText('Repository'),{target:{value:'other'}});
   expect(screen.getByLabelText<HTMLSelectElement>('Base branch').value).toBe('release');
-  fireEvent.click(screen.getByRole('button',{name:'Generate'}));
+  fireEvent.click(screen.getByRole('button',{name:'Generate name'}));
   expect(onGenerate).toHaveBeenCalledExactlyOnceWith({repository_id:'other',base_branch:'release'});
 });
 
@@ -72,7 +72,7 @@ it('blocks generation while branches are unavailable and offers recovery',()=>{
   vi.mocked(usePages).mockReturnValue({...remoteOptions,items:[],error:new Error('Branches unavailable'),refetch} as unknown as ReturnType<typeof usePages>);
   const onGenerate=vi.fn();
   render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
-  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Generate'}).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Generate name'}).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button',{name:'Retry'}));
   expect(refetch).toHaveBeenCalledOnce();
   expect(onGenerate).not.toHaveBeenCalled();
@@ -84,7 +84,7 @@ it('waits for a loaded base branch and supports short pages and empty repositori
   const props={task,repositories:options,userId:'user',busy:false,error:null,onDismiss:vi.fn(),onGenerate:vi.fn(),onCreate:vi.fn(),onRefresh:vi.fn()};
   const view=render(<BranchNameDialog {...props}/>);
   expect(screen.getByText('Loading base branches…')).toBeTruthy();
-  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Generate'}).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Generate name'}).disabled).toBe(true);
   vi.mocked(usePages).mockReturnValue({...remoteOptions,items:[],hasNextPage:true,fetchNextPage} as unknown as ReturnType<typeof usePages>);
   view.rerender(<BranchNameDialog {...props}/>);
   fireEvent.click(screen.getByRole('button',{name:'Load more'}));
@@ -92,7 +92,7 @@ it('waits for a loaded base branch and supports short pages and empty repositori
   vi.mocked(usePages).mockReturnValue({...remoteOptions,items:[]} as unknown as ReturnType<typeof usePages>);
   view.rerender(<BranchNameDialog {...props}/>);
   expect(screen.getByText('No base branches found.')).toBeTruthy();
-  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Generate'}).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Generate name'}).disabled).toBe(true);
 });
 
 it('creates directly and keeps the same key after a failed request',async()=>{
@@ -102,7 +102,7 @@ it('creates directly and keeps the same key after a failed request',async()=>{
   fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/024-login'}});
   fireEvent.click(screen.getByRole('button',{name:'Create branch'}));
   await screen.findByText('Connection lost');
-  fireEvent.click(screen.getByRole('button',{name:'Retry same request'}));
+  fireEvent.click(screen.getByRole('button',{name:'Retry the same request'}));
   await screen.findByText('Outcome unknown');
   expect(onCreate).toHaveBeenCalledTimes(2);
   expect(onCreate.mock.calls[0]).toEqual(onCreate.mock.calls[1]);
@@ -148,13 +148,13 @@ it('asks before a typed or generated name is discarded, but not for the prefille
   const name=screen.getByLabelText<HTMLInputElement>('Branch name');
   fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
   expect(onDismiss).toHaveBeenCalledOnce();
-  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate'}));});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate name'}));});
   fireEvent.keyDown(name,{key:'Escape'});
   expect(onDismiss).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole('button',{name:'Keep editing'}));
+  fireEvent.click(screen.getByRole('button',{name:'Continue editing'}));
   expect(name.value).toBe('fix/024-login');
   fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
-  fireEvent.click(screen.getByRole('button',{name:'Discard'}));
+  fireEvent.click(screen.getByRole('button',{name:'Discard changes'}));
   expect(onDismiss).toHaveBeenCalledTimes(2);
 });
 
@@ -205,12 +205,37 @@ it('warns about branches of the task that are not merged and still allows anothe
   expect(screen.queryByRole('note')).toBeNull();
   own=[merged,branch('open')];
   view.rerender(<BranchNameDialog {...props}/>);
-  expect(screen.getByRole('note').textContent).toContain('This task already has a branch that is not merged');
+  expect(screen.getByRole('note').textContent).toContain('This task already has an unmerged branch');
   expect(screen.getByRole('note').textContent).toContain('fix/open');
   expect(screen.getByRole('note').textContent).not.toContain('fix/merged');
   own=[branch('open'),branch('second',{pull_request:{state:'open'}})];
   view.rerender(<BranchNameDialog {...props}/>);
-  expect(screen.getByRole('note').textContent).toContain('This task already has 2 branches that are not merged');
+  expect(screen.getByRole('note').textContent).toContain('This task already has 2 unmerged branches');
   fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/third'}});
   expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(false);
+});
+
+it('sends valid draft, cleared suggestions, and rejected names in exclude_names when regenerating',async()=>{
+  const onGenerate=vi.fn()
+    .mockResolvedValueOnce({id:'s1',repository_id:'repo',base_branch:'main',branch_name:'fix/024-login'} as Suggestion)
+    .mockResolvedValueOnce({id:'s2',repository_id:'repo',base_branch:'main',branch_name:'fix/024-auth-flow'} as Suggestion);
+  const onCreate=vi.fn(reserved);
+  render(<BranchNameDialog task={{...task,task_type:'fix'} as Task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={onGenerate} onCreate={onCreate} onRefresh={vi.fn()}/>);
+  const input=screen.getByLabelText<HTMLInputElement>('Branch name');
+  // Invalid draft is ignored; only valid names are excluded.
+  fireEvent.change(input,{target:{value:'Bad Draft'}});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate name'}));});
+  expect(onGenerate).toHaveBeenNthCalledWith(1,{repository_id:'repo',base_branch:'main',type:'fix'});
+  expect(input.value).toBe('fix/024-login');
+  // Clearing the generated name still excludes it on the next generation.
+  fireEvent.change(input,{target:{value:''}});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate name'}));});
+  expect(onGenerate).toHaveBeenNthCalledWith(2,{repository_id:'repo',base_branch:'main',type:'fix',exclude_names:['fix/024-login']});
+  expect(input.value).toBe('fix/024-auth-flow');
+  // A rejected creation name and a newly typed manual draft are both excluded.
+  fireEvent.click(screen.getByRole('button',{name:'Create branch'}));
+  await screen.findByText(/already been used in Refline/);
+  fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/024-manual'}});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate name'}));});
+  expect(onGenerate).toHaveBeenNthCalledWith(3,{repository_id:'repo',base_branch:'main',type:'fix',exclude_names:['fix/024-login','fix/024-auth-flow','fix/024-manual']});
 });

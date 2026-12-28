@@ -9,7 +9,7 @@ vi.mock('next/headers',()=>({cookies:async()=>({get:()=>undefined})}));
 vi.mock('@/lib/load-profile',()=>({loadProfile:vi.fn()}));
 afterEach(cleanup);
 
-const wait='You sent too many requests. Wait a minute, then try again.';
+const wait='Too many requests were sent. Please wait one minute and try again.';
 const pages={
   'the workspace list':()=>Workspaces(),
   'a workspace section':()=>WorkspaceSection({params:Promise.resolve({workspaceId:'fixture',section:'board'}),searchParams:Promise.resolve({})}),

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -52,10 +53,85 @@ func (s *Service) WithGlobalLimit(limit int32) *Service {
 	return s
 }
 
+const (
+	maxExcludeNames = 20
+	maxAvoidNames   = 25
+)
+
 type Input struct {
 	RepositoryID uuid.UUID `json:"repository_id"`
 	BaseBranch   string    `json:"base_branch"`
 	Type         string    `json:"type,omitempty"`
+	ExcludeNames []string  `json:"exclude_names,omitempty"`
+}
+
+func validExcludeNames(names []string) bool {
+	if len(names) > maxExcludeNames {
+		return false
+	}
+	seen := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		if workspace.ValidateManualBranchName(name) != nil {
+			return false
+		}
+		if _, duplicate := seen[name]; duplicate {
+			return false
+		}
+		seen[name] = struct{}{}
+	}
+	return true
+}
+
+func buildAvoidNames(excluded, used []string) ([]string, map[string]struct{}) {
+	avoidSet := make(map[string]struct{}, len(excluded)+len(used))
+	avoidNames := make([]string, 0, min(len(excluded)+len(used), maxAvoidNames))
+	add := func(raw string) {
+		name := strings.ToLower(strings.TrimSpace(raw))
+		if name == "" {
+			return
+		}
+		if _, exists := avoidSet[name]; exists {
+			return
+		}
+		avoidSet[name] = struct{}{}
+		if len(avoidNames) < maxAvoidNames {
+			avoidNames = append(avoidNames, name)
+		}
+	}
+	for _, name := range excluded {
+		add(name)
+	}
+	for _, name := range used {
+		add(name)
+	}
+	if len(avoidNames) == 0 {
+		return nil, avoidSet
+	}
+	return avoidNames, avoidSet
+}
+
+func isAvoidedName(name string, avoidSet map[string]struct{}) bool {
+	_, exists := avoidSet[strings.ToLower(strings.TrimSpace(name))]
+	return exists
+}
+
+func prependUnique(first string, names []string, limit int) []string {
+	first = strings.ToLower(strings.TrimSpace(first))
+	if first == "" {
+		return names
+	}
+	result := make([]string, 0, min(len(names)+1, limit))
+	result = append(result, first)
+	for _, name := range names {
+		if name == first {
+			continue
+		}
+		if len(result) >= limit {
+			break
+		}
+		result = append(result, name)
+	}
+	return result
 }
 
 type Suggestion struct {
@@ -114,7 +190,7 @@ func lockContext(ctx context.Context, q *sqlc.Queries, actor uuid.UUID, original
 }
 
 func (s *Service) Suggest(ctx context.Context, actor, taskID uuid.UUID, input Input) (Suggestion, error) {
-	if input.RepositoryID.Version() != 7 || !validBase(input.BaseBranch) || (input.Type != "" && !workspace.ValidBranchType(input.Type)) {
+	if input.RepositoryID.Version() != 7 || !validBase(input.BaseBranch) || (input.Type != "" && !workspace.ValidBranchType(input.Type)) || !validExcludeNames(input.ExcludeNames) {
 		return Suggestion{}, apperr.ErrInvalid
 	}
 	row, err := s.q.FindMemberTask(ctx, sqlc.FindMemberTaskParams{ActorID: actor, TaskID: taskID})
@@ -149,13 +225,37 @@ func (s *Service) Suggest(ctx context.Context, actor, taskID uuid.UUID, input In
 	if err != nil {
 		return Suggestion{}, err
 	}
-	template, err := s.reserve(ctx, actor, row, proofs, requestID)
+	template, usedNames, err := s.reserve(ctx, actor, row, proofs, requestID)
 	if err != nil {
 		return Suggestion{}, err
 	}
-	name, providerErr := s.provider.Suggest(ctx, ai.Input{Title: row.Title, Description: row.Description, TaskNumber: row.TaskNumber, Type: input.Type, Template: template})
-	if providerErr == nil && workspace.ValidateBranchName(template, input.Type, row.TaskNumber, name) != nil {
-		providerErr = ai.ErrInvalidResponse
+	avoidNames, avoidSet := buildAvoidNames(input.ExcludeNames, usedNames)
+	aiInput := ai.Input{
+		Title:       row.Title,
+		Description: row.Description,
+		TaskNumber:  row.TaskNumber,
+		Type:        input.Type,
+		Priority:    row.Priority,
+		Template:    template,
+		AvoidNames:  avoidNames,
+	}
+	name, providerErr := s.provider.Suggest(ctx, aiInput)
+	if providerErr == nil {
+		if workspace.ValidateBranchName(template, input.Type, row.TaskNumber, name) != nil {
+			providerErr = ai.ErrInvalidResponse
+		} else if isAvoidedName(name, avoidSet) {
+			if ctx.Err() != nil {
+				providerErr = ai.ErrInvalidResponse
+			} else {
+				retryInput := aiInput
+				retryInput.AvoidNames = prependUnique(name, avoidNames, maxAvoidNames)
+				retryInput.Retry = true
+				name, providerErr = s.provider.Suggest(ctx, retryInput)
+				if providerErr == nil && (workspace.ValidateBranchName(template, input.Type, row.TaskNumber, name) != nil || isAvoidedName(name, avoidSet)) {
+					providerErr = ai.ErrInvalidResponse
+				}
+			}
+		}
 	}
 	// Preserve the accounted request even if the browser disconnected during the call.
 	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -191,44 +291,48 @@ func (s *Service) Suggest(ctx context.Context, actor, taskID uuid.UUID, input In
 	return result, err
 }
 
-func (s *Service) reserve(ctx context.Context, actor uuid.UUID, row sqlc.Task, proofs map[uuid.UUID]repository.Proof, requestID uuid.UUID) (string, error) {
+func (s *Service) reserve(ctx context.Context, actor uuid.UUID, row sqlc.Task, proofs map[uuid.UUID]repository.Proof, requestID uuid.UUID) (string, []string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
 	template, err := lockContext(ctx, q, actor, row, proofs)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if workspace.ValidateNamingTemplate(template) != nil {
-		return "", &apperr.Conflict{Code: "invalid_naming_template", Message: "Update the workspace branch naming template before generating a name"}
+		return "", nil, &apperr.Conflict{Code: "invalid_naming_template", Message: "Update the workspace branch naming template before generating a name"}
 	}
 	if s.globalDailyLimit > 0 {
 		// Separate statements acquire the lock before reading the current committed count.
 		if err := q.LockGlobalAIQuota(ctx); err != nil {
-			return "", err
+			return "", nil, err
 		}
 		if err := q.ExpireAIReservations(ctx); err != nil {
-			return "", err
+			return "", nil, err
 		}
 		allowed, err := q.CheckGlobalAIQuota(ctx, sqlc.CheckGlobalAIQuotaParams{GlobalLimit: s.globalDailyLimit, ActorID: actor, TaskID: row.ID})
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		if !allowed.Valid || !allowed.Bool {
-			return "", ErrQuota
+			return "", nil, ErrQuota
 		}
 	}
 	count, err := q.ReserveAIRequest(ctx, sqlc.ReserveAIRequestParams{ID: requestID, WorkspaceID: row.WorkspaceID, TaskID: row.ID, ActorID: actor, Model: s.model, DailyLimit: s.dailyLimit})
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if count == 0 {
-		return "", ErrQuota
+		return "", nil, ErrQuota
 	}
-	return template, tx.Commit(ctx)
+	usedNames, err := q.ListTaskUsedBranchNames(ctx, sqlc.ListTaskUsedBranchNamesParams{WorkspaceID: row.WorkspaceID, TaskID: row.ID})
+	if err != nil {
+		return "", nil, err
+	}
+	return template, usedNames, tx.Commit(ctx)
 }
 
 func (s *Service) save(ctx context.Context, actor uuid.UUID, row sqlc.Task, proofs map[uuid.UUID]repository.Proof, requestID uuid.UUID, template string, input Input, name string) (Suggestion, error) {

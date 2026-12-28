@@ -85,7 +85,7 @@ it('shows the steps of a branch as a list',async()=>{
   branches=[branch('new',{pull_request:pull('open')})];
   await open();
   const steps=[...panel().querySelectorAll('.branch-steps > li')].map(step=>step.textContent);
-  expect(steps[0]).toContain('Branched from main');
+  expect(steps[0]).toContain('Created from main');
   expect(steps[0]).toContain('Dec 20, 2026');
   expect(steps[1]).toContain('fix/new');
   expect(steps[2]).toContain('#7 Open');
@@ -96,24 +96,24 @@ it('shows the steps of a branch as a list',async()=>{
 it('offers Move to Done at the bottom for a merged task',async()=>{
   tasks=[task({status:'merged',merge_checks:'passed'})];branches=[branch('new',{pull_request:pull('merged')})];
   await open();
-  expect(names(foot()!)).toEqual(['Move to Done']);
-  expect(within(panel()).getAllByRole('button',{name:'Move to Done'})).toHaveLength(1);
+  expect(names(foot()!)).toEqual(['Move to Completed']);
+  expect(within(panel()).getAllByRole('button',{name:'Move to Completed'})).toHaveLength(1);
   expect(within(panel().querySelector<HTMLElement>('.detail-properties')!).getByText('CI passed')).toBeTruthy();
-  fireEvent.click(within(foot()!).getByRole('button',{name:'Move to Done'}));
+  fireEvent.click(within(foot()!).getByRole('button',{name:'Move to Completed'}));
   await wait(0);
   expect(tasks[0].status).toBe('done');
   cleanup();
   // While CI runs the task moves by itself.
   tasks=[task({status:'merged',merge_checks:'waiting'})];
   await open();
-  expect(within(panel()).queryByRole('button',{name:'Move to Done'})).toBeNull();
+  expect(within(panel()).queryByRole('button',{name:'Move to Completed'})).toBeNull();
 });
 
 it('says why a task is read-only and offers the move',async()=>{
   tasks=[task({repository_state:'disconnected'})];branches=[branch('new')];
   await open();
   const note=within(panel()).getByRole('note');
-  expect(note.textContent).toContain('This task is read-only. Move it to an active repository to continue working on it.');
+  expect(note.textContent).toContain('This task is read-only. Please move it to an active repository to continue.');
   expect(within(note).getByRole('button',{name:'Move to another repository'})).toBeTruthy();
   for(const name of ['Edit task','Archive','Create branch','Delete branch','Merge'])expect(within(panel()).queryByRole('button',{name})).toBeNull();
   cleanup();
@@ -146,10 +146,10 @@ it('keeps every action of today',async()=>{
   cleanup();
   branches=[];
   await open();
-  expect(within(panel()).getByText('No branches linked')).toBeTruthy();
+  expect(within(panel()).getByText('No linked branches')).toBeTruthy();
   expect(within(panel()).getByRole('button',{name:'Create branch'}).className).toBe('primary-button');
   fireEvent.click(within(panel()).getByRole('button',{name:'Open full view'}));
   await wait(0);
-  for(const name of ['Back to board','Edit task','Archive','Create branch'])expect(screen.getByRole('button',{name})).toBeTruthy();
+  for(const name of ['Return to board','Edit task','Archive','Create branch'])expect(screen.getByRole('button',{name})).toBeTruthy();
   expect(screen.getByRole('heading',{level:1,name:'Login'})).toBeTruthy();
 });

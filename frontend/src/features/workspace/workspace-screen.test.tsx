@@ -41,12 +41,12 @@ it.each([
   expect(screen.getByRole('dialog',{name:'Create workspace'})).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Refresh repositories'})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
-  expect(await screen.findByText('Enter a workspace name')).toBeTruthy();
+  expect(await screen.findByText('Please enter a workspace name')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Name'),{target:{value:name}});
   expect(screen.queryByLabelText('Slug')).toBeNull();
   expect(screen.queryByLabelText('Task prefix')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
-  expect(await screen.findByText('Select a GitHub repository')).toBeTruthy();
+  expect(await screen.findByText('Please select a GitHub repository')).toBeTruthy();
   fireEvent.change(await screen.findByLabelText('GitHub repository'),{target:{value:candidate.github_repo_id}});
   fireEvent.click(screen.getByRole('button',{name:'Create workspace'}));
   expect(await screen.findByRole('link',{name:`Open ${name}`})).toBeTruthy();
@@ -62,9 +62,9 @@ it('shows an actionable retry for an unavailable list and session expiry',async(
   expect(await screen.findByText('Session expired')).toBeTruthy();
 });
 
-it('says when some workspaces could not be checked on GitHub',async()=>{
+it('says when some workspaces could not be verified on GitHub',async()=>{
   stubFetch(async()=>Response.json({items:[],next_cursor:null,incomplete:true}));mount();
-  expect(await screen.findByText(/could not be checked on GitHub/)).toBeTruthy();
+  expect(await screen.findByText(/could not be verified on GitHub/)).toBeTruthy();
   expect(screen.queryByText('No workspaces yet')).toBeNull();
 });
 
@@ -165,7 +165,7 @@ it('never repeats a change as a different signed-in user',async()=>{
 it('reports theme and sign out failures without leaving the page',async()=>{
   route({'GET workspaces':listed,'PATCH me':()=>Response.json({message:'Theme unavailable'},{status:503}),'POST auth/logout':()=>Response.json({message:'Sign out unavailable'},{status:503})});
   mount();
-  fireEvent.click(screen.getByRole('button',{name:'Switch between light and dark'}));
+  fireEvent.click(screen.getByRole('button',{name:'Switch between light and dark themes'}));
   expect(await screen.findByText('Theme unavailable')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Sign out'}));
   expect(await screen.findByText('Sign out unavailable')).toBeTruthy();
@@ -176,7 +176,7 @@ it('keeps the theme button focusable while the theme saves',async()=>{
   let finish:(response:Response)=>void=()=>{};
   route({'GET workspaces':listed,'PATCH me':()=>new Promise<Response>(resolve=>{finish=resolve;})});
   mount();
-  const theme=screen.getByRole('button',{name:'Switch between light and dark'});
+  const theme=screen.getByRole('button',{name:'Switch between light and dark themes'});
   theme.focus();
   fireEvent.click(theme);
   await waitFor(()=>expect(theme.getAttribute('aria-disabled')).toBe('true'));
@@ -192,7 +192,7 @@ it('puts language, theme and sign out directly in the workspace header',async()=
   mount();
   const header=within(screen.getByRole('banner'));
   expect(header.getAllByRole('button').map(button=>button.getAttribute('aria-label')??button.textContent)).toEqual([
-    'Switch language to ไทย','Switch between light and dark','Sign out',
+    'Switch language to ไทย','Switch between light and dark themes','Sign out',
   ]);
 });
 
@@ -233,11 +233,11 @@ it('asks before a changed workspace form is closed and starts empty after discar
   fireEvent.change(screen.getByLabelText('Name'),{target:{value:'Draft'}});
   fireEvent.click(screen.getByRole('button',{name:'Close dialog'}));
   expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('Draft');
-  fireEvent.click(screen.getByRole('button',{name:'Discard'}));
+  fireEvent.click(screen.getByRole('button',{name:'Discard changes'}));
   expect(screen.queryByRole('dialog')).toBeNull();
   open();
   expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('');
-  expect(screen.queryByRole('button',{name:'Discard'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'Discard changes'})).toBeNull();
 });
 
 // Safari does not focus a clicked button, so the browser alone cannot return the focus.

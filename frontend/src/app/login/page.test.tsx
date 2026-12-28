@@ -17,9 +17,9 @@ it('starts sign-in on the canonical origin so the callback receives its cookie',
 });
 
 it.each([
-  ['oauth_denied','GitHub sign-in was cancelled. You can try again.'],
+  ['oauth_denied','The GitHub sign-in was cancelled. Please try again.'],
   ['oauth_expired','Your sign-in request is invalid or has expired. Please try again.'],
-  ['oauth_failed','GitHub sign-in is temporarily unavailable. Please try again shortly.'],
+  ['oauth_failed','GitHub sign-in is temporarily unavailable. Please try again later.'],
 ])('explains %s and allows another sign-in',async(error,message)=>{
   render(await Login({searchParams:Promise.resolve({error})}));
   expect(screen.getByRole('alert').textContent).toBe(message);

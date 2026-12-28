@@ -124,6 +124,47 @@ func (q *Queries) InsertBranchSuggestion(ctx context.Context, arg InsertBranchSu
 	return i, err
 }
 
+const listTaskUsedBranchNames = `-- name: ListTaskUsedBranchNames :many
+SELECT used.branch_name
+FROM (
+    SELECT bs.branch_name, bs.created_at AS seen_at
+    FROM branch_suggestions AS bs
+    WHERE bs.workspace_id = $1 AND bs.task_id = $2
+    UNION ALL
+    SELECT b.branch_name, b.created_at AS seen_at
+    FROM branches AS b
+    WHERE b.workspace_id = $1 AND b.task_id = $2
+) AS used
+GROUP BY used.branch_name
+ORDER BY max(used.seen_at) DESC, used.branch_name ASC
+LIMIT 25
+`
+
+type ListTaskUsedBranchNamesParams struct {
+	WorkspaceID uuid.UUID
+	TaskID      uuid.UUID
+}
+
+func (q *Queries) ListTaskUsedBranchNames(ctx context.Context, arg ListTaskUsedBranchNamesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listTaskUsedBranchNames, arg.WorkspaceID, arg.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var branch_name string
+		if err := rows.Scan(&branch_name); err != nil {
+			return nil, err
+		}
+		items = append(items, branch_name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockGlobalAIQuota = `-- name: LockGlobalAIQuota :exec
 SELECT pg_advisory_xact_lock(728344912)
 `

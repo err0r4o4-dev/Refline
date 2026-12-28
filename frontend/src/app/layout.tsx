@@ -7,7 +7,7 @@ import { Providers } from './providers';
 
 export const metadata: Metadata = {
   title: 'Refline',
-  description: 'Developer workspace foundation',
+  description: 'Task management with GitHub integration for development teams',
   icons: { icon: '/refline-mark.svg' },
 };
 

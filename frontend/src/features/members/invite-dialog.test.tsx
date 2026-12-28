@@ -47,7 +47,7 @@ it('reconciles a pending invitation with the original request key', async () => 
   const role = within(screen.getByRole('radiogroup', { name: 'Workspace role' }));
   expect(role.getAllByRole<HTMLInputElement>('radio').map(item => [item.value, item.checked])).toEqual([['admin', false], ['member', true], ['viewer', false]]);
   fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }));
-  expect(await screen.findByText('Select access to at least one repository')).toBeTruthy();
+  expect(await screen.findByText('Please select access to at least one repository')).toBeTruthy();
   expect(requests).toHaveLength(0);
   fireEvent.click(access.getByRole('radio', { name: 'Read' }));
   fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }));

@@ -115,7 +115,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     const mergedTab="[...document.querySelectorAll('.status-tabs button')][2].click();true";
     const move=`${card}.querySelector('.task-merge button')`;
     await navigate(`${workspace}/board`);
-    await cardHas('Waiting for CI');
+    await cardHas('Awaiting CI');
     assert.ok(await evaluate(`!${move}&&getComputedStyle(${card}.querySelector('.task-merge .button-spinner')).animationName==='loading-spin'`),'waiting CI shows a moving indicator and no button');
     await delay(250);await shot('merged-waiting');
     await ci('failed');
@@ -149,7 +149,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor(`!${openDialog}`);
     assert.ok(await evaluate(`document.activeElement===${move}`),'focus must return to the button');
     await evaluate(`${move}.click();true`);
-    await click('Move to Done');
+    await click('Move to Completed');
     await openTask(title);
     await waitFor(`!${openDialog}&&${detailStatus}==='done'`);
     // Back in Merged, a passed run moves the task without any click.
@@ -159,7 +159,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await shot('merged-details');
     await ci('passed');
     for(let i=0;i<45&&await evaluate(detailStatus)!=='done';i++)await delay(1000);
-    assert.equal(await evaluate(detailStatus),'done','passed CI must move the task to Done');
+    assert.equal(await evaluate(detailStatus),'done','passed CI must move the task to Completed');
     await delay(250);await shot('merged-auto-done');
     await ci('running');
     await navigate(`${workspace}/board`);await openTask(title);
@@ -180,7 +180,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.ok(await evaluate(`document.activeElement===${button('Merge')}`),'focus must return to the button that opened the dialog');
     await click('Merge');
     await click('Open pull request');
-    await dialogSays('No conflicts with main.');
+    await dialogSays('There are no conflicts with main.');
     await dialogSays('CI passed.');
     assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must stay in the dialog when its content changes');
     assert.equal(pullPosts.length,1);
@@ -190,7 +190,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor(`!!(${button('View changes')})`);
     assert.ok(await evaluate(`!(${button('Merge')})`),'Viewer must not be offered a merge');
     await click('View changes');
-    await dialogSays('No conflicts with main.');
+    await dialogSays('There are no conflicts with main.');
     assert.ok(await evaluate(`!(${button('Merge into main')})&&!document.querySelector('#merge-method')`),'Viewer must not have merge controls');
     await login('browserdev');
     await mergeable(false);
@@ -230,7 +230,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.ok(await evaluate(`!(${button('Check again')})`),'the dialog updates without a button');
     // No click: the dialog notices a resolved conflict by itself.
     await delay(10000);
-    await dialogSays('No conflicts with main.');
+    await dialogSays('There are no conflicts with main.');
     await dialogSays('CI is still running.');
     assert.ok(await evaluate(`getComputedStyle(${openDialog}.querySelector('.merge-check-state .button-spinner')).animationName==='loading-spin'`),'running CI shows a moving indicator');
     await delay(250);
@@ -238,7 +238,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await ci('failed');
     // No click: the dialog follows running CI by itself.
     await delay(10000);
-    await dialogSays('CI failed: 1 of 2. You can still merge.');
+    await dialogSays('CI failed: 1 of 2 checks. Merging is still permitted.');
     // CI of the merge commit is still running when the task shows it.
     await ci('running');
     const merge=button('Merge into main');await waitFor(`!!(${merge})`);
@@ -247,8 +247,8 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.equal(pullPosts.length,2,'Double click must submit exactly one merge');
     assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must stay in the dialog after a merge');
     await shot('merge-merged');
-    await dialogSays('The task is in Merged. It moves to Done when CI passes.');
-    assert.ok(await evaluate(`!(${button('Move task to Done')})`),'running CI must not offer the move to Done');
+    await dialogSays('The task is in Merged. It will move to Completed when CI passes.');
+    assert.ok(await evaluate(`!(${button('Move task to Completed')})`),'running CI must not offer the move to Completed');
     await press('Escape',27);
     await waitFor(`!${openDialog}&&${detailStatus}==='merged'`);
     await settleTask(title);
@@ -292,7 +292,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
       await navigate(`${workspace}/board`);
       if(mobile)await evaluate("[...document.querySelectorAll('.status-tabs button')].at(-1).click();true");
       await openTask(title);
-      await waitFor(`!!${notice}?.innerText.includes(${JSON.stringify(locale==='en'?'1 new commit is not merged yet.':'มี commit ใหม่ 1 รายการที่ยังไม่ได้ merge')})`);
+      await waitFor(`!!${notice}?.innerText.includes(${JSON.stringify(locale==='en'?'1 new commit has not been merged.':'มี commit ใหม่ 1 รายการที่ยังไม่ได้ merge')})`);
       for(const theme of ['light','dark']) {
         await setTheme(theme);await evaluate(`(${notice}.scrollIntoView({block:'center'}),true)`);await delay(250);
         assert.ok(await evaluate(`${fits}&&${notice}.scrollWidth<=${notice}.clientWidth`),`${name} ${locale} ${theme}: new commits overflow`);
@@ -313,11 +313,11 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await press('Enter',13,'\r');
     await dialogSays('this branch has new commits');
     assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must enter the merge dialog');
-    assert.ok(await evaluate(`!(${button('Delete branch')})&&!(${button('Move task to Done')})`),'unfinished work must not look finished');
+    assert.ok(await evaluate(`!(${button('Delete branch')})&&!(${button('Move task to Completed')})`),'unfinished work must not look finished');
     await delay(250);await shot('merge-again-dialog');
     const posts=pullPosts.length;
     await click('Open pull request');
-    await dialogSays('No conflicts with main.');
+    await dialogSays('There are no conflicts with main.');
     await click('Merge into main');
     await dialogSays('Merged into main.');
     assert.equal(pullPosts.length,posts+2);
@@ -358,7 +358,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await evaluate(`(${target}).click();true`);
     await waitFor(`!!(${danger})`);
     await evaluate(`(()=>{const target=${danger};target.click();target.click();return true})()`);
-    await dialogSays('The branch was deleted on GitHub.');
+    await dialogSays('The branch has been deleted on GitHub.');
     assert.equal(deletePosts.length,1,'Double click must submit exactly one deletion');
     assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must stay in the dialog after a deletion');
     await shot('delete-branch-deleted');
@@ -391,7 +391,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
       await size(width,height,mobile);await setLocale(locale);
       await openPage();
-      assert.ok(await evaluate(`(${cardOf('fix/006-guarded')}).innerText.includes('Protected')&&!!document.getElementById((${guarded}).getAttribute('aria-describedby'))?.innerText&&!(${target}).disabled`),`${name} ${locale}: only the protected branch is blocked, with a reason`);
+      assert.ok(await evaluate(`(${cardOf('fix/006-guarded')}).innerText.includes('${locale==='en'?'Protected':'ได้รับการป้องกัน'}')&&!!document.getElementById((${guarded}).getAttribute('aria-describedby'))?.innerText&&!(${target}).disabled`),`${name} ${locale}: only the protected branch is blocked, with a reason`);
       await evaluate(`(${cardOf('fix/006-guarded')}).scrollIntoView({block:'start'});true`);
       for(const theme of ['light','dark']) {
         await setTheme(theme);await delay(250);
@@ -405,15 +405,15 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     const before=deletePosts.length;
     await evaluate(`(${target}).focus();true`);
     await press('Enter',13,'\r');
-    await dialogSays('All its commits are already in main.');
+    await dialogSays('All of its commits are already in main.');
     await press('Escape',27);
     await waitFor(`!${openDialog}`);
     assert.ok(await evaluate(`document.activeElement===${target}`),'focus must return to the delete button');
     assert.equal(deletePosts.length,before,'Opening the dialog must not delete');
     await evaluate(`(${target}).click();true`);
-    await dialogSays('All its commits are already in main.');
+    await dialogSays('All of its commits are already in main.');
     await evaluate(`(()=>{const target=${openDialog}.querySelector('.danger-button');target.click();target.click();return true})()`);
-    await dialogSays('The branch was deleted on GitHub.');
+    await dialogSays('The branch has been deleted on GitHub.');
     assert.equal(deletePosts.length,before+1,'Double click must submit exactly one deletion');
     await click('Done');
     await waitFor(`!${openDialog}&&(${cardOf('fix/005-page')})?.innerText.includes('Deleted')&&!(${target})`);
@@ -437,15 +437,15 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await checkMotion(`(${recover}).click()`,'.merge-dialog');
     await evaluate(`(${recover}).focus();true`);
     await press('Enter',13,'\r');
-    await dialogSays('This creates the branch on GitHub again');
+    await dialogSays('This will recreate the branch on GitHub');
     await press('Escape',27);
     await waitFor(`!${openDialog}`);
     assert.ok(await evaluate(`document.activeElement===${recover}`),'focus must return to the restore button');
     assert.equal(restorePosts.length,0,'Opening the dialog must not restore');
     await evaluate(`(${recover}).click();true`);
-    await dialogSays('This creates the branch on GitHub again');
+    await dialogSays('This will recreate the branch on GitHub');
     await evaluate(`(()=>{const target=${openDialog}.querySelector('[type=submit]');target.click();target.click();return true})()`);
-    await dialogSays('The branch was restored on GitHub.');
+    await dialogSays('The branch has been restored on GitHub.');
     assert.equal(restorePosts.length,1,'Double click must submit exactly one restore');
     await shot('restore-dialog-done');
     await click('Done');
@@ -498,7 +498,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await fill(field,'fix/003-discard');
     await waitFor(`!(${danger}).disabled`);
     await press('Enter',13,'\r');
-    await dialogSays('The branch was deleted on GitHub.');await dialogSays('Last commit:');
+    await dialogSays('The branch has been deleted on GitHub.');await dialogSays('Last commit:');
     assert.equal(deletePosts.length,before+1);
     assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must stay in the dialog after a deletion');
     await delay(250);await shot('discard-branch-deleted');
@@ -506,11 +506,11 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor(`!${openDialog}&&(${cardOf('fix/003-discard')})?.innerText.includes('Deleted')&&!(${target})`);
     await ahead(0);
     await evaluate(`(${targetOf('fix/004-empty')}).click();true`);
-    await dialogSays('All its commits are already in main.');
+    await dialogSays('All of its commits are already in main.');
     assert.ok(await evaluate(`!${openDialog}.querySelector('${field}')`),'an empty branch needs no typed name');
     await delay(250);await shot('discard-branch-empty');
     await evaluate(`(()=>{const target=${danger};target.click();target.click();return true})()`);
-    await dialogSays('The branch was deleted on GitHub.');
+    await dialogSays('The branch has been deleted on GitHub.');
     assert.equal(deletePosts.length,before+2,'Double click must submit exactly one deletion');
     await click('Done');
     await ahead(1);
@@ -523,7 +523,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
       await evaluate("document.querySelector('#settings-tab-notifications').click();true");
     };
     await openTab();
-    await waitFor("document.body.innerText.includes('Only owners and admins can change these settings.')");
+    await waitFor("document.body.innerText.includes('Only owners and admins may change these settings.')");
     assert.ok(await evaluate("!document.querySelector('#slack-url')"),'a member must not see the channel forms');
     await login('owner');
     await openTab();
@@ -533,10 +533,10 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await fill('#slack-url',hook);
     await evaluate(`${slack}.querySelector('fieldset input').click();true`);
     await click('Save changes',slack);
-    await waitFor(`document.body.innerText.includes('Slack settings saved')`);
+    await waitFor(`document.body.innerText.includes('The Slack settings have been saved')`);
     assert.ok(await evaluate(`document.querySelector('#slack-url').value===''&&!document.documentElement.outerHTML.includes(${JSON.stringify(hook)})`),'the saved URL must not stay in the page');
-    await click('Send test',slack);
-    await waitFor(`document.body.innerText.includes('Test message sent to Slack')`);
+    await click('Send test message',slack);
+    await waitFor(`document.body.innerText.includes('A test message has been sent to Slack')`);
     for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
       await size(width,height,mobile);await setLocale(locale);
       await openTab();
@@ -553,10 +553,10 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor(`!!${slack}&&!!(${button('Remove',slack)})`);
     await checkMotion(button('Remove',slack)+'.click()','.workspace-dialog');
     await click('Remove',slack);
-    await dialogSays('Refline deletes the saved URL');
+    await dialogSays('Refline will delete the saved URL');
     await shot('notifications-remove');
     await click('Remove');
-    await waitFor(`!${openDialog}&&document.body.innerText.includes('Slack removed')&&${slack}.innerText.includes('Not connected')`);
+    await waitFor(`!${openDialog}&&document.body.innerText.includes('Slack has been removed')&&${slack}.innerText.includes('Not connected')`);
     await login('browserdev');
   }
   // An owner moves a manual workspace to GitHub-managed membership: preview, dismiss twice, then apply.
@@ -565,15 +565,15 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     const dialog="document.querySelector('dialog[open]')";
     const open=async()=>{
       await navigate(`${optIn}/members`);
-      await click('Use GitHub for membership');
-      await waitFor(`!!${dialog}&&${dialog}.innerText.includes('Lose access')`);
+      await click('Manage membership with GitHub');
+      await waitFor(`!!${dialog}&&${dialog}.innerText.includes('Will lose access')`);
     };
     await login('owner');
     for(const [name,width,height,mobile] of [['desktop-1280',1280,800,false],['mobile-390',390,844,true],['mobile-360',360,740,true]]) {
       await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
       await navigate(`${optIn}/members`);
-      await waitFor(`!!(${button('Use GitHub for membership')})`);
-      assert.ok(await evaluate(`!!(${button('Use GitHub for membership')})&&!/Syncing members|Members synchronized/.test(document.body.innerText)`),`${name}: a manual workspace offers opt-in and never synchronizes`);
+      await waitFor(`!!(${button('Manage membership with GitHub')})`);
+      assert.ok(await evaluate(`!!(${button('Manage membership with GitHub')})&&!/Synchronizing members|Members have been synchronized/.test(document.body.innerText)`),`${name}: a manual workspace offers opt-in and never synchronizes`);
       assert.ok(await evaluate(fits),`${name}: members page overflows horizontally`);
       await shot(`${name}-members-manual`);
       await open();
@@ -590,7 +590,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
         await waitFor(`!${dialog}`);
       } else {
         await click('Enable GitHub membership');
-        await waitFor(`!${dialog}&&document.body.innerText.includes('Members synchronized.')&&!(${button('Use GitHub for membership')})`);
+        await waitFor(`!${dialog}&&document.body.innerText.includes('Members have been synchronized.')&&!(${button('Manage membership with GitHub')})`);
         assert.ok(await evaluate(`!document.body.innerText.includes('Invite member')`),'Manual invitation controls must disappear after opt-in');
         await shot(`${name}-members-managed`);
       }
@@ -613,7 +613,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await navigate(`${workspace}/board`);
     await openArchive();
     await fill('.search-box input','no such task');
-    await waitFor("document.body.innerText.includes('No archived tasks match')");
+    await waitFor("document.body.innerText.includes('No matching archived tasks')");
     await fill('.search-box input','domain updated');
     await waitFor(`!!${row}`);
     await openTask(title);
@@ -643,7 +643,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     const others=await evaluate("document.querySelectorAll('.archived-row').length")-1;
     await evaluate(`${restore(row)}.focus();true`);
     await press('Enter',13,'\r');
-    await waitFor("/REF-\\d+ restored to /.test(document.querySelector('.toast-region')?.innerText??'')");
+    await waitFor("/REF-\\d+ has been restored to /.test(document.querySelector('.toast-region')?.innerText??'')");
     await waitFor(`!(${titleButton(title)})`);
     await waitFor(others?"document.activeElement?.classList.contains('task-title-button')":"document.activeElement?.id==='tasks-title'");
     await navigate(`${workspace}/board`);
@@ -794,7 +794,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     // The roster was imported moments ago by the HTTP phase, so opening the page needs no button press and the
     // server skips the import quietly. The import itself is covered above, after the opt-in.
     await waitFor('document.body.innerText.includes("browserdev")');
-    assert.ok(await evaluate(`!/Syncing members|Members synchronized/.test(document.body.innerText)&&!(${button('Sync members')})&&!(${button('Try sync again')})`),'a current roster is neither re-imported nor offered a manual sync');
+    assert.ok(await evaluate(`!/Synchronizing members|Members have been synchronized/.test(document.body.innerText)&&!(${button('Sync members')})&&!(${button('Retry synchronization')})`),'a current roster is neither re-imported nor offered a manual sync');
     await login('browserdev');
     await waitFor('!!document.querySelector(".workspace-card")');
     await navigate(`${workspace}/board`);
@@ -811,7 +811,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await click('Create branch');
     await waitFor('document.querySelector("#branch-base")?.value==="main"');
     assert.ok(await evaluate('!document.querySelector("#branch-repository")&&/^Repository: .+[/].+/.test(document.querySelector("#branch-base-help")?.textContent??"")'),'Task must use its bound repository');
-    await click('Generate');
+    await click('Generate name');
     await waitFor('document.querySelector("#branch-name")?.value==="fix/002-login"');
     assert.equal(branchPosts.length,0,'Generation and preview must not submit a branch');
     const confirm=button('Create branch');await waitFor(`!!(${confirm})`);

@@ -68,7 +68,7 @@ Use orange for the base line and status colours for the branch lines and nodes. 
 
 ## App shell and board
 
-The desktop shell has a collapsible sidebar, workspace breadcrumb, topbar, board toolbar, four Kanban columns (To do, In progress, Merged, Done) and a right detail panel. The sidebar contains Overview, My tasks, Project board, Branches, Members, Activity and Settings.
+The desktop shell has a collapsible sidebar, workspace breadcrumb, topbar, board toolbar, four Kanban columns (To do, In progress, Merged, Completed) and a right detail panel. The sidebar contains Overview, My tasks, Project board, Branches, Members, Activity and Settings.
 
 - The desktop sidebar is 204px wide or 56px as a rail. Keep its saved choice when opening another workspace page. At 1280px and above, show task details beside the board. Use the responsive detail dialog below that width, with an explicit full-view action.
 - Reserve the accent for primary actions, the selected item and link arrows. Active navigation, toggles and filters use neutral surfaces.
@@ -78,7 +78,7 @@ The desktop shell has a collapsible sidebar, workspace breadcrumb, topbar, board
 - Group My tasks into Overdue, Today, Upcoming, No due date and Completed. Show counts that cover only loaded pages with a plus sign.
 - Do not show controls or figures that the API cannot back.
 - Keep the topbar above both the board and the detail panel. Place repository context at the left and global task search and theme controls at the right. Put Board/List/Archived, Filter and Sort above the four status columns. The board and its list start with the newest task first, and My Tasks starts with the due date. The Archived view has no Sort, because the task archived last comes first.
-- A card in Merged shows the CI state of the merge commit as text with an icon. Running CI has a spinner and no button. Every other state has a Move to Done button, and running or failed CI asks for confirmation first.
+- A card in Merged shows the CI state of the merge commit as text with an icon. Running CI has a spinner and no button. Every other state has a Move to Completed button, and running or failed CI asks for confirmation first.
 - Place the task title and description above the properties, Branch, Changes and Archive. Keep the detail header and action row visible while the middle scrolls. Changes appears for a single eligible open branch when the branch list is complete.
 - Keep selected task clearly outlined with the brand accent.
 - Task cards show ID, title, task type, priority, branch state/name when relevant and assignees. Use a colored edge and readable text badge for classified tasks. Feature is green, Fix red, Hotfix orange, Refactor purple, Docs blue, Test yellow and Chore gray. Unclassified tasks use the neutral card surface.
