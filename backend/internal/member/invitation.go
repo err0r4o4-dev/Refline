@@ -72,8 +72,9 @@ var (
 	errInviter        = &apperr.Conflict{Code: "invitation_not_authorized", Message: "The person who sent this invitation can no longer grant this role. Ask for a new invitation"}
 	errAccessRequired = &apperr.Conflict{Code: "repository_access_required", Message: "Accept the repository invitations on GitHub first, then try again. If access was not granted, ask for a new invitation"}
 	errRepoConnected  = &apperr.Conflict{Code: "repository_unavailable", Message: "A selected repository is not connected"}
-	errIdentity       = &apperr.Conflict{Code: "github_identity_changed", Message: "This GitHub username now belongs to a different account"}
-	errRepoAdmin      = &apperr.Conflict{Code: "repository_admin_required", Message: "You need admin access on GitHub to every selected repository"}
+	errIdentity            = &apperr.Conflict{Code: "github_identity_changed", Message: "This GitHub username now belongs to a different account"}
+	errRepoAdmin           = &apperr.Conflict{Code: "repository_admin_required", Message: "You need admin access on GitHub to every selected repository"}
+	errGitHubAccessRemains = &apperr.Conflict{Code: "github_access_remains", Message: "This user still has repository access through a GitHub organization or team. Remove their access on GitHub first"}
 )
 
 func (input CreateInput) validate() error {
@@ -202,9 +203,6 @@ func (s *Service) Create(ctx context.Context, actor, workspaceID, key uuid.UUID,
 	if !canInvite(actorRole, input.Role) {
 		return Invitation{}, apperr.ErrForbidden
 	}
-	if err := requireManualMembership(ctx, s.queries, workspaceID); err != nil {
-		return Invitation{}, err
-	}
 	if id, found, err := s.replay(ctx, s.queries, actor, workspaceID, key, input); err != nil || found {
 		if err != nil {
 			return Invitation{}, err
@@ -236,9 +234,6 @@ func (s *Service) Create(ctx context.Context, actor, workspaceID, key uuid.UUID,
 		}
 		if !canInvite(actorRole, input.Role) {
 			return apperr.ErrForbidden
-		}
-		if err := requireManualMembership(ctx, q, workspaceID); err != nil {
-			return err
 		}
 		if existing, found, err := s.replay(ctx, q, actor, workspaceID, key, input); err != nil || found {
 			id = existing
@@ -272,7 +267,76 @@ func (s *Service) Create(ctx context.Context, actor, workspaceID, key uuid.UUID,
 		return Invitation{}, err
 	}
 	s.apply(ctx, actor, token, id)
+	s.settleIfGranted(ctx, workspaceID, id)
 	return s.finished(ctx, id)
+}
+
+// settleIfGranted immediately activates an invited member in a GitHub-managed workspace when GitHub already granted
+// all requested repository permissions without requiring acceptance of a GitHub repository invitation.
+func (s *Service) settleIfGranted(ctx context.Context, workspaceID, id uuid.UUID) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordReserve/2)
+	defer cancel()
+	managed, err := s.queries.IsGitHubManaged(ctx, workspaceID)
+	if err != nil || !managed {
+		return
+	}
+	rows, err := s.queries.ListInvitationRepositories(ctx, []uuid.UUID{id})
+	if err != nil || len(rows) == 0 {
+		return
+	}
+	for _, row := range rows {
+		if row.State != "granted" || !row.Usable {
+			return
+		}
+	}
+	settled := false
+	err = s.locked(ctx, workspaceID, func(q *sqlc.Queries) error {
+		managed, err := q.IsGitHubManaged(ctx, workspaceID)
+		if err != nil || !managed {
+			return err
+		}
+		current, err := q.LockInvitation(ctx, id)
+		if err != nil || current.Status != "pending" {
+			return err
+		}
+		inviterRole, err := role(ctx, q, current.WorkspaceID, current.InvitedBy)
+		if err != nil || !canInvite(inviterRole, current.Role) {
+			return nil
+		}
+		currentRows, err := q.ListInvitationRepositories(ctx, []uuid.UUID{id})
+		if err != nil || len(currentRows) == 0 {
+			return err
+		}
+		for _, row := range currentRows {
+			if row.State != "granted" || !row.Usable {
+				return nil
+			}
+		}
+		newID, err := uuid.NewV7()
+		if err != nil {
+			return err
+		}
+		userID, err := q.EnsureInvitedUser(ctx, sqlc.EnsureInvitedUserParams{ID: newID, GithubID: current.GithubUserID, Username: current.GithubUsername})
+		if err != nil {
+			return err
+		}
+		added, err := q.UpsertInvitedMember(ctx, sqlc.UpsertInvitedMemberParams{WorkspaceID: current.WorkspaceID, UserID: userID, Role: current.Role})
+		if err != nil || added == 0 {
+			return err
+		}
+		if err := q.SetInvitationStatus(ctx, sqlc.SetInvitationStatusParams{ID: id, Status: "accepted"}); err != nil {
+			return err
+		}
+		if err := q.BumpMembershipEpoch(ctx, []uuid.UUID{current.WorkspaceID}); err != nil {
+			return err
+		}
+		settled = true
+		return activity.Record(ctx, q, activity.Entry{Workspace: current.WorkspaceID, Actor: userID, Action: "member.joined", ResourceType: "member", Resource: userID,
+			Outcome: "success", Metadata: map[string]string{"username": current.GithubUsername, "role": current.Role}})
+	})
+	if err == nil && settled {
+		s.notifyWorkspaceChanged(workspaceID)
+	}
 }
 
 // finished reads the recorded state even when provider work used up the request deadline.
@@ -312,6 +376,7 @@ func (s *Service) resume(ctx context.Context, actor, id uuid.UUID) (Invitation, 
 		return Invitation{}, err
 	}
 	s.apply(ctx, actor, token, id)
+	s.settleIfGranted(ctx, invitation.WorkspaceID, id)
 	return s.finished(ctx, id)
 }
 
@@ -713,9 +778,6 @@ func (s *Service) Accept(ctx context.Context, actor uuid.UUID, githubID int64, i
 	if err != nil {
 		return Member{}, err
 	}
-	if err := requireManualMembership(ctx, s.queries, invitation.WorkspaceID); err != nil {
-		return Member{}, err
-	}
 	if invitation.Status == "accepted" {
 		// A repeated request after a lost response returns the membership while it still exists.
 		member, err := getMember(ctx, s.queries, invitation.WorkspaceID, actor)
@@ -754,9 +816,6 @@ func (s *Service) Accept(ctx context.Context, actor uuid.UUID, githubID int64, i
 	}
 	var result Member
 	err = s.locked(ctx, invitation.WorkspaceID, func(q *sqlc.Queries) error {
-		if err := requireManualMembership(ctx, q, invitation.WorkspaceID); err != nil {
-			return err
-		}
 		current, err := q.LockInvitation(ctx, id)
 		if err != nil {
 			return err
@@ -798,6 +857,9 @@ func (s *Service) Accept(ctx context.Context, actor uuid.UUID, githubID int64, i
 		if err := q.SetInvitationStatus(ctx, sqlc.SetInvitationStatusParams{ID: id, Status: "accepted"}); err != nil {
 			return err
 		}
+		if err := q.BumpMembershipEpoch(ctx, []uuid.UUID{current.WorkspaceID}); err != nil {
+			return err
+		}
 		if err := activity.Record(ctx, q, activity.Entry{Workspace: current.WorkspaceID, Actor: actor, Action: "member.joined", ResourceType: "member", Resource: actor,
 			Outcome: "success", Metadata: map[string]string{"username": current.GithubUsername, "role": current.Role}}); err != nil {
 			return err
@@ -805,5 +867,8 @@ func (s *Service) Accept(ctx context.Context, actor uuid.UUID, githubID int64, i
 		result, err = getMember(ctx, q, current.WorkspaceID, actor)
 		return err
 	})
+	if err == nil {
+		s.notifyWorkspaceChanged(invitation.WorkspaceID)
+	}
 	return result, err
 }

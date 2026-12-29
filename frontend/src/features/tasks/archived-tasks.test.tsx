@@ -19,19 +19,24 @@ const stored=(id:string,number:number,more:Partial<Task>={})=>({...active,id,dis
 let listGate:Promise<void>|undefined;
 let archived:Task[],incomplete:boolean,narrow:boolean;
 let answer:(id:string)=>Response|Promise<Response>;
+let answerDelete:(id:string)=>Response|Promise<Response>;
 const calls=(match:RegExp,method='GET')=>vi.mocked(fetch).mock.calls.filter(([url,options])=>match.test(String(url))&&(options?.method??'GET')===method);
 const lists=()=>calls(/workspaces\/workspace\/tasks\?/).map(([url])=>new URL(String(url),'http://x').searchParams);
 const restores=()=>calls(/\/restore$/,'POST');
+const deletions=()=>calls(/\/delete$/,'POST');
 
 beforeEach(()=>{
   archived=[stored('a',3,{status:'done'}),stored('b',1),stored('c',2,{status:'in_progress'})];incomplete=false;narrow=false;listGate=undefined;
   answer=id=>{const task=archived.find(item=>item.id===id)!;archived=archived.filter(item=>item.id!==id);return Response.json({...task,archived_at:null,version:task.version+1});};
+  answerDelete=id=>{archived=archived.filter(item=>item.id!==id);return new Response(null,{status:204});};
   vi.stubGlobal('matchMedia',()=>({matches:narrow,addEventListener:vi.fn(),removeEventListener:vi.fn()}));
   Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,value:function(this:HTMLDialogElement){this.open=true;}});
   Object.defineProperty(HTMLDialogElement.prototype,'close',{configurable:true,value:function(this:HTMLDialogElement){this.open=false;}});
   vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,options?:RequestInit)=>{
     const url=new URL(String(input),'http://x'),restored=/tasks\/(\w+)\/restore$/.exec(url.pathname);
     if(restored&&options?.method==='POST')return await answer(restored[1]);
+    const removed=/tasks\/(\w+)\/delete$/.exec(url.pathname);
+    if(removed&&options?.method==='POST')return await answerDelete(removed[1]);
     if(url.pathname.endsWith('/workspace/tasks'))await listGate;
     if(url.pathname.endsWith('/workspace/tasks'))return Response.json({items:url.searchParams.get('archived')==='true'?archived:[active],next_cursor:null,incomplete});
     return Response.json({items:url.pathname.endsWith('/repositories')?[repo]:[],next_cursor:null});
@@ -55,7 +60,7 @@ async function openArchive(options?:Options){
   await screen.findByRole('button',{name:/^Open REF-003/});
 }
 
-it('offers the archive on the board only and requests it with the current filters',async()=>{
+it('offers the archive on the board and requests it with the current filters',async()=>{
   show({filters:{q:'login',priority:'high'}});
   await screen.findByRole('button',{name:/^Open REF-009/});
   expect(screen.getByRole('button',{name:'Archived'}).getAttribute('aria-pressed')).toBe('false');
@@ -68,8 +73,29 @@ it('offers the archive on the board only and requests it with the current filter
   press('Board');
   await screen.findByRole('button',{name:/^Open REF-009/});
   expect(screen.queryByRole('button',{name:/^Open REF-003/})).toBeNull();
-  cleanup();show({mine:true});
-  expect(screen.queryByRole('button',{name:'Archived'})).toBeNull();
+});
+
+it('shows the archived tasks of the user in My Tasks, also the completed ones',async()=>{
+  show({mine:true});
+  await screen.findByRole('button',{name:/^Open REF-009/});
+  expect(screen.queryByRole('button',{name:'Board'})).toBeNull();
+  expect(screen.getByRole('button',{name:'List'}).getAttribute('aria-pressed')).toBe('true');
+  press('Archived');
+  await screen.findByRole('button',{name:/^Open REF-003/});
+  expect(within(opener('REF-003').closest('li')!).getByText('Completed')).toBeTruthy();
+  expect(Object.fromEntries(lists().at(-1)!)).toMatchObject({archived:'true',assigned_to_me:'true'});
+  press('Restore REF-003');
+  expect(await screen.findByText('REF-003 has been restored to Completed')).toBeTruthy();
+  press('List');
+  await screen.findByRole('button',{name:/^Open REF-009/});
+});
+
+it.each([['no message above completed tasks',[stored('a',3,{status:'done'})],null],['the archive message when it is empty',[],'No matching archived tasks. Archived tasks will appear here.']])('shows %s in the archive of My Tasks',async(_,items,message)=>{
+  archived=items;
+  show({mine:true});
+  press('Archived');
+  if(message)expect(await screen.findByText(message)).toBeTruthy();
+  else{await screen.findByRole('button',{name:/^Open REF-003/});expect(screen.queryByRole('heading',{name:'No tasks found'})).toBeNull();}
 });
 
 it('keeps the order of the API and hides the sort control',async()=>{
@@ -273,4 +299,85 @@ it('shows the archive and its activity in Thai',async()=>{
   const item={id:'1',action:'task.restored',resource_type:'task',outcome:'success',metadata:{},actor_id:'x',created_at:'2026-12-20T12:00:00Z'} as unknown as Activity;
   render(<LocaleProvider initial="th"><ActivityItem item={item} members={[]}/></LocaleProvider>);
   expect(screen.getByText('กู้คืนงานจากคลัง')).toBeTruthy();
+});
+
+const confirmation=()=>within(screen.getByRole('dialog',{name:'Delete task permanently'}));
+
+it.each(['owner','admin'] as const)('deletes a task for an %s only after a confirmation',async role=>{
+  await openArchive({role});
+  press('Delete REF-003 permanently');
+  expect(confirmation().getByText(/REF-003.*cannot be undone/)).toBeTruthy();
+  fireEvent.click(confirmation().getByRole('button',{name:'Cancel'}));
+  expect(screen.queryByRole('dialog')).toBeNull();expect(deletions()).toHaveLength(0);
+  const button=screen.getByRole('button',{name:'Delete REF-003 permanently'});button.focus();fireEvent.click(button);
+  fireEvent.click(confirmation().getByRole('button',{name:'Delete permanently'}));
+  expect(await screen.findByText('REF-003 has been permanently deleted')).toBeTruthy();
+  expect(deletions()).toHaveLength(1);
+  const [url,options]=deletions()[0];
+  expect(String(url)).toMatch(/tasks\/a\/delete$/);
+  expect(JSON.parse(String(options?.body))).toEqual({version:4});
+  expect(new Headers(options?.headers).get('X-CSRF-Token')).toBe('csrf');
+  await waitFor(()=>expect(document.activeElement).toBe(opener('REF-001')));
+  await waitFor(()=>expect(screen.queryByRole('button',{name:/^Open REF-003/})).toBeNull());
+});
+
+it.each(['member','viewer'] as const)('offers no deletion to a %s',async role=>{
+  await openArchive({role});
+  fireEvent.click(opener('REF-003'));
+  expect(details()).toBeTruthy();
+  expect(screen.queryByRole('button',{name:/^Delete/})).toBeNull();
+});
+
+it('offers no deletion for active tasks or an inactive repository',async()=>{
+  archived=[stored('a',3,{repository_state:'disconnected'})];
+  show({role:'owner'});
+  fireEvent.click(await screen.findByRole('button',{name:/^Open REF-009/}));
+  expect(screen.queryByRole('button',{name:/^Delete/})).toBeNull();
+  press('Archived');
+  fireEvent.click(await screen.findByRole('button',{name:/^Open REF-003/}));
+  expect(screen.queryByRole('button',{name:/^Delete/})).toBeNull();
+});
+
+it.each([['wide',false],['narrow',true]])('deletes from the details on a %s screen in My Tasks',async(_,small)=>{
+  narrow=small;
+  await openArchive({role:'owner',mine:true});
+  fireEvent.click(opener('REF-003'));
+  fireEvent.click(within(details()!).getByRole('button',{name:'Delete REF-003 permanently'}));
+  fireEvent.click(confirmation().getByRole('button',{name:'Delete permanently'}));
+  await waitFor(()=>expect(screen.queryByRole('button',{name:/^Open REF-003/})).toBeNull());
+  expect(details()).toBeNull();
+  await waitFor(()=>expect(document.activeElement).toBe(opener('REF-001')));
+});
+
+it.each([[409,'version_conflict'],[404,'not_found']])('refreshes the list when the task changed first (%i)',async(status,code)=>{
+  answerDelete=id=>{archived=archived.filter(item=>item.id!==id);return Response.json({code,message:'x'},{status});};
+  await openArchive({role:'owner'});
+  press('Delete REF-003 permanently');
+  fireEvent.click(confirmation().getByRole('button',{name:'Delete permanently'}));
+  expect(await screen.findByText('The task has changed. Please review the updated list before deleting it.')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await waitFor(()=>expect(screen.queryByRole('button',{name:/^Open REF-003/})).toBeNull());
+});
+
+it('keeps the confirmation open with the error when a deletion fails',async()=>{
+  answerDelete=()=>Response.json({code:'internal',message:'An error occurred. Please try again.'},{status:500});
+  await openArchive({role:'owner'});
+  press('Delete REF-003 permanently');
+  fireEvent.click(confirmation().getByRole('button',{name:'Delete permanently'}));
+  expect((await confirmation().findByRole('alert')).textContent).toContain('An error occurred');
+  fireEvent.click(confirmation().getByRole('button',{name:'Cancel'}));
+  expect(opener('REF-003')).toBeTruthy();
+  press('Delete REF-001 permanently');
+  expect(confirmation().queryByRole('alert')).toBeNull();
+});
+
+it('names a deletion in Activity and in the archive in Thai',async()=>{
+  show({role:'owner',locale:'th'});
+  press('คลังงาน');
+  fireEvent.click(await screen.findByRole('button',{name:'ลบ REF-003 ถาวร'}));
+  expect(screen.getByRole('dialog',{name:'ลบงานถาวร'}).textContent).toContain('ไม่สามารถกู้คืนได้');
+  cleanup();
+  const item={id:'1',action:'task.deleted',resource_type:'task',outcome:'success',metadata:{},actor_id:'x',created_at:'2026-12-20T12:00:00Z'} as unknown as Activity;
+  render(<LocaleProvider initial="th"><ActivityItem item={item} members={[]}/></LocaleProvider>);
+  expect(screen.getByText('ลบงานถาวร')).toBeTruthy();
 });

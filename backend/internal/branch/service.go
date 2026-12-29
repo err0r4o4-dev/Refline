@@ -154,13 +154,13 @@ func notFound(err error) error {
 func writeRole(role string) bool { return role == "owner" || role == "admin" || role == "member" }
 
 // lockContext rechecks the task and repository proofs under the same lock order as task writes.
-func lockContext(ctx context.Context, q *sqlc.Queries, actor uuid.UUID, original sqlc.Task, proofs map[uuid.UUID]repository.Proof) (string, error) {
+func lockContext(ctx context.Context, q *sqlc.Queries, actor uuid.UUID, original sqlc.Task, proofs map[uuid.UUID]repository.Proof) (sqlc.LockAccessibleWorkspaceRow, error) {
 	space, err := q.LockAccessibleWorkspace(ctx, sqlc.LockAccessibleWorkspaceParams{WorkspaceID: original.WorkspaceID, ActorID: actor})
 	if err != nil {
-		return "", notFound(err)
+		return space, notFound(err)
 	}
 	if !writeRole(space.Role) {
-		return "", apperr.ErrForbidden
+		return space, apperr.ErrForbidden
 	}
 	ids := make([]uuid.UUID, 0, len(proofs))
 	for id := range proofs {
@@ -170,23 +170,23 @@ func lockContext(ctx context.Context, q *sqlc.Queries, actor uuid.UUID, original
 	for _, id := range ids {
 		current, err := q.LockTaskRepository(ctx, sqlc.LockTaskRepositoryParams{WorkspaceID: original.WorkspaceID, ID: id})
 		if err != nil {
-			return "", notFound(err)
+			return space, notFound(err)
 		}
 		if current.GithubInstallationID != proofs[id].Installation {
-			return "", apperr.ErrNotFound
+			return space, apperr.ErrNotFound
 		}
 		if current.State != "active" || current.State != proofs[id].State {
-			return "", repository.ErrStateChanged
+			return space, repository.ErrStateChanged
 		}
 	}
 	current, err := q.GetWorkspaceTask(ctx, sqlc.GetWorkspaceTaskParams{WorkspaceID: original.WorkspaceID, ID: original.ID})
 	if err != nil {
-		return "", notFound(err)
+		return space, notFound(err)
 	}
 	if current.Version != original.Version || current.RepositoryID != original.RepositoryID || current.ArchivedAt.Valid {
-		return "", errChanged
+		return space, errChanged
 	}
-	return space.BranchTemplate, nil
+	return space, nil
 }
 
 func (s *Service) Suggest(ctx context.Context, actor, taskID uuid.UUID, input Input) (Suggestion, error) {
@@ -225,7 +225,7 @@ func (s *Service) Suggest(ctx context.Context, actor, taskID uuid.UUID, input In
 	if err != nil {
 		return Suggestion{}, err
 	}
-	template, usedNames, err := s.reserve(ctx, actor, row, proofs, requestID)
+	naming, usedNames, err := s.reserve(ctx, actor, row, proofs, requestID)
 	if err != nil {
 		return Suggestion{}, err
 	}
@@ -236,22 +236,43 @@ func (s *Service) Suggest(ctx context.Context, actor, taskID uuid.UUID, input In
 		TaskNumber:  row.TaskNumber,
 		Type:        input.Type,
 		Priority:    row.Priority,
-		Template:    template,
+		Template:    workspace.ProposalTemplate,
 		AvoidNames:  avoidNames,
 	}
-	name, providerErr := s.provider.Suggest(ctx, aiInput)
+	for _, used := range slices.Concat(input.ExcludeNames, usedNames) {
+		avoidSet[strings.ToLower(naming.Strip(used))] = struct{}{}
+	}
+	// The model proposes a type and slug. It may repeat the task number, so remove that before the template adds it.
+	propose := func(request ai.Input) (proposal, name string, err error) {
+		reply, err := s.provider.Suggest(ctx, request)
+		if err != nil {
+			return "", "", err
+		}
+		proposal = naming.Strip(reply)
+		if workspace.ValidateBranchName(workspace.ProposalTemplate, input.Type, row.TaskNumber, proposal) != nil {
+			return "", "", ai.ErrInvalidResponse
+		}
+		kind, slug, _ := strings.Cut(proposal, "/")
+		name = naming.Render(kind, slug)
+		if workspace.ValidateTaskBranchName(naming.DisplayID(), name) != nil {
+			return "", "", ai.ErrInvalidResponse
+		}
+		return proposal, name, nil
+	}
+	avoided := func(proposal, name string) bool {
+		return isAvoidedName(proposal, avoidSet) || isAvoidedName(name, avoidSet)
+	}
+	proposal, name, providerErr := propose(aiInput)
 	if providerErr == nil {
-		if workspace.ValidateBranchName(template, input.Type, row.TaskNumber, name) != nil {
-			providerErr = ai.ErrInvalidResponse
-		} else if isAvoidedName(name, avoidSet) {
+		if avoided(proposal, name) {
 			if ctx.Err() != nil {
 				providerErr = ai.ErrInvalidResponse
 			} else {
 				retryInput := aiInput
-				retryInput.AvoidNames = prependUnique(name, avoidNames, maxAvoidNames)
+				retryInput.AvoidNames = prependUnique(proposal, avoidNames, maxAvoidNames)
 				retryInput.Retry = true
-				name, providerErr = s.provider.Suggest(ctx, retryInput)
-				if providerErr == nil && (workspace.ValidateBranchName(template, input.Type, row.TaskNumber, name) != nil || isAvoidedName(name, avoidSet)) {
+				proposal, name, providerErr = propose(retryInput)
+				if providerErr == nil && avoided(proposal, name) {
 					providerErr = ai.ErrInvalidResponse
 				}
 			}
@@ -280,7 +301,7 @@ func (s *Service) Suggest(ctx context.Context, actor, taskID uuid.UUID, input In
 		}
 		return Suggestion{}, providerErr
 	}
-	result, err := s.save(finishCtx, actor, row, proofs, requestID, template, input, name)
+	result, err := s.save(finishCtx, actor, row, proofs, requestID, naming.Template, input, name)
 	if err != nil {
 		// If the save transaction did not commit, retain a failed reservation; a committed success is unaffected.
 		_, finishErr := s.q.FinishAIRequest(finishCtx, sqlc.FinishAIRequestParams{ID: requestID, WorkspaceID: row.WorkspaceID, Status: "failed"})
@@ -291,48 +312,52 @@ func (s *Service) Suggest(ctx context.Context, actor, taskID uuid.UUID, input In
 	return result, err
 }
 
-func (s *Service) reserve(ctx context.Context, actor uuid.UUID, row sqlc.Task, proofs map[uuid.UUID]repository.Proof, requestID uuid.UUID) (string, []string, error) {
+func (s *Service) reserve(ctx context.Context, actor uuid.UUID, row sqlc.Task, proofs map[uuid.UUID]repository.Proof, requestID uuid.UUID) (workspace.TaskNaming, []string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return "", nil, err
+		return workspace.TaskNaming{}, nil, err
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
-	template, err := lockContext(ctx, q, actor, row, proofs)
+	space, err := lockContext(ctx, q, actor, row, proofs)
 	if err != nil {
-		return "", nil, err
+		return workspace.TaskNaming{}, nil, err
 	}
-	if workspace.ValidateNamingTemplate(template) != nil {
-		return "", nil, &apperr.Conflict{Code: "invalid_naming_template", Message: "Update the workspace branch naming template before generating a name"}
+	if workspace.ValidateNamingTemplate(space.BranchTemplate) != nil {
+		return workspace.TaskNaming{}, nil, &apperr.Conflict{Code: "invalid_naming_template", Message: "Update the workspace branch naming template before generating a name"}
 	}
 	if s.globalDailyLimit > 0 {
 		// Separate statements acquire the lock before reading the current committed count.
 		if err := q.LockGlobalAIQuota(ctx); err != nil {
-			return "", nil, err
+			return workspace.TaskNaming{}, nil, err
 		}
 		if err := q.ExpireAIReservations(ctx); err != nil {
-			return "", nil, err
+			return workspace.TaskNaming{}, nil, err
 		}
 		allowed, err := q.CheckGlobalAIQuota(ctx, sqlc.CheckGlobalAIQuotaParams{GlobalLimit: s.globalDailyLimit, ActorID: actor, TaskID: row.ID})
 		if err != nil {
-			return "", nil, err
+			return workspace.TaskNaming{}, nil, err
 		}
 		if !allowed.Valid || !allowed.Bool {
-			return "", nil, ErrQuota
+			return workspace.TaskNaming{}, nil, ErrQuota
 		}
 	}
 	count, err := q.ReserveAIRequest(ctx, sqlc.ReserveAIRequestParams{ID: requestID, WorkspaceID: row.WorkspaceID, TaskID: row.ID, ActorID: actor, Model: s.model, DailyLimit: s.dailyLimit})
 	if err != nil {
-		return "", nil, err
+		return workspace.TaskNaming{}, nil, err
 	}
 	if count == 0 {
-		return "", nil, ErrQuota
+		return workspace.TaskNaming{}, nil, ErrQuota
 	}
 	usedNames, err := q.ListTaskUsedBranchNames(ctx, sqlc.ListTaskUsedBranchNamesParams{WorkspaceID: row.WorkspaceID, TaskID: row.ID})
 	if err != nil {
-		return "", nil, err
+		return workspace.TaskNaming{}, nil, err
 	}
-	return template, usedNames, tx.Commit(ctx)
+	naming, err := taskNaming(ctx, q, row, space.TaskPrefix, space.BranchTemplate)
+	if err != nil {
+		return workspace.TaskNaming{}, nil, err
+	}
+	return naming, usedNames, tx.Commit(ctx)
 }
 
 func (s *Service) save(ctx context.Context, actor uuid.UUID, row sqlc.Task, proofs map[uuid.UUID]repository.Proof, requestID uuid.UUID, template string, input Input, name string) (Suggestion, error) {
@@ -342,11 +367,11 @@ func (s *Service) save(ctx context.Context, actor uuid.UUID, row sqlc.Task, proo
 	}
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
-	currentTemplate, err := lockContext(ctx, q, actor, row, proofs)
+	space, err := lockContext(ctx, q, actor, row, proofs)
 	if err != nil {
 		return Suggestion{}, err
 	}
-	if currentTemplate != template {
+	if space.BranchTemplate != template {
 		return Suggestion{}, errChanged
 	}
 	id, err := uuid.NewV7()

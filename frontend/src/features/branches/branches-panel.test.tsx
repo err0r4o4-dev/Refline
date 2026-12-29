@@ -9,7 +9,7 @@ import { BranchesPanel } from './branches-panel';
 const head='1'.repeat(40);
 const repository={id:'repo',workspace_id:'space',owner_name:'acme',repo_name:'api',default_branch:'main',state:'active',html_url:'https://github.com/acme/api'} as Repository;
 const profile={user:{id:'user',username:'title'},csrf_token:'csrf'} as Profile;
-const base:BranchOperation={id:'free',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,has_commits:true,html_url:null,error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,restorable_sha:null,task_archived:false,
+const base:BranchOperation={id:'free',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:head,branch_name:'fix/024-login',status:'created',remote_sha:head,has_commits:true,merged_at:null,html_url:null,error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',deleted_at:null,restorable_sha:null,task_archived:false,
   pull_request:{number:7,state:'merged',head_sha:head,html_url:'https://github.com/acme/api/pull/7',merged_at:'2026-12-21T00:00:00Z',merged_by:'user'}};
 const locked:BranchOperation={...base,id:'locked',branch_name:'release/2'};
 let deleted:boolean;

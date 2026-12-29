@@ -135,3 +135,45 @@ it('shows the failure and a retry that always synchronizes', async () => {
   expect(panel.syncs()).toEqual([{ method: 'POST', path: `${syncPath}?if_stale=true` }, { method: 'POST', path: syncPath }]);
   expect(screen.queryByRole('button', { name: 'Retry synchronization' })).toBeNull();
 });
+
+it('lets an owner invite, change roles and remove members in a GitHub-managed workspace', async () => {
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function(this: HTMLDialogElement) { this.setAttribute('open', ''); } });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function(this: HTMLDialogElement) { this.removeAttribute('open'); } });
+  try {
+    const ownerUser = { id: '019abc00-0000-7000-8000-000000000001', github_id: '123', username: 'owner', avatar_url: null };
+    const devUser = { id: '019abc00-0000-7000-8000-000000000009', github_id: '456', username: 'dev', avatar_url: null };
+    const items: Member[] = [
+      { workspace_id: workspaceId, role: 'owner', user: ownerUser, joined_at: '2026-12-20T00:00:00Z', has_signed_in: true },
+      { workspace_id: workspaceId, role: 'member', user: devUser, joined_at: '2026-12-20T00:00:00Z', has_signed_in: true },
+    ];
+    const mutations: { method: string; path: string; body: string | null }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (path: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(path);
+      const method = init?.method ?? 'GET';
+      if (url.includes('/members/sync')) return Response.json({ synced: true, skipped: true });
+      if (method === 'PATCH' && url.endsWith(`/members/${devUser.id}`)) {
+        mutations.push({ method, path: url, body: init?.body ? String(init.body) : null });
+        return Response.json({ ...items[1], role: 'admin' });
+      }
+      if (method === 'DELETE' && url.endsWith(`/members/${devUser.id}`)) {
+        mutations.push({ method, path: url, body: null });
+        return new Response(null, { status: 204 });
+      }
+      return Response.json({ items: url.endsWith('/members') ? items : [], next_cursor: null });
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<QueryClientProvider client={client}><MembersPanel workspaceId={workspaceId} role="owner" githubManaged profile={{ user: ownerUser, csrf_token: 'fixture-csrf', theme: 'system' }} onProfile={vi.fn()}/></QueryClientProvider>);
+    expect(await screen.findByRole('button', { name: 'Invite member' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Invitations' })).toBeTruthy();
+    const roleSelect = await screen.findByLabelText('Role of dev');
+    fireEvent.change(roleSelect, { target: { value: 'admin' } });
+    await waitFor(() => expect(mutations).toContainEqual({ method: 'PATCH', path: `/api/v1/workspaces/${workspaceId}/members/${devUser.id}`, body: JSON.stringify({ role: 'admin' }) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove dev' }));
+    expect(await screen.findByText(/removed as a collaborator from the connected GitHub repositories/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(mutations).toContainEqual({ method: 'DELETE', path: `/api/v1/workspaces/${workspaceId}/members/${devUser.id}`, body: null }));
+  } finally {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+  }
+});

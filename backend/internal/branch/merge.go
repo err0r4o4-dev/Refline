@@ -436,6 +436,7 @@ type outcome struct {
 	mergedBy     uuid.UUID // Set when this service performed the merge itself.
 	// deletedSHA is set only by the request that deleted the branch. A deletion confirmed later can have missed a push.
 	deletedSHA string
+	landed     bool // Set when a deletion after a merge without a pull request lost no commits.
 }
 
 // record stores the pull request, the action's result and their activity in one transaction.
@@ -486,7 +487,7 @@ func (s *MergeService) record(ctx context.Context, b *subject, action *sqlc.Bran
 		err = b.recordActivity(ctx, q, finished.RequestedBy, "branch.merge_failed", "failure", 0)
 	case finished.Kind == "delete" && finished.Status == "succeeded":
 		name := "branch.deleted"
-		if !finished.PullRequestID.Valid {
+		if !finished.PullRequestID.Valid && !o.landed {
 			name = "branch.deleted_unmerged"
 		}
 		if b.row, err = q.MarkBranchDeleted(ctx, sqlc.MarkBranchDeletedParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID, DeletedSha: nullableText(o.deletedSHA)}); err == nil {

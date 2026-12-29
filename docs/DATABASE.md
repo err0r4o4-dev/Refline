@@ -37,7 +37,7 @@ All entity `id` fields below are UUID v7 primary keys unless noted. Tenant table
 | sessions | id, user_id, token_hash, expires_at, last_seen_at, revoked_at, created_at | Unique token hash; store hash of opaque token; expiry/revocation checked on every request. Absolute lifetime 7 days and idle timeout 24 hours. |
 | oauth_states | state_hash, browser_hash, return_path, expires_at | Short-lived one-time OAuth state keyed by token hash and bound to the initiating browser. Consumed atomically before exchanging the authorization code. `return_path` is `/workspaces`, or a board or My Tasks path of at most 2,048 characters (migration `00019_sign_in_destination.sql`). The down migration deletes pending sign-ins with another path. |
 | workspaces | id, name, slug, task_prefix, next_task_number, branch_template, created_at, updated_at, archived_at | Unique slug; next task number positive; use an owner membership as the authoritative owner role. |
-| workspace_members | workspace_id, user_id, role, joined_at, removed_at | PK (workspace_id, user_id); exactly one active owner per workspace in MVP; keep removed membership for historical references. |
+| workspace_members | workspace_id, user_id, role, role_customized, joined_at, removed_at | PK (workspace_id, user_id); exactly one active owner per workspace in MVP (`role_customized` is always false for `owner`); customized non-owner roles persist across GitHub synchronizations until removal; keep removed membership for historical references. |
 | github_installations | id, workspace_id, github_installation_id bigint, state, created_at, updated_at | Unique (workspace_id, github_installation_id); sharing an installation never grants cross-workspace authorization. |
 | repositories | id, workspace_id, installation_id, github_repo_id bigint, owner_name, repo_name, default_branch, state, created_at, updated_at | Unique (workspace_id, github_repo_id); installation must belong to the same workspace. |
 | workspace_repository_bindings | workspace_id, github_repo_id | One permanent binding per workspace; deferred foreign key to an existing repository identity. |
@@ -46,7 +46,7 @@ All entity `id` fields below are UUID v7 primary keys unless noted. Tenant table
 | tasks | id, workspace_id, repository_id, task_number bigint, title, description, status, priority, task_type, due_date, position, version, created_by, created_at, updated_at, archived_at | Unique (workspace_id, task_number); primary repo in workspace; version optimistic concurrency. Position is a bigint sort key scoped to board/status. Task type is constrained to the supported branch types and remains nullable for legacy tasks. |
 | task_assignees | workspace_id, task_id, user_id, assigned_at | Composite PK (task_id, user_id); same-workspace active membership required when assigning. |
 | branch_suggestions | id, workspace_id, task_id, repository_id, base_branch, branch_name, model, created_by, created_at | Validated suggested name; no raw AI response or credentials. Repository is in task workspace. |
-| branches | id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at, created_at, updated_at | Unique (repository_id, branch_name) among branches that are not deleted or that are being restored; unique (workspace_id, idempotency_key); evidence of remote result and safe error code. |
+| branches | id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at, merged_at, work_sha, created_at, updated_at | Unique (repository_id, branch_name) among branches that are not deleted or that are being restored; unique (workspace_id, idempotency_key); evidence of remote result and safe error code. |
 | activity_logs | id, workspace_id, actor_id nullable, action, resource_type, resource_id, outcome, metadata jsonb, created_at | Append-only application records; actor may be null for verified system events; redacted allowlisted metadata. |
 | ai_requests | id, workspace_id, task_id, actor_id, model, quota_date, status, started_at, completed_at | Durable quota reservation and safe outcome (reserved, success, failed, unknown). Enforce workspace/day limits with a transaction-locked counter or equivalent atomic reservation. No prompt/credential storage. |
 | github_webhook_deliveries | id, delivery_id, event_type, status, received_at, processed_at | Unique delivery_id; persist verified event processing state to support replay protection. Provider delivery IDs are external strings. |
@@ -129,7 +129,12 @@ The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md)
 | 00020 | `branches.deleted_sha` | Commit that a deleted branch had. Null when it is not certain, and always null while the branch exists. |
 | 00020 | `branches.restoring` | A restore is running and holds the name of the branch. |
 | 00021 | `branches.has_commits` | GitHub reported a commit that the base branch does not have. Never becomes false again. Existing branches start with false. |
-| 00021 | `branches.commits_checked_at` | Last time GitHub was asked for the first commit. |
+| 00021 | `branches.commits_checked_at` | Last time GitHub was asked to compare the branch with its base. |
+| 00022 | `branches.merged_at` | Time at which Refline found that the base branch has the work of the branch without a merged pull request. Null again after new commits. Existing branches start without it, and a rollback drops it. |
+| 00023 | `branches.work_sha` | Newest commit seen on the branch that its base did not have. Proof for `merged_at`. Null again when that commit is on neither the branch nor its base. Existing branches start without it. |
+| 00024 | `tasks.deleted_at` | Time of a permanent deletion, allowed only on an archived task. No task endpoint returns the task again. Its row stays for its branches, pull requests and AI requests. |
+| 00025 | `branches`, `branch_suggestions`, `workspaces` | Names accept capital letters and dots, which the API allows only in a task ID. The default template becomes `{type}/{task_id}-{slug}`, also for workspaces that used `{type}/{slug}`. |
+| 00026 | `workspace_members.role_customized` | Marks non-owner roles set explicitly in Refline or through an accepted invitation so GitHub synchronization keeps them while repository access remains. Cleared on removal and when a legacy workspace opts into GitHub management. |
 | 00020 | `branch_actions` | Also accepts `restore`, which needs `expected_sha`. |
 
 Migrations 00012 and 00015 only add objects. Rolling one back deletes the history stored in its tables. Migration 00016 changes no existing data. Rolling it back turns `merged` tasks into `in_progress` and deletes the stored CI states.
@@ -143,6 +148,10 @@ SELECT branch_id, status, attempted_at FROM branch_actions WHERE kind = 'restore
 ```
 
 Applying it again after a rollback does not bring the `restore` actions back. Refline can then adopt an old pull request of another branch that used the name while this one was deleted.
+
+Migration 00024 changes no existing data. Rolling it back drops the column, so deleted tasks are in the archive again.
+
+Rolling back migration 00025 stops with an error while a branch or suggestion has a capital letter or dot in its name. It changes no names. Templates with `{task_id}` go back to one that the previous release accepts.
 
 ## Open decisions
 

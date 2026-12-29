@@ -793,9 +793,9 @@ func TestRememberedAccessNeverAllowsChangesDisposable(t *testing.T) {
 		t.Errorf("provider writes: %s", state())
 	}
 
-	// Invitations have no route to remembered access. A managed workspace refuses them before any GitHub check. After
-	// management ends, the inviter's own access is always checked live, also while an older entry still exists.
-	members := member.NewService(f.pool, f.github, f.auth, logger)
+	// Invitations have no route to remembered access. Both managed and manual workspaces check the inviter's own
+	// GitHub admin access live, even while an older remembered entry still exists.
+	members := member.NewService(f.pool, f.github, f.auth, logger).WithWorkspaceForget(f.repositories.ForgetWorkspace)
 	invite := func() error {
 		_, err := members.Create(f.ctx, f.owner.id, f.space, uuid.New(), member.CreateInput{GitHubUsername: "outsider", Role: "viewer", Repositories: []member.RepositoryRequest{{RepositoryID: f.repo, Permission: "pull"}}})
 		return err
@@ -804,8 +804,9 @@ func TestRememberedAccessNeverAllowsChangesDisposable(t *testing.T) {
 	f.github.set(func() { f.github.repos[101].access[1] = repository.Push })
 	remembered(f.owner.id)
 	calls := reads()
-	if err := invite(); !errors.Is(err, apperr.ErrForbidden) || reads() != calls {
-		t.Errorf("an invitation in a managed workspace = %v with %d GitHub reads", err, reads()-calls)
+	wantCode(t, invite(), "repository_admin_required")
+	if reads() == calls || f.github.invites != 0 || f.count("SELECT count(*) FROM invitations") != 0 {
+		t.Errorf("an invitation in a managed workspace must check GitHub live and refuse without effect (reads=%d, invites=%d)", reads()-calls, f.github.invites)
 	}
 	f.exec("DELETE FROM github_managed_workspaces WHERE workspace_id=$1", f.space)
 	wantCode(t, invite(), "repository_admin_required")

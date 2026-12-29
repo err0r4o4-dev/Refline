@@ -1,6 +1,7 @@
-const sample:Record<string,string>={'{type}':'feature','{task_number}':'024','{slug}':'google-login'};
-const placeholder=/\{(?:type|task_number|slug)\}/g;
-const name=/^[a-z0-9]+(?:[-_]+[a-z0-9]+)*(?:\/[a-z0-9]+(?:[-_]+[a-z0-9]+)*)*$/;
+import { isSafeName } from '../branches/branch-name';
+
+const sample:Record<string,string>={'{type}':'feature','{task_id}':'REF-024','{task_number}':'024','{slug}':'google-login'};
+const placeholder=/\{(?:type|task_id|task_number|slug)\}/g;
 
 export function templateExample(template:string):string {
   return template.replace(placeholder,match=>sample[match]);
@@ -15,5 +16,5 @@ export function validTemplate(template:string):boolean {
     &&new Set(used).size===used.length&&used.includes('{slug}')&&used.length>1
     &&literals.slice(1,-1).every(literal=>/[-_/]/.test(literal))
     &&literals.join('').length<=64
-    &&name.test(example)&&!example.startsWith('refs/');
+    &&isSafeName(example);
 }

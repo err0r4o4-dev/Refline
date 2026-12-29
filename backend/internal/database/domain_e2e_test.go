@@ -42,7 +42,7 @@ type domainGitHub struct{ *fakeGitHub }
 type domainBranchRefs struct{ *fixtureBranchRefs }
 
 func (f domainBranchRefs) CreateBranchRef(ctx context.Context, token, owner, repo, name, sha string) (string, error) {
-	if name == "fix/002-login" {
+	if name == "fix/REF-002-login" {
 		f.mu.Lock()
 		f.loseResponse = true
 		f.mu.Unlock()
@@ -60,12 +60,9 @@ func (f domainPullRequests) CreatePullRequest(ctx context.Context, token, owner,
 	return f.fixturePullRequests.CreatePullRequest(ctx, token, owner, repo, head, base, title, body)
 }
 
-// HasCommits reports a branch that has moved from the commit at which it was created.
-func (f domainPullRequests) HasCommits(_ context.Context, _, owner, repo, _, head string) (bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	sha := f.refs[owner+"/"+repo+"/"+head]
-	return sha != "" && sha != refSHA, nil
+// HasCommits reports a commit other than the one at which every branch is created.
+func (f domainPullRequests) HasCommits(_ context.Context, _, _, _, _, sha string) (bool, error) {
+	return sha != refSHA, nil
 }
 
 func (f domainGitHub) AuthorizeURL(state, verifier string) string {
@@ -158,7 +155,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	defer pool.Close()
 	github := domainGitHub{&fakeGitHub{
 		users: map[string]int64{"owner": 1, "dev": 2, "viewer": 3, "outsider": 4, "browserdev": 5}, tokens: map[string]int64{}, nextID: 500,
-		repos: map[int64]*fakeRepo{101: {owner: "acme", name: "api", organization: true, installation: 11, access: map[int64]repository.Permission{1: repository.Admin, 2: repository.Push, 3: repository.Pull, 5: repository.Push}, invitations: map[int64]int64{}}, 102: {owner: "acme", name: "web", organization: true, installation: 11, access: map[int64]repository.Permission{1: repository.Admin, 2: repository.Pull}, invitations: map[int64]int64{}}},
+		repos:   map[int64]*fakeRepo{101: {owner: "acme", name: "api", organization: true, installation: 11, access: map[int64]repository.Permission{1: repository.Admin, 2: repository.Push, 3: repository.Pull, 5: repository.Push}, invitations: map[int64]int64{}}, 102: {owner: "acme", name: "web", organization: true, installation: 11, access: map[int64]repository.Permission{1: repository.Admin, 2: repository.Pull}, invitations: map[int64]int64{}}},
 		guarded: []string{"fix/006-guarded"},
 	}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -178,7 +175,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	workspace.NewService(pool, logger).RegisterReadAndUpdate(router, membership)
 	repositories.Register(router, membership)
 	repositories.RegisterManagedCreation(router, membership)
-	member.NewService(pool, github, service, logger).WithSharedLimit(sharedLimit).Register(router, membership)
+	member.NewService(pool, github, service, logger).WithSharedLimit(sharedLimit).WithWorkspaceForget(repositories.ForgetWorkspace).Register(router, membership)
 	task.NewService(pool, repositories, logger).Register(router, membership)
 	branch.NewService(pool, repositories, &fixtureNamingProvider{}, "LLM-Model", 4, logger).Register(router, membership)
 	refs := domainBranchRefs{&fixtureBranchRefs{refs: map[string]string{}, loseResponse: true}}
@@ -189,9 +186,10 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	chat := &fixtureChat{status: http.StatusNoContent}
 	notifications := notify.NewService(pool, cipher, notify.NewSender(chat), logger).WithSharedLimit(sharedLimit)
 	notifications.Register(router, membership)
-	settler := settle.NewService(pool, repositories, domainPullRequests{pulls}, logger).WithCommits(domainPullRequests{pulls})
+	merges := branch.NewMergeService(pool, repositories, domainPullRequests{pulls}, logger).WithSharedLimit(sharedLimit).WithNotifications(notifications)
+	settler := settle.NewService(pool, repositories, domainPullRequests{pulls}, logger).WithCommits(domainPullRequests{pulls}, merges)
 	settler.Register(router, membership)
-	branch.NewMergeService(pool, repositories, domainPullRequests{pulls}, logger).WithSharedLimit(sharedLimit).WithNotifications(notifications).WithSettler(settler).Register(router, membership)
+	merges.WithSettler(settler).Register(router, membership)
 	activity.NewService(pool, repositories, logger).Register(router, membership)
 	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).WithNotifications(notifications).Register(router)
 	server := httptest.NewServer(router)

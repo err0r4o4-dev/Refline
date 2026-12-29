@@ -11,12 +11,12 @@ import type { Task } from './task-model';
 const task=(change:Partial<Task>={}):Task=>({id:'task',workspace_id:'workspace',display_id:'REF-001',task_number:1,title:'Login',description:'',status:'merged',priority:'medium',task_type:'fix',repository_id:'repo',repository_state:'active',assignee_ids:[],due_date:null,position:'1',version:3,created_at:'2026-12-24T00:00:00Z',updated_at:'2026-12-24T00:00:00Z',archived_at:null,merge_checks:'waiting',...change});
 const repo={id:'repo',workspace_id:'workspace',owner_name:'acme',repo_name:'api',default_branch:'main',state:'active'};
 const branch={id:'branch',workspace_id:'workspace',task_id:'task',repository_id:'repo',branch_name:'fix/001-login',base_branch:'main',status:'created',has_commits:false,task_archived:false,pull_request:null,deleted_at:null,created_at:'2026-12-24T00:00:00Z'};
-let branches:object[],latest:Task|null,tasks:Task[],changed:boolean,failing:boolean,visibility:DocumentVisibilityState;
+let repositories:object[],branches:object[],latest:Task|null,tasks:Task[],changed:boolean,failing:boolean,visibility:DocumentVisibilityState;
 const respond=(body:unknown,status=200)=>({ok:status<400,status,headers:new Headers({'content-type':'application/json'}),json:async()=>body}) as Response;
 
 beforeEach(()=>{
   vi.useFakeTimers();
-  tasks=[task()];branches=[];latest=null;changed=false;failing=false;visibility='visible';
+  tasks=[task()];repositories=[repo];branches=[];latest=null;changed=false;failing=false;visibility='visible';
   vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()}));
   vi.spyOn(document,'visibilityState','get').mockImplementation(()=>visibility);
   vi.spyOn(document,'hidden','get').mockImplementation(()=>visibility==='hidden');
@@ -30,7 +30,7 @@ beforeEach(()=>{
     if(options?.method==='PATCH')return respond({...tasks[0],...JSON.parse(String(options.body)),version:4});
     if(path.includes('/workspace/tasks?'))return respond({items:tasks,next_cursor:null,incomplete:false});
     if(path.includes('/workspace/branches?'))return respond({items:branches,next_cursor:null});
-    return respond({items:path.endsWith('/workspace/repositories')?[repo]:[],next_cursor:null});
+    return respond({items:path.endsWith('/workspace/repositories')?repositories:[],next_cursor:null});
   }));
 });
 afterEach(()=>{cleanup();vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();});
@@ -182,8 +182,14 @@ it('looks for the first commit of a branch and shows it with the moved task',asy
   await wait(30_000);
   expect(checks()).toBe(3);
   expect(column('In progress').getByText('In development').getAttribute('data-tone')).toBe('open');
+  // The branch can still be merged or deleted on GitHub.
+  await wait(30_000);
+  expect(checks()).toBe(4);
+  tasks=[task({status:'merged',merge_checks:null,version:5})];branches=[{...branch,has_commits:true,deleted_at:'2026-12-28T00:00:00Z'}];
+  await wait(30_000);
+  const after=checks();
   await wait(90_000);
-  expect(checks()).toBe(3);
+  expect(checks()).toBe(after);
 });
 
 it('looks for the first commit from Overview, but not for a viewer',async()=>{
@@ -202,6 +208,9 @@ it('looks for the first commit from Overview, but not for a viewer',async()=>{
   branches=[{...branch,has_commits:true}];
   await wait(31_000);
   expect(screen.getByText('In development')).toBeTruthy();
+  branches=[{...branch,has_commits:true,deleted_at:'2026-12-28T00:00:00Z'}];
+  await wait(31_000);
+  expect(screen.queryByText('In development')).toBeNull();
   const after=checks();
   await wait(90_000);
   expect(checks()).toBe(after);
@@ -245,6 +254,22 @@ it('stays quiet when the check fails',async()=>{
   expect(checks()).toBe(1);
   await wait(6_000);
   expect(checks()).toBe(2);
+});
+
+it.each(['board','overview'])('checks branches on the %s again soon after their repository returns',async page=>{
+  tasks=[task({status:'todo',merge_checks:null})];branches=[branch];repositories=[{...repo,state:'unavailable'}];
+  if(page==='board')await start();
+  else{
+    render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><OverviewPanel {...props} role="owner"/></QueryClientProvider>);
+    await wait(0);await wait(0);
+  }
+  // The page can ask once before it knows its repositories.
+  const early=checks();
+  await wait(60_000);
+  expect(checks()).toBe(early);
+  repositories=[repo];
+  await wait(70_000);
+  expect(checks()).toBeGreaterThan(early);
 });
 
 it('counts merged tasks as open work',async()=>{

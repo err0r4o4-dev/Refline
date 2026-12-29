@@ -25,7 +25,6 @@ export function MembersPanel(props:PanelProps) {
   const {locale}=useLocale();
   const client=useQueryClient();
   const manager=role==='owner'||role==='admin';
-  const canManageLocal=manager&&!githubManaged;
   const roles:InvitedRole[]=role==='owner'?['admin','member','viewer']:['member','viewer'];
   const [tab,setTab]=useState<'members'|'invites'>('members');
   const [search,setSearch]=useState('');
@@ -51,7 +50,7 @@ export function MembersPanel(props:PanelProps) {
     startSync(false);
   },[githubManaged,manager,workspaceId,startSync]);
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`,!!githubManaged);
-  const manageable=(member:Member)=>canManageLocal && roles.some(item=>item===member.role);
+  const manageable=(member:Member)=>manager && roles.some(item=>item===member.role);
   const shown=members.items.filter(member=>(!roleFilter||member.role===roleFilter)&&member.user.username.toLowerCase().includes(search.trim().toLowerCase()));
   const groups=(['owner','admin','member','viewer'] as const).map(role=>({role,items:shown.filter(member=>member.role===role)}));
   const list=<>
@@ -74,12 +73,12 @@ export function MembersPanel(props:PanelProps) {
     <LoadMore query={members}/>
   </>;
   return <section aria-labelledby="members-title">
-    <div className="workspace-heading"><h1 id="members-title">{t('members.title')}</h1><div className="heading-actions">{canManageLocal && <button className="primary-button" onClick={()=>setInviting(true)}><Icon name="plus"/>{t('members.invite')}</button>}{!githubManaged&&role==='owner'&&<button className="secondary-button" onClick={()=>setEnablingGitHub(true)}>{t('members.useGithub')}</button>}</div></div>
-    {canManageLocal?<Tabs name="members" label={t('members.title')} tabs={[{id:'members',label:`${t('members.tab.members')}${members.isSuccess?` (${members.items.length}${members.hasNextPage?'+':''})`:''}`},{id:'invites',label:t('members.tab.invitations')}]} value={tab} onChange={setTab}>{tab==='members'?list:<WorkspaceInvitations {...props}/>}</Tabs>:list}
+    <div className="workspace-heading"><h1 id="members-title">{t('members.title')}</h1><div className="heading-actions">{manager && <button className="primary-button" onClick={()=>setInviting(true)}><Icon name="plus"/>{t('members.invite')}</button>}{!githubManaged&&role==='owner'&&<button className="secondary-button" onClick={()=>setEnablingGitHub(true)}>{t('members.useGithub')}</button>}</div></div>
+    {manager?<Tabs name="members" label={t('members.title')} tabs={[{id:'members',label:`${t('members.tab.members')}${members.isSuccess?` (${members.items.length}${members.hasNextPage?'+':''})`:''}`},{id:'invites',label:t('members.tab.invitations')}]} value={tab} onChange={setTab}>{tab==='members'?list:<WorkspaceInvitations {...props}/>}</Tabs>:list}
     {sync.isPending&&<p role="status" className="item-meta">{t('members.syncing')}</p>}<RequestError error={sync.error}/>{sync.isError&&<button className="secondary-button" onClick={()=>sync.mutate(true)}>{t('members.syncAgain')}</button>}{sync.isSuccess&&!sync.data.skipped&&<p role="status">{t('members.synced')}</p>}{githubManaged&&manager&&<div className="panel-card"><p>{t('members.followsGithub')}</p>{repositories.items.filter(item=>item.state==='active').map(item=><p key={item.id}><a href={`${item.html_url}/settings/access`} target="_blank" rel="noreferrer">{t('members.manageOnGithub',{repository:`${item.owner_name}/${item.repo_name}`})}</a></p>)}</div>}
     <p className="panel-card permissions-note"><Icon name="info"/><span><strong>{t('members.permissions')}</strong> {t('members.permissions.body')}</span></p>
     {enablingGitHub && !githubManaged && <GitHubManagementDialog workspaceId={workspaceId} profile={profile} onProfile={onProfile} onClose={()=>setEnablingGitHub(false)}/>}
     {inviting && <InviteDialog {...props} roles={roles} onClose={()=>setInviting(false)}/>}
-    {removing && <ConfirmDialog title={t('members.remove.title')} message={t('members.remove.message',{name:removing.user.username})} action={t('common.remove')} busy={remove.isPending} error={remove.error} onConfirm={()=>remove.mutate(removing)} onDismiss={()=>setRemoving(null)}/>}
+    {removing && <ConfirmDialog title={t('members.remove.title')} message={t(githubManaged?'members.remove.managedMessage':'members.remove.message',{name:removing.user.username})} action={t('common.remove')} busy={remove.isPending} error={remove.error} onConfirm={()=>remove.mutate(removing)} onDismiss={()=>setRemoving(null)}/>}
   </section>;
 }

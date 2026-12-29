@@ -283,7 +283,7 @@ func (a *API) ContainsCommit(ctx context.Context, token, owner, repo, head, sha 
 	return false, apperr.ProviderUnavailable
 }
 
-// HasCommits reports whether head has commits that base does not have.
+// HasCommits reports whether head, a branch or a commit, has commits that base does not have.
 func (a *API) HasCommits(ctx context.Context, token, owner, repo, base, head string) (bool, error) {
 	client, err := a.as(token)
 	if err != nil {

@@ -85,6 +85,21 @@ func TestForgetLookupsReadsAgain(t *testing.T) {
 	ForgetLookups(context.Background()) // Without a memo this does nothing.
 }
 
+func TestForgetLookupsDropsReadsThatStartedEarlier(t *testing.T) {
+	ctx := WithLookupMemo(context.Background())
+	read := func(value string, during func()) string {
+		got, err := remember(ctx, "access", func() (string, error) { during(); return value, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	read("old", func() { ForgetLookups(ctx) })
+	if got := read("new", func() {}); got != "new" {
+		t.Fatalf("access = %q, want the answer from after the reset", got)
+	}
+}
+
 func TestLookupMemoSkipsErrorsAndTokens(t *testing.T) {
 	ctx := WithLookupMemo(context.Background())
 	counting := &countingProvider{permission: Push, fail: apperr.ProviderUnavailable}

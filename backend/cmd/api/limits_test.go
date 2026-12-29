@@ -35,7 +35,7 @@ var countedRoutes = []struct {
 		"GET /workspaces/{workspace_id}/repositories", "POST /workspaces/{workspace_id}/repositories",
 		"GET /repositories/{repository_id}", "DELETE /repositories/{repository_id}", "GET /repositories/{repository_id}/remote-branches",
 	}},
-	{120, []string{"GET /workspaces/{workspace_id}/tasks", "POST /workspaces/{workspace_id}/tasks", "GET /tasks/{task_id}", "PATCH /tasks/{task_id}", "DELETE /tasks/{task_id}", "POST /tasks/{task_id}/restore"}},
+	{120, []string{"GET /workspaces/{workspace_id}/tasks", "POST /workspaces/{workspace_id}/tasks", "GET /tasks/{task_id}", "PATCH /tasks/{task_id}", "DELETE /tasks/{task_id}", "POST /tasks/{task_id}/restore", "POST /tasks/{task_id}/delete"}},
 	{120, []string{
 		"GET /workspaces/{workspace_id}/members", "PATCH /workspaces/{workspace_id}/members/{user_id}", "DELETE /workspaces/{workspace_id}/members/{user_id}",
 		"GET /workspaces/{workspace_id}/invitations", "POST /workspaces/{workspace_id}/invitations", "DELETE /workspaces/{workspace_id}/invitations/{invitation_id}",
@@ -48,7 +48,7 @@ var countedRoutes = []struct {
 	{120, []string{"GET /workspaces/{workspace_id}/activity"}},
 	{30, []string{"POST /tasks/{task_id}/branch-suggestions"}},
 	{30, []string{"POST /workspaces/{workspace_id}/merge-checks"}},
-	{120, []string{"GET /tasks/{task_id}/branches", "GET /branches/{branch_id}", "GET /workspaces/{workspace_id}/branches"}},
+	{120, []string{"GET /tasks/{task_id}/branches", "GET /tasks/{task_id}/branch-name", "GET /branches/{branch_id}", "GET /workspaces/{workspace_id}/branches"}},
 	{30, []string{"POST /tasks/{task_id}/branches"}},
 	{120, []string{"GET /branches/{branch_id}/merge"}},
 	{30, []string{"POST /branches/{branch_id}/pull-request", "POST /branches/{branch_id}/merge", "POST /branches/{branch_id}/delete", "POST /branches/{branch_id}/restore"}},

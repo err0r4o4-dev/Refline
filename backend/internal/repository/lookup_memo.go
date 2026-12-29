@@ -12,6 +12,7 @@ type memoKey struct{}
 type lookupMemo struct {
 	mutex  sync.Mutex
 	values map[string]any
+	resets int
 }
 
 // WithLookupMemo lets LookupInstalled reuse its GitHub reads within one request.
@@ -25,6 +26,7 @@ func ForgetLookups(ctx context.Context) {
 	if memo, ok := ctx.Value(memoKey{}).(*lookupMemo); ok {
 		memo.mutex.Lock()
 		clear(memo.values)
+		memo.resets++
 		memo.mutex.Unlock()
 	}
 }
@@ -36,6 +38,7 @@ func remember[T any](ctx context.Context, key string, read func() (T, error)) (T
 	}
 	memo.mutex.Lock()
 	stored, found := memo.values[key]
+	resets := memo.resets
 	memo.mutex.Unlock()
 	if found {
 		return stored.(T), nil
@@ -43,7 +46,9 @@ func remember[T any](ctx context.Context, key string, read func() (T, error)) (T
 	value, err := read()
 	if err == nil {
 		memo.mutex.Lock()
-		memo.values[key] = value
+		if memo.resets == resets { // An answer from before a reset can be out of date.
+			memo.values[key] = value
+		}
 		memo.mutex.Unlock()
 	}
 	return value, err

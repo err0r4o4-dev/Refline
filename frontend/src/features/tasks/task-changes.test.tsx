@@ -13,7 +13,7 @@ import type { Task } from './task-model';
 
 type View=components['schemas']['MergeView'];
 const task={id:'task',workspace_id:'workspace',display_id:'REF-001',title:'Login',description:'',status:'in_progress',priority:'medium',task_type:'fix',repository_id:'repo',repository_state:'active',assignee_ids:[],due_date:null,merge_checks:null,archived_at:null,version:1} as unknown as Task;
-const branch=(id:string,change:Partial<BranchOperation>={}):BranchOperation=>({id,workspace_id:'workspace',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:'sha',branch_name:`fix/${id}`,status:'created',remote_sha:'sha',has_commits:true,html_url:null,error_code:null,created_by:'user',created_at:'2026-12-20T12:00:00Z',updated_at:'2026-12-20T12:00:00Z',pull_request:null,deleted_at:null,restorable_sha:null,task_archived:false,...change});
+const branch=(id:string,change:Partial<BranchOperation>={}):BranchOperation=>({id,workspace_id:'workspace',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:'sha',branch_name:`fix/${id}`,status:'created',remote_sha:'sha',has_commits:true,merged_at:null,html_url:null,error_code:null,created_by:'user',created_at:'2026-12-20T12:00:00Z',updated_at:'2026-12-20T12:00:00Z',pull_request:null,deleted_at:null,restorable_sha:null,task_archived:false,...change});
 const pull=(state:'open'|'merged')=>({number:7,state,head_sha:'sha',html_url:'https://github.com/acme/api/pull/7',merged_at:null,merged_by:null});
 const changes:View['changes']={commits:[{sha:'0123456789',title:'Add login',author:'alice'}],files:[{path:'a.ts',status:'added',additions:30,deletions:1},{path:'b.ts',status:'modified',additions:4,deletions:5},{path:'c.ts',status:'modified',additions:0,deletions:0}],total_commits:1,total_files:3,files_truncated:false};
 const view=(change:Partial<View>={}):View=>({branch:branches[0],action:null,head_sha:'sha',mergeability:'none',methods:[],changes,checks:null,pull_request_title:null,...change});
@@ -39,7 +39,7 @@ const wait=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);awai
 const requests=()=>vi.mocked(fetch).mock.calls.filter(([url])=>/\/branches\/[^/]+\/merge/.test(String(url))).length;
 const none=()=>{};
 async function open(onBranchChanged:()=>Promise<void>=async()=>{}) {
-  const {unmount}=render(<QueryClientProvider client={client}><TaskDetail variant="panel" task={task} workspaceId="workspace" userId="user" repositories={[repository]} writable editable canRestore restoring={null} status="In progress" people={[]} repository="acme/api" backLabel="Back" onEdit={none} onExpand={none} onBack={none} onClose={none} onArchive={none} onRestore={none} onRelocate={none} onDone={none} onCreateBranch={none} onMerge={none} onDelete={none} onRestoreBranch={none} onBranchChanged={onBranchChanged}/></QueryClientProvider>);
+  const {unmount}=render(<QueryClientProvider client={client}><TaskDetail variant="panel" task={task} workspaceId="workspace" userId="user" repositories={[repository]} writable editable canRestore canDelete={false} restoring={null} status="In progress" people={[]} repository="acme/api" backLabel="Back" onEdit={none} onExpand={none} onBack={none} onClose={none} onArchive={none} onRestore={none} onRemove={none} onRelocate={none} onDone={none} onCreateBranch={none} onMerge={none} onDelete={none} onRestoreBranch={none} onBranchChanged={onBranchChanged}/></QueryClientProvider>);
   await wait(0);await wait(0);
   return unmount;
 }

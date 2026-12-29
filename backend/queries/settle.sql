@@ -22,13 +22,14 @@ AND b.workspace_id = sqlc.arg(workspace_id) AND b.task_id = sqlc.arg(task_id);
 
 -- name: ListTaskMerges :many
 -- The current pull request of every branch that counts for the task: an open one, else a merged one, else the newest. A deleted branch counts only if it was merged.
-SELECT b.id, (p.state IS NOT DISTINCT FROM 'merged')::boolean AS merged, p.merge_checks FROM branches b
+-- A branch can also be merged without a pull request, unless one is open.
+SELECT b.id, (p.state IS NOT DISTINCT FROM 'merged' OR (b.merged_at IS NOT NULL AND p.state IS DISTINCT FROM 'open'))::boolean AS merged, p.merge_checks FROM branches b
 LEFT JOIN LATERAL (
     SELECT r.state, r.merge_checks FROM pull_requests r WHERE r.workspace_id = b.workspace_id AND r.branch_id = b.id
     ORDER BY (r.state = 'open') DESC, (r.state = 'merged') DESC, r.number DESC LIMIT 1
 ) p ON true
 WHERE b.workspace_id = sqlc.arg(workspace_id) AND b.task_id = sqlc.arg(task_id) AND b.status = 'created'
-AND (b.deleted_at IS NULL OR p.state = 'merged');
+AND (b.deleted_at IS NULL OR p.state = 'merged' OR b.merged_at IS NOT NULL);
 
 -- name: TrackedMerges :many
 -- Merges of a commit whose task can still move, with the database time before their CI is read.
@@ -72,14 +73,15 @@ UPDATE pull_requests p SET merge_checks_at = now() FROM (
 RETURNING p.id, due.task_id, p.merge_sha::text AS merge_sha, p.merged_at, p.merge_checks_at::timestamptz AS read_at;
 
 -- name: DueCommitRepositories :many
--- Repositories with a branch that is due for another look for its first commit. The conditions match ClaimDueBranches.
-SELECT DISTINCT b.repository_id FROM branches b
+-- Repositories with a branch that is due for another comparison with its base, the longest wait first. The conditions match ClaimDueBranches.
+SELECT b.repository_id FROM branches b
 JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id AND t.archived_at IS NULL
 JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id AND r.state = 'active'
-WHERE b.workspace_id = sqlc.arg(workspace_id) AND b.status = 'created' AND b.deleted_at IS NULL AND NOT b.has_commits
+WHERE b.workspace_id = sqlc.arg(workspace_id) AND b.status = 'created' AND b.deleted_at IS NULL
 AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = b.workspace_id AND p.branch_id = b.id AND p.state = 'merged')
-AND (b.commits_checked_at IS NULL OR b.commits_checked_at <= now() - CASE WHEN b.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END)
-ORDER BY b.repository_id;
+AND (b.commits_checked_at IS NULL OR b.commits_checked_at <= now() - CASE WHEN NOT b.has_commits AND b.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END)
+GROUP BY b.repository_id
+ORDER BY min(COALESCE(b.commits_checked_at, '-infinity')), b.repository_id;
 
 -- name: ClaimDueBranches :many
 -- The new time keeps other boards from reading the same branch.
@@ -87,16 +89,41 @@ UPDATE branches b SET commits_checked_at = now() FROM (
     SELECT o.id FROM branches o
     JOIN tasks t ON t.workspace_id = o.workspace_id AND t.id = o.task_id AND t.archived_at IS NULL
     WHERE o.workspace_id = sqlc.arg(workspace_id) AND o.repository_id = sqlc.arg(repository_id)
-    AND o.status = 'created' AND o.deleted_at IS NULL AND NOT o.has_commits
+    AND o.status = 'created' AND o.deleted_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = o.workspace_id AND p.branch_id = o.id AND p.state = 'merged')
-    AND (o.commits_checked_at IS NULL OR o.commits_checked_at <= now() - CASE WHEN o.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END)
+    AND (o.commits_checked_at IS NULL OR o.commits_checked_at <= now() - CASE WHEN NOT o.has_commits AND o.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END)
     ORDER BY o.commits_checked_at NULLS FIRST, o.id LIMIT sqlc.arg(claim_limit) FOR UPDATE OF o SKIP LOCKED
 ) due WHERE b.id = due.id
-RETURNING b.id, b.task_id, b.base_branch, b.branch_name;
+RETURNING b.id, b.task_id, b.base_branch, b.base_sha, b.branch_name, b.has_commits, b.merged_at, b.work_sha;
 
 -- name: MarkBranchCommits :execrows
+-- New commits also end an earlier merge without a pull request.
 -- Skips a locked branch: its holder may wait for the workspace, which the caller has locked. A later request repeats it.
-UPDATE branches b SET has_commits = true FROM (
+UPDATE branches b SET has_commits = true, merged_at = NULL, work_sha = sqlc.arg(work_sha)::text FROM (
     SELECT o.id FROM branches o WHERE o.workspace_id = sqlc.arg(workspace_id) AND o.id = sqlc.arg(id)
-    AND o.deleted_at IS NULL AND NOT o.has_commits FOR UPDATE SKIP LOCKED
+    AND o.deleted_at IS NULL AND (NOT o.has_commits OR o.merged_at IS NOT NULL) FOR UPDATE SKIP LOCKED
 ) free WHERE b.id = free.id;
+
+-- name: SetBranchWork :exec
+-- Remembers newer commits of a branch that already has some. Skips a locked branch like MarkBranchCommits.
+UPDATE branches b SET work_sha = sqlc.arg(work_sha)::text FROM (
+    SELECT o.id FROM branches o WHERE o.workspace_id = sqlc.arg(workspace_id) AND o.id = sqlc.arg(id)
+    AND o.deleted_at IS NULL FOR UPDATE SKIP LOCKED
+) free WHERE b.id = free.id;
+
+-- name: ClearBranchWork :exec
+-- Forgets work that is no longer on the branch, unless newer work was stored. Skips a locked branch like MarkBranchCommits.
+UPDATE branches b SET work_sha = NULL FROM (
+    SELECT o.id FROM branches o WHERE o.workspace_id = sqlc.arg(workspace_id) AND o.id = sqlc.arg(id)
+    AND o.deleted_at IS NULL AND o.merged_at IS NULL AND o.work_sha = sqlc.arg(work_sha)::text FOR UPDATE SKIP LOCKED
+) free WHERE b.id = free.id;
+
+-- name: MarkBranchMerged :many
+-- Records a merge without a pull request. Skips a locked branch like MarkBranchCommits.
+UPDATE branches b SET has_commits = true, merged_at = now() FROM (
+    SELECT o.id FROM branches o WHERE o.workspace_id = sqlc.arg(workspace_id) AND o.id = sqlc.arg(id)
+    AND o.deleted_at IS NULL AND o.merged_at IS NULL AND o.work_sha = sqlc.arg(work_sha)::text
+    AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = o.workspace_id AND p.branch_id = o.id AND p.state IN ('open', 'merged'))
+    FOR UPDATE SKIP LOCKED
+) free WHERE b.id = free.id
+RETURNING b.repository_id, b.branch_name, b.base_branch;

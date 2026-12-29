@@ -1,4 +1,5 @@
 import type { MessageKey } from '@/lib/i18n/messages/en';
+import type { Repository } from '../auth/api';
 import type { Task } from '../tasks/task-model';
 import { mergeable,type BranchOperation } from './branch-operation';
 
@@ -6,23 +7,42 @@ export type BranchTone='branch'|'open'|'merged'|'done'|'failed';
 export type BranchState={tone:BranchTone;key:MessageKey;number?:number};
 export type BranchGroup='check'|'open'|'merged'|'deleted';
 
+// A pull request that is open again takes precedence over a merge that Refline found without one.
+export function isMerged({pull_request:pull,merged_at}:BranchOperation):boolean {
+  return pull?.state==='merged'||!!merged_at&&pull?.state!=='open';
+}
+
+export function mergedAt(branch:BranchOperation):string|null {
+  if(!isMerged(branch))return null;
+  return (branch.pull_request?.state==='merged'?branch.pull_request.merged_at:branch.merged_at)??null;
+}
+
 export function branchGroup(branch:BranchOperation):BranchGroup {
   if(branch.status!=='created')return 'check';
   if(branch.deleted_at)return 'deleted';
-  return branch.pull_request?.state==='merged'?'merged':'open';
+  return isMerged(branch)?'merged':'open';
 }
 
 // Created and not deleted, so GitHub has confirmed that it exists.
 export function isLive(branch:BranchOperation):boolean {return branch.status==='created'&&!branch.deleted_at;}
 
-// GitHub is asked only for the first commit, and the server skips these branches too.
-export function awaitsCommits(branch:BranchOperation):boolean {
-  return isLive(branch)&&!branch.has_commits&&!branch.task_archived&&branch.pull_request?.state!=='merged';
+// The list leaves out disconnected repositories, so only a complete one shows that a repository is gone.
+export type KnownRepositories={items:Pick<Repository,'id'|'state'>[];complete:boolean};
+
+// An open page reads its repositories again at this pace, so that it notices when one returns.
+export const repositoryPace=120_000;
+
+// Someone can push to, merge or delete the branch on GitHub. The server skips the other branches too.
+export function awaitsGitHub(branch:BranchOperation,repositories:KnownRepositories):boolean {
+  const repository=repositories.items.find(item=>item.id===branch.repository_id);
+  const readable=repository?repository.state==='active':!repositories.complete;
+  return readable&&isLive(branch)&&!branch.task_archived&&branch.pull_request?.state!=='merged';
 }
 
 // The API reports CI per task, so only the caller knows whether the checks belong to this branch.
 export function branchState(branch:BranchOperation,checks?:Task['merge_checks']):BranchState {
   const pull=branch.pull_request;
+  if(pull?.state!=='merged'&&isMerged(branch))return {tone:'merged',key:'branchState.merged'};
   if(!pull)return branch.has_commits?{tone:'open',key:'branchState.commits'}:{tone:'branch',key:'branchState.none'};
   if(pull.state==='open')return {tone:'open',key:'branchState.open',number:pull.number};
   if(pull.state==='closed')return {tone:'branch',key:'branchState.closed'};
@@ -42,7 +62,7 @@ export function branchSteps(branch:BranchOperation):BranchStep[] {
   const {tone}=branchState(branch),pull=branch.pull_request;
   const steps:BranchStep[]=[{id:'base',tone:'main',done:true},{id:'branch',tone,done:true}];
   if(pull)steps.push({id:'pull',tone,done:true});
-  if(pull?.state==='merged')steps.push({id:'merged',tone:'main',done:true});
+  if(isMerged(branch))steps.push({id:'merged',tone:'main',done:true});
   else if(!branch.deleted_at)steps.push({id:'next',tone:'future',done:false});
   return steps;
 }

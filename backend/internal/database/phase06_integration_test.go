@@ -189,7 +189,7 @@ func testTaskScopedAvoidNamesAndDuplicateRetry(f fixture04, access branch.Reposi
 		Type:         "fix",
 		ExcludeNames: []string{"fix/001-manual-draft"},
 	})
-	if err != nil || res.BranchName != "fix/001-fresh-retry" {
+	if err != nil || res.BranchName != "fix/REF-001.2-fresh-retry" {
 		f.t.Fatalf("expected retry to recover with fresh name, got %q err=%v", res.BranchName, err)
 	}
 	if len(provider.inputs) != 2 || provider.inputs[0].Retry || !provider.inputs[1].Retry {

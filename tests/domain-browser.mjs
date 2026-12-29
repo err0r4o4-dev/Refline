@@ -208,7 +208,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
       await waitFor(`!!${openDialog}?.querySelector('.merge-conflict')`);
       await evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)};true`);
       await delay(250);
-      assert.ok((await evaluate(commands)).endsWith('git switch fix/002-browser\ngit merge origin/main'),'conflict guidance names both branches');
+      assert.ok((await evaluate(commands)).endsWith('git switch fix/REF-002.2-browser\ngit merge origin/main'),'conflict guidance names both branches');
       assert.equal(await evaluate(`${openDialog}.querySelector('.merge-checks a')?.innerText`),'lint',`${name} ${locale} ${theme}: the failed check is listed`);
       assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: merge dialog overflows`);
       await shot(`merge-conflict-${name}-${locale}-${theme}`);
@@ -287,7 +287,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
   }
   // Commits that were pushed after the merge get their own pull request.
   async function mergeAgain(title) {
-    const response=await fetch(`${fixtureOrigin}/push?branch=fix/002-browser`,{method:'POST',signal:AbortSignal.timeout(5000)});
+    const response=await fetch(`${fixtureOrigin}/push?branch=fix/REF-002.2-browser`,{method:'POST',signal:AbortSignal.timeout(5000)});
     assert.equal(response.status,204);
     const notice="document.querySelector('.unmerged-commits')";
     for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
@@ -329,7 +329,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
   }
   // The merged branch is deleted from its card, after every refusal to do so by accident.
   async function deleteBranch(title) {
-    const card="[...document.querySelectorAll('.branch-operation')].find(item=>item.innerText.includes('fix/002-browser'))";
+    const card="[...document.querySelectorAll('.branch-operation')].find(item=>item.innerText.includes('fix/REF-002.2-browser'))";
     const target=`[...(${card})?.querySelectorAll('button')??[]].find(item=>['Delete branch','ลบ branch'].includes(item.textContent.trim()))`;
     const danger=`${openDialog}?.querySelector('.danger-button')`;
     for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
@@ -594,7 +594,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
       } else {
         await click('Enable GitHub membership');
         await waitFor(`!${dialog}&&document.body.innerText.includes('Members have been synchronized.')&&!(${button('Manage membership with GitHub')})`);
-        assert.ok(await evaluate(`!document.body.innerText.includes('Invite member')`),'Manual invitation controls must disappear after opt-in');
+        assert.ok(await evaluate(`document.body.innerText.includes('Invite member')`),'Hybrid invitation controls must remain available after opt-in');
         await shot(`${name}-members-managed`);
       }
     }
@@ -655,6 +655,30 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor('document.querySelector(\'dialog[aria-label="Archive task"]\')?.open');
     await evaluate('document.querySelector(\'dialog[aria-label="Archive task"] .danger-button\').click();true');
     await waitFor(`!(${titleButton(title)})`);
+  }
+  // Reads the archive of My Tasks and cancels a deletion. The API scenario deletes the task afterwards.
+  async function deleteArchived(title) {
+    const row=`${titleButton(title)}?.closest('.archived-row')`,remove=`${row}?.querySelector('[data-tone="danger"]')`;
+    const dialog='document.querySelector(\'dialog[aria-label="Delete task permanently"]\')';
+    await login('browserdev');
+    await navigate(`${workspace}/board`);
+    await click('Archived');await waitFor(`!!${row}`);
+    assert.ok(await evaluate(`!${remove}`),'Member must not see Delete');
+    await login('owner');
+    await navigate(`${workspace}/my-tasks`);
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.task-view-toggle button')].map(item=>item.textContent)"),['List','Archived']);
+    await click('Archived');
+    await waitFor("document.querySelector('.archived-row')||document.body.innerText.includes('No matching archived tasks')");
+    await navigate(`${workspace}/board`);
+    await click('Archived');await waitFor(`!!${row}`);
+    await evaluate(`${remove}.focus();true`);
+    await press('Enter',13,'\r');
+    await waitFor(`${dialog}?.open`);
+    assert.equal(await evaluate('document.activeElement.textContent'),'Cancel','the safe action must have the focus');
+    await delay(250);await shot('delete-archived');
+    await press('Enter',13,'\r');
+    await waitFor(`!${dialog}`);
+    assert.ok(await evaluate(`document.activeElement===${remove}`),'focus must return to Delete');
   }
   async function filtersInURL(title) {
     const board=`${workspace}/board`;
@@ -814,8 +838,9 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await click('Create branch');
     await waitFor('document.querySelector("#branch-base")?.value==="main"');
     assert.ok(await evaluate('!document.querySelector("#branch-repository")&&/^Repository: .+[/].+/.test(document.querySelector("#branch-base-help")?.textContent??"")'),'Task must use its bound repository');
+    await waitFor('document.querySelector("#branch-name")?.value==="fix/REF-002-"');
     await click('Generate name');
-    await waitFor('document.querySelector("#branch-name")?.value==="fix/002-login"');
+    await waitFor('document.querySelector("#branch-name")?.value==="fix/REF-002-login"');
     assert.equal(branchPosts.length,0,'Generation and preview must not submit a branch');
     const confirm=button('Create branch');await waitFor(`!!(${confirm})`);
     await evaluate(`(()=>{const target=${confirm};target.click();target.click();return true})()`);
@@ -826,10 +851,10 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor('document.querySelector("dialog")?.innerText.includes("GitHub reports that the ref exists")');
     await click('Close');
     await click('Create branch');
-    await waitFor('document.querySelector("#branch-base")?.value==="main"');
-    await fill('#branch-name','fix/002-browser');
+    await waitFor('document.querySelector("#branch-base")?.value==="main"&&document.querySelector("#branch-name")?.value==="fix/REF-002.2-"');
+    await fill('#branch-name','fix/REF-002.2-browser');
     await click('Create branch');
-    await waitFor('document.querySelector("dialog .branch-command")?.innerText.includes("git switch fix/002-browser")');
+    await waitFor('document.querySelector("dialog .branch-command")?.innerText.includes("git switch fix/REF-002.2-browser")');
     assert.equal(branchPosts.length,2);
     await click('Close');
     await mergeBranch('Browser domain updated');
@@ -850,6 +875,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await evaluate('document.querySelector(\'dialog[aria-label="Archive task"] .danger-button\').click();true');
     await waitFor(`!(${titleButton('Browser domain updated')})`);
     await restoreArchived('Browser domain updated');
+    await deleteArchived('Browser domain updated');
     if(optInWorkspaceId) await optInGitHubManagement();
     console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive/restore, AI suggestion, reviewed branch, pull request, conflict, merge, another merge after new commits, branch deletion with and without unmerged commits, deletion from the Branches page, restoring and a protected branch, notification settings, duplicate click, uncertain result and viewer denial');
   } finally {

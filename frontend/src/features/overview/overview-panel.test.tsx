@@ -12,11 +12,11 @@ const merged={...open,id:'merged',branch_name:'fix/merged',task_archived:true,pu
 const other={...open,id:'other',base_branch:'release'};
 const list=(items:unknown[],next_cursor:string|null=null)=>Response.json({items,next_cursor});
 
-function mount({branches=[open,merged],tasksMore=false,branchesMore=false,repositoriesMore=false,fail=false}:{branches?:unknown[];tasksMore?:boolean;branchesMore?:boolean;repositoriesMore?:boolean;fail?:boolean}={}){
+function mount({branches=[open,merged],extraTasks=[],tasksMore=false,branchesMore=false,repositoriesMore=false,fail=false}:{branches?:unknown[];extraTasks?:unknown[];tasksMore?:boolean;branchesMore?:boolean;repositoriesMore?:boolean;fail?:boolean}={}){
   let branchCalls=0;
   const fetcher=vi.fn(async(input:RequestInfo|URL)=>{
     const route=String(input);
-    if(route.includes('/tasks?'))return list(tasksMore?[]:tasks,tasksMore?'next':null);
+    if(route.includes('/tasks?'))return list(tasksMore?[]:[...tasks,...extraTasks],tasksMore?'next':null);
     if(route.endsWith('/repositories?cursor=next'))return list([{id:'legacy',default_branch:'main',state:'active'}]);
     if(route.endsWith('/repositories'))return list([{id:'repo',default_branch:'main',state:'active'}],repositoriesMore?'next':null);
     if(route.includes('/branches?')){
@@ -64,6 +64,17 @@ it('filters to open branches with no extra request or request for My tasks',asyn
   const paths=fetcher.mock.calls.map(([url])=>String(url));
   expect(paths.filter(path=>path.includes('/branches?'))).toHaveLength(1);
   expect(paths.some(path=>path.includes('assigned_to_me'))).toBe(false);
+});
+
+it('counts the same open branches as Open only',async()=>{
+  const archived={...open,id:'archived',branch_name:'fix/archived',task_id:'gone',task_archived:true};
+  const completed={...open,id:'completed',branch_name:'fix/completed',task_id:'done'};
+  const review={...completed,id:'review',branch_name:'fix/review',pull_request:{state:'open',number:7}};
+  mount({branches:[open,merged,archived,completed,review],extraTasks:[{...tasks[0],id:'done',display_id:'REF-002',title:'Done task',status:'done'}]});
+  expect(await screen.findByText(/^2 open branches,/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Open only'}));
+  expect(document.querySelectorAll('.map-row')).toHaveLength(2);
+  expect(screen.getByText('fix/review')).toBeTruthy();
 });
 
 it('shows branches from main and develop in the initial dated map',async()=>{

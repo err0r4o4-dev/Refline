@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect,useRef,useState } from 'react';
 import { useLocale,useT } from '@/lib/i18n/provider';
 import { BranchGlyph } from '../branches/branch-drawing';
+import { mergedAt } from '../branches/branch-state';
 import { formatTimestamp } from '../tasks/task-model';
 import { dayMs,lanePath,laneSpans,mapDays,type BranchMapData,type MapRow } from './map-rows';
 
@@ -70,16 +71,16 @@ function BranchTimeline({rows,label,showMobileLabel,base,now}:{rows:MapRow[];lab
         </g>)}
       </svg>}
       <ul className="map-list" aria-label={t('map.base',{base:label})}>
-        {rows.map(({branch,task,state,end})=><li key={branch.id}>
+        {rows.map(({branch,task,state,end})=>{const merged=mergedAt(branch);return <li key={branch.id}>
           <Link className="map-row" href={branch.task_archived||task?.archived_at?`${base}/branches`:`${base}/board?task=${encodeURIComponent(branch.task_id)}`}
             onPointerEnter={()=>setHovered(branch.id)} onPointerLeave={()=>setHovered(null)}
             onFocus={()=>setFocused(branch.id)} onBlur={()=>setFocused(null)}>
             <BranchGlyph tone={state.tone} shape={end===null?'out':'back'}/>
             <span className="map-name" title={branch.branch_name}>{task?<><code>{task.display_id}</code><b title={task.title}>{task.title}</b><span className="sr-only">{branch.branch_name}</span></>:<code>{branch.branch_name}</code>}</span>
             <span className="map-state" data-tone={state.tone}>{t(state.key,{number:state.number??0})}</span>
-            <span className="sr-only">{t('map.created',{date:formatTimestamp(branch.created_at,locale)})}{branch.pull_request?.merged_at&&` ${t('map.mergedAt',{date:formatTimestamp(branch.pull_request.merged_at,locale)})}`}</span>
+            <span className="sr-only">{t('map.created',{date:formatTimestamp(branch.created_at,locale)})}{merged&&` ${t('map.mergedAt',{date:formatTimestamp(merged,locale)})}`}</span>
           </Link>
-        </li>)}
+        </li>;})}
       </ul>
     </div>;
 }

@@ -91,7 +91,7 @@ func (q *Queries) ClaimBranchRestore(ctx context.Context, arg ClaimBranchRestore
 }
 
 const findMemberBranch = `-- name: FindMemberBranch :one
-SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at, b.deleted_sha, b.restoring, b.has_commits, b.commits_checked_at FROM branches b JOIN workspace_members m ON m.workspace_id = b.workspace_id
+SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at, b.deleted_sha, b.restoring, b.has_commits, b.commits_checked_at, b.merged_at, b.work_sha FROM branches b JOIN workspace_members m ON m.workspace_id = b.workspace_id
 JOIN workspaces w ON w.id = b.workspace_id
 WHERE b.id = $1 AND m.user_id = $2 AND m.removed_at IS NULL AND w.archived_at IS NULL
 `
@@ -126,6 +126,8 @@ func (q *Queries) FindMemberBranch(ctx context.Context, arg FindMemberBranchPara
 		&i.Restoring,
 		&i.HasCommits,
 		&i.CommitsCheckedAt,
+		&i.MergedAt,
+		&i.WorkSha,
 	)
 	return i, err
 }
@@ -133,7 +135,7 @@ func (q *Queries) FindMemberBranch(ctx context.Context, arg FindMemberBranchPara
 const finishBranch = `-- name: FinishBranch :one
 UPDATE branches SET status = $1, remote_sha = $2, error_code = $3, updated_at = now()
 WHERE workspace_id = $4 AND id = $5 AND status IN ('pending','unknown')
-RETURNING id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at
+RETURNING id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at, merged_at, work_sha
 `
 
 type FinishBranchParams struct {
@@ -175,6 +177,8 @@ func (q *Queries) FinishBranch(ctx context.Context, arg FinishBranchParams) (Bra
 		&i.Restoring,
 		&i.HasCommits,
 		&i.CommitsCheckedAt,
+		&i.MergedAt,
+		&i.WorkSha,
 	)
 	return i, err
 }
@@ -183,7 +187,7 @@ const finishBranchRestore = `-- name: FinishBranchRestore :one
 UPDATE branches SET restoring = false, updated_at = now(),
     deleted_at = CASE WHEN $1::bool THEN NULL ELSE deleted_at END,
     deleted_sha = CASE WHEN $1::bool THEN NULL ELSE deleted_sha END
-WHERE workspace_id = $2 AND id = $3 RETURNING id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at
+WHERE workspace_id = $2 AND id = $3 RETURNING id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at, merged_at, work_sha
 `
 
 type FinishBranchRestoreParams struct {
@@ -217,12 +221,14 @@ func (q *Queries) FinishBranchRestore(ctx context.Context, arg FinishBranchResto
 		&i.Restoring,
 		&i.HasCommits,
 		&i.CommitsCheckedAt,
+		&i.MergedAt,
+		&i.WorkSha,
 	)
 	return i, err
 }
 
 const getBranch = `-- name: GetBranch :one
-SELECT id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at FROM branches WHERE workspace_id = $1 AND id = $2
+SELECT id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at, merged_at, work_sha FROM branches WHERE workspace_id = $1 AND id = $2
 `
 
 type GetBranchParams struct {
@@ -255,12 +261,14 @@ func (q *Queries) GetBranch(ctx context.Context, arg GetBranchParams) (Branch, e
 		&i.Restoring,
 		&i.HasCommits,
 		&i.CommitsCheckedAt,
+		&i.MergedAt,
+		&i.WorkSha,
 	)
 	return i, err
 }
 
 const getBranchByKey = `-- name: GetBranchByKey :one
-SELECT id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at FROM branches WHERE workspace_id = $1 AND idempotency_key = $2
+SELECT id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at, merged_at, work_sha FROM branches WHERE workspace_id = $1 AND idempotency_key = $2
 `
 
 type GetBranchByKeyParams struct {
@@ -293,12 +301,14 @@ func (q *Queries) GetBranchByKey(ctx context.Context, arg GetBranchByKeyParams) 
 		&i.Restoring,
 		&i.HasCommits,
 		&i.CommitsCheckedAt,
+		&i.MergedAt,
+		&i.WorkSha,
 	)
 	return i, err
 }
 
 const listBranchOperations = `-- name: ListBranchOperations :many
-SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at, b.deleted_sha, b.restoring, b.has_commits, b.commits_checked_at, (t.archived_at IS NOT NULL)::bool AS task_archived FROM branches b JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id
+SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at, b.deleted_sha, b.restoring, b.has_commits, b.commits_checked_at, b.merged_at, b.work_sha, (t.archived_at IS NOT NULL)::bool AS task_archived FROM branches b JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id
 WHERE b.workspace_id = $1
 AND ($2::uuid IS NULL OR b.task_id = $2::uuid)
 AND ($3::uuid IS NULL OR b.repository_id = $3::uuid)
@@ -363,6 +373,8 @@ func (q *Queries) ListBranchOperations(ctx context.Context, arg ListBranchOperat
 			&i.Branch.Restoring,
 			&i.Branch.HasCommits,
 			&i.Branch.CommitsCheckedAt,
+			&i.Branch.MergedAt,
+			&i.Branch.WorkSha,
 			&i.TaskArchived,
 		); err != nil {
 			return nil, err
@@ -376,7 +388,7 @@ func (q *Queries) ListBranchOperations(ctx context.Context, arg ListBranchOperat
 }
 
 const lockBranch = `-- name: LockBranch :one
-SELECT id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at FROM branches WHERE workspace_id = $1 AND id = $2 FOR UPDATE
+SELECT id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at, merged_at, work_sha FROM branches WHERE workspace_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockBranchParams struct {
@@ -409,13 +421,15 @@ func (q *Queries) LockBranch(ctx context.Context, arg LockBranchParams) (Branch,
 		&i.Restoring,
 		&i.HasCommits,
 		&i.CommitsCheckedAt,
+		&i.MergedAt,
+		&i.WorkSha,
 	)
 	return i, err
 }
 
 const markBranchDeleted = `-- name: MarkBranchDeleted :one
 UPDATE branches SET deleted_at = COALESCE(deleted_at, now()), deleted_sha = $1, updated_at = now()
-WHERE workspace_id = $2 AND id = $3 RETURNING id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at
+WHERE workspace_id = $2 AND id = $3 RETURNING id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at, merged_at, work_sha
 `
 
 type MarkBranchDeletedParams struct {
@@ -450,15 +464,35 @@ func (q *Queries) MarkBranchDeleted(ctx context.Context, arg MarkBranchDeletedPa
 		&i.Restoring,
 		&i.HasCommits,
 		&i.CommitsCheckedAt,
+		&i.MergedAt,
+		&i.WorkSha,
 	)
 	return i, err
+}
+
+const nextBranchSequence = `-- name: NextBranchSequence :one
+SELECT (GREATEST(count(*), max(substring(branch_name FROM '\.([0-9]{1,6})')::bigint)) + 1)::bigint AS sequence
+FROM branches WHERE workspace_id = $1 AND task_id = $2 AND status IN ('pending', 'created', 'unknown')
+`
+
+type NextBranchSequenceParams struct {
+	WorkspaceID uuid.UUID
+	TaskID      uuid.UUID
+}
+
+// Deleted branches keep their number. Only the sequence of a task ID puts a dot in a name.
+func (q *Queries) NextBranchSequence(ctx context.Context, arg NextBranchSequenceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, nextBranchSequence, arg.WorkspaceID, arg.TaskID)
+	var sequence int64
+	err := row.Scan(&sequence)
+	return sequence, err
 }
 
 const observeBranch = `-- name: ObserveBranch :one
 UPDATE branches SET status = 'unknown', error_code = $1, updated_at = now()
 WHERE workspace_id = $2 AND id = $3
 AND ((status = 'unknown' AND error_code IS DISTINCT FROM $1) OR (status = 'pending' AND attempted_at < now() - interval '30 seconds'))
-RETURNING id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at
+RETURNING id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at, merged_at, work_sha
 `
 
 type ObserveBranchParams struct {
@@ -492,6 +526,8 @@ func (q *Queries) ObserveBranch(ctx context.Context, arg ObserveBranchParams) (B
 		&i.Restoring,
 		&i.HasCommits,
 		&i.CommitsCheckedAt,
+		&i.MergedAt,
+		&i.WorkSha,
 	)
 	return i, err
 }
@@ -499,7 +535,7 @@ func (q *Queries) ObserveBranch(ctx context.Context, arg ObserveBranchParams) (B
 const reserveBranch = `-- name: ReserveBranch :one
 INSERT INTO branches (id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by)
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$10)
-ON CONFLICT DO NOTHING RETURNING id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at
+ON CONFLICT DO NOTHING RETURNING id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, created_at, updated_at, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at, merged_at, work_sha
 `
 
 type ReserveBranchParams struct {
@@ -551,6 +587,8 @@ func (q *Queries) ReserveBranch(ctx context.Context, arg ReserveBranchParams) (B
 		&i.Restoring,
 		&i.HasCommits,
 		&i.CommitsCheckedAt,
+		&i.MergedAt,
+		&i.WorkSha,
 	)
 	return i, err
 }

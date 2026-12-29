@@ -5,9 +5,11 @@ import { BranchNameDialog,type Suggestion } from './branch-name-dialog';
 import { APIError,type Repository } from '../auth/api';
 import type { Task } from '../tasks/task-model';
 import { usePages } from '@/lib/use-pages';
+import { useBranchNameStart } from './use-branch-name-start';
 import type { components } from '@/lib/api-types';
 
 vi.mock('@/lib/use-pages',()=>({usePages:vi.fn()}));
+vi.mock('./use-branch-name-start',()=>({useBranchNameStart:vi.fn()}));
 
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
 afterEach(cleanup);
@@ -15,7 +17,7 @@ const task={id:'task',display_id:'REF-024',task_number:24,repository_id:'repo'} 
 const repo={id:'repo',state:'active',owner_name:'acme',repo_name:'api',default_branch:'main'} as Repository;
 const options={items:[repo],isPending:false,error:null,refetch:vi.fn(),hasNextPage:false,isFetchingNextPage:false,fetchNextPage:vi.fn()};
 const remoteOptions={...options,items:[{name:'main',sha:'abc',protected:true},{name:'develop',sha:'def',protected:false}]};
-beforeEach(()=>{vi.mocked(usePages).mockReturnValue(remoteOptions as unknown as ReturnType<typeof usePages>);});
+beforeEach(()=>{vi.mocked(useBranchNameStart).mockReturnValue(undefined);vi.mocked(usePages).mockReturnValue(remoteOptions as unknown as ReturnType<typeof usePages>);});
 
 it('allows manual input when the provider fails and accepts any git-safe name, not only the workspace template',()=>{
   render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={new Error('AI unavailable')} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
@@ -35,6 +37,27 @@ it('prefills the task type prefix and generates for it',async()=>{
   expect(screen.queryByLabelText('Branch type')).toBeNull();
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate name'}));});
   expect(onGenerate).toHaveBeenLastCalledWith({repository_id:'repo',base_branch:'main',type:'refactor'});
+});
+
+it('fills in the task ID when it arrives, but keeps a name that was typed before',()=>{
+  const dialog=(key:string)=><BranchNameDialog key={key} task={{...task,task_type:'feature'} as Task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={vi.fn()} onRefresh={vi.fn()}/>;
+  const {rerender}=render(dialog('first'));
+  const input=()=>screen.getByLabelText<HTMLInputElement>('Branch name');
+  expect(input().value).toBe('feature/');
+  vi.mocked(useBranchNameStart).mockReturnValue('feature/REF-024.2-');
+  rerender(dialog('first'));
+  expect(input().value).toBe('feature/REF-024.2-');
+  expect(input().getAttribute('aria-invalid')).toBe('false');
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(true);
+  fireEvent.change(input(),{target:{value:'feature/REF-024.2-Login'}});
+  expect(input().value).toBe('feature/REF-024.2-login');
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(false);
+  vi.mocked(useBranchNameStart).mockReturnValue(undefined);
+  rerender(dialog('second'));
+  fireEvent.change(input(),{target:{value:'feature/mine'}});
+  vi.mocked(useBranchNameStart).mockReturnValue('feature/REF-024.2-');
+  rerender(dialog('second'));
+  expect(input().value).toBe('feature/mine');
 });
 
 it('generates using the selected existing base branch',()=>{

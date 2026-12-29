@@ -1,5 +1,6 @@
 import { describe,expect,it } from 'vitest';
-import { awaitsCommits,branchGroup,branchState,branchSteps,isLive,joinBranches,mainBranch } from './branch-state';
+import { awaitsGitHub,branchGroup,branchState,branchSteps,isLive,joinBranches,mainBranch } from './branch-state';
+import type { Repository } from '../auth/api';
 import type { BranchOperation } from './branch-operation';
 
 type Pull=NonNullable<BranchOperation['pull_request']>;
@@ -30,10 +31,30 @@ it('turns blue with the first commit and leaves later states to the pull request
   expect(branchState(branch({has_commits:true,pull_request:pull('merged')}))).toEqual({tone:'merged',key:'branchState.merged'});
 });
 
-it('waits for commits only where a first one can still appear',()=>{
-  expect(awaitsCommits(branch())).toBe(true);
-  expect(awaitsCommits(branch({pull_request:pull('open')}))).toBe(true);
-  for(const change of [{has_commits:true},{task_archived:true},{deleted_at:day(21)},{status:'unknown'},{pull_request:pull('merged')}] as const)expect(awaitsCommits(branch(change))).toBe(false);
+it('treats a merge without a pull request as merged, unless a pull request is open',()=>{
+  const direct={has_commits:true,merged_at:day(21)};
+  expect(branchState(branch(direct))).toEqual({tone:'merged',key:'branchState.merged'});
+  expect(branchState(branch({...direct,pull_request:pull('closed')}))).toEqual({tone:'merged',key:'branchState.merged'});
+  expect(branchState(branch({...direct,pull_request:pull('open')}))).toEqual({tone:'open',key:'branchState.open',number:7});
+  expect(branchGroup(branch(direct))).toBe('merged');
+  expect(branchGroup(branch({...direct,pull_request:pull('open')}))).toBe('open');
+  expect(branchGroup(branch({...direct,deleted_at:day(22)}))).toBe('deleted');
+  expect(branchSteps(branch(direct)).map(step=>step.id)).toEqual(['base','branch','merged']);
+  expect(mainBranch([branch(direct)],true)).toBeNull();
+});
+
+it('keeps asking GitHub about every branch that can still change there',()=>{
+  for(const change of [{},{has_commits:true},{pull_request:pull('open')},{has_commits:true,merged_at:day(21)}] as const)expect(awaitsGitHub(branch(change),{items:[],complete:false})).toBe(true);
+  for(const change of [{task_archived:true},{deleted_at:day(21)},{status:'unknown'},{pull_request:pull('merged')}] as const)expect(awaitsGitHub(branch(change),{items:[],complete:false})).toBe(false);
+});
+
+it('stops asking about branches of a repository that Refline cannot read',()=>{
+  const repositories=(state:string,complete=true)=>({items:[{id:'repo',state}] as Repository[],complete});
+  expect(awaitsGitHub(branch(),repositories('active'))).toBe(true);
+  expect(awaitsGitHub(branch(),repositories('unavailable'))).toBe(false);
+  // The list has no disconnected repositories. While it is incomplete, a missing one can still be active.
+  expect(awaitsGitHub(branch({repository_id:'other'}),repositories('active'))).toBe(false);
+  expect(awaitsGitHub(branch({repository_id:'other'}),repositories('active',false))).toBe(true);
 });
 
 it('counts a branch as live only while GitHub has it',()=>{

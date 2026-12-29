@@ -16,7 +16,7 @@ import { usePages } from '@/lib/use-pages';
 import { api,APIError,withCurrentSession,type Member,type PanelProps,type Repository } from '../auth/api';
 import { BranchNameDialog,type Suggestion,type SuggestionInput } from '../branches/branch-name-dialog';
 import { type BranchCreate,type BranchOperation } from '../branches/branch-operation';
-import { awaitsCommits,joinBranches } from '../branches/branch-state';
+import { awaitsGitHub,joinBranches,repositoryPace } from '../branches/branch-state';
 import { DeleteBranchDialog } from '../branches/delete-branch-dialog';
 import { RestoreBranchDialog } from '../branches/restore-branch-dialog';
 import { MergeDialog } from '../branches/merge-dialog';
@@ -47,7 +47,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   const {q,status,priority,assignee}=props.filters;
   const t=useT();
   const {locale}=useLocale();
-  const writable=role!=='viewer';
+  const writable=role!=='viewer',canDelete=role==='owner'||role==='admin';
   const overlay=useSyncExternalStore(subscribeDetail,mobileDetail,serverDetail);
   const client=useQueryClient();
   const [view,setView]=useState<View>(mine?'list':'board');
@@ -58,6 +58,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   const [selected,setSelected]=useState<string|null>(props.initialTask??null);
   const [expanded,setExpanded]=useState(false);
   const [archiving,setArchiving]=useState<Task|null>(null);
+  const [removing,setRemoving]=useState<Task|null>(null);
   const [restoring,setRestoring]=useState<string|null>(null);
   const [confirming,setConfirming]=useState<Confirming|null>(null);
   const [relocating,setRelocating]=useState<Task|null>(null);
@@ -78,7 +79,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   if(assignee&&!mine)query.set('assignee_id',assignee);
   if(mine)query.set('assigned_to_me','true');
   const key=['tasks',profile.user.id,workspaceId];
-  const repositoryQuery=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
+  const repositoryQuery=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`,true,present&&repositoryPace);
   const repositories={...repositoryQuery,items:props.selectedRepository&&!repositoryQuery.items.some(item=>item.id===props.selectedRepository?.id)?[...repositoryQuery.items,props.selectedRepository]:repositoryQuery.items};
   const canCreate=writable&&repositories.items.some(item=>item.id===repo&&item.state==='active');
   const members=usePages<Member>(['members',profile.user.id,workspaceId],`workspaces/${workspaceId}/members`);
@@ -105,7 +106,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   }
   const archive=useMutation({mutationFn:(task:Task)=>withCurrentSession(profile,onProfile,csrf=>api<void>(`tasks/${task.id}?version=${task.version}`,{method:'DELETE',csrf})),onSuccess:async()=>{setArchiving(null);setSelected(null);toast.success(t('tasks.archived'),'task');await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setArchiving(null);toast.error(t('tasks.changedArchive'),'task');await refresh();}}});
   // The overlay would open above these dialogs when the window crosses the breakpoint.
-  const dialogOpen=!!(editor||confirming||archiving||relocating||naming||merging||deleting||recovering);
+  const dialogOpen=!!(editor||confirming||archiving||removing||relocating||naming||merging||deleting||recovering);
   const path=`workspaces/${workspaceId}/tasks?${query}`;
   const listKey=[...key,query.toString()];
   const linked=props.linkedTask?.id===selected&&!props.linkedTask.archived_at?props.linkedTask:undefined;
@@ -117,7 +118,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   // Only an addition to the tasks: its error stays silent, and a task without a match shows nothing.
   const branches=useWorkspaceBranches(workspaceId,profile.user.id,present&&!working&&!covered&&30_000,!inArchive);
   const taskBranches=joinBranches(branches.items),allBranches=branches.isSuccess&&!branches.hasNextPage&&!branches.incomplete;
-  const waiting=tasks.items.some(task=>task.status==='merged'&&!!task.merge_checks&&task.merge_checks!=='passed')||branches.items.some(awaitsCommits);
+  const waiting=tasks.items.some(task=>task.status==='merged'&&!!task.merge_checks&&task.merge_checks!=='passed')||branches.items.some(branch=>awaitsGitHub(branch,{items:repositories.items,complete:repositoryQuery.isSuccess&&!repositoryQuery.hasNextPage&&!repositoryQuery.incomplete}));
   useMergeChecks({workspaceId,profile,onProfile,waiting,enabled:writable&&!inArchive&&present&&!working&&!covered&&tasks.isSuccess&&!tasks.error,onChanged:()=>{for(const queryKey of [key,['branch-operations',profile.user.id,workspaceId]])void client.invalidateQueries({queryKey,refetchType:working?'none':'active'});}});
   // A link can name a task that is not in the loaded pages.
   const active=tasks.items.find(task=>task.id===selected)??linked;
@@ -127,7 +128,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
       if(selected===task.id)closeDetails();
       toast.success(t('tasks.restored',{id:result.display_id,status:t(taskStatusKeys[result.status])}),'task');
       await refresh();
-      focusAfterRestore(task.id,others);
+      focusAfterRemoval(task.id,others);
     },
     onError:async (error,task)=>{
       const others=neighbours(task.id);
@@ -136,9 +137,20 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
       else if(!inArchive)toast.error(msg(t,error.message),'task');
       if(!(error instanceof APIError)||error.status!==409)return;
       await refresh();
-      focusAfterRestore(task.id,[task.id,...others]);
+      focusAfterRemoval(task.id,[task.id,...others]);
     },
     onSettled:()=>setRestoring(null)});
+  const remove=useMutation({mutationFn:(task:Task)=>withCurrentSession(profile,onProfile,csrf=>api<void>(`tasks/${task.id}/delete`,{method:'POST',body:{version:task.version},csrf})),
+    onSuccess:(_,task)=>{toast.success(t('tasks.deleted',{id:task.display_id}),'task');return leave(task);},
+    // Someone else restored or deleted the task first.
+    onError:async(error,task)=>{if(versionConflict(error)||error instanceof APIError&&error.status===404){toast.error(t('tasks.changedDelete'),'task');await leave(task);}}});
+  async function leave(task:Task){
+    const others=neighbours(task.id);
+    setRemoving(null);
+    if(selected===task.id)closeDetails();
+    await refresh();
+    focusAfterRemoval(task.id,others);
+  }
   // A refresh that is already running could remove the card or the dialog in use.
   // The request can also carry the user's own change, so the list is marked as old and requested again afterwards.
   const stopRefresh=useEffectEvent(()=>{
@@ -174,6 +186,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   function editable(task:Task){return !task.archived_at&&canRestore(task);}
   function canRestore(task:Task){return writable&&task.repository_state==='active';}
   function restoreTask(task:Task){if(restoring)return;setRestoring(task.id);restore.mutate(task);}
+  function removeTask(task:Task){if(restoring)return;remove.reset();setRemoving(task);}
   function closeDetails(){setSelected(null);setExpanded(false);}
   function changeView(next:View){if(next===view)return;setView(next);closeDetails();if(!restoring)restore.reset();}
   // The following rows, then the earlier ones, the closest first.
@@ -182,10 +195,10 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
     return [...ids.slice(index+1),...ids.slice(0,index).reverse()];
   }
   // Continues at the closest row when the task has left the list with its button. A user who already moved on keeps the focus there.
-  function focusAfterRestore(id:string,candidates:string[]){
+  function focusAfterRemoval(id:string,candidates:string[]){
     if(!inArchive)return;
     const focused=document.activeElement;
-    if(focused&&focused!==document.body&&focused.id!==`task-${id}`&&focused.getAttribute('data-restore')!==id)return;
+    if(focused&&focused!==document.body&&focused.id!==`task-${id}`&&focused.getAttribute('data-archive-action')!==id)return;
     const listed=new Set(client.getQueryData<{pages:{items:Task[]}[]}>(listKey)?.pages.flatMap(page=>page.items.map(item=>item.id)));
     const next=candidates.find(item=>listed.has(item));
     if(next===id&&focused!==document.body)return;
@@ -255,15 +268,15 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   function group(id:string,name:string,items:Task[],status?:Status){return items.length>0&&<section key={id} className="task-group" data-group={id} aria-label={name}><header className="group-head">{status&&<StatusIcon status={status}/>}<h2>{name}</h2><span className="count">{items.length}</span></header><ul className="task-table">{items.map(task=>row(task,!status))}</ul></section>;}
   const today=localDay();
   // My tasks lists work still to do, so finished tasks stay out unless the status filter asks for them.
-  const visible=mine&&!status?tasks.items.filter(task=>task.status!=='done'):tasks.items;
+  const visible=mine&&!status&&!inArchive?tasks.items.filter(task=>task.status!=='done'):tasks.items;
   const ordered=sortTasks(visible,sort);
   const shownStatus=status||mobileStatus;
   const activeFilters=[priority,status,assignee].filter(Boolean).length;
   const full=!!active&&expanded&&!overlay;
   function detail(variant:'panel'|'dialog'|'full',notice?:ReactNode){
-    return active&&<TaskDetail variant={variant} task={active} workspaceId={workspaceId} userId={profile.user.id} repositories={repositories.items} writable={writable} editable={editable(active)} canRestore={canRestore(active)} restoring={restoring}
+    return active&&<TaskDetail variant={variant} task={active} workspaceId={workspaceId} userId={profile.user.id} repositories={repositories.items} writable={writable} editable={editable(active)} canRestore={canRestore(active)} canDelete={canDelete} restoring={restoring}
       status={editable(active)?statusSelect(active,t('tasks.taskStatus')):t(taskStatusKeys[active.status])} people={people(active)} repository={repositoryNotice(active)??taskRepo(active)} notice={notice} backLabel={mine?t('tasks.backMine'):t('tasks.backBoard')}
-      onEdit={()=>startEdit(active)} onExpand={()=>setExpanded(true)} onBack={()=>setExpanded(false)} onClose={()=>closeDetail(active.id)} onArchive={()=>{archive.reset();setArchiving(active);}} onRestore={restoreTask} onRelocate={()=>{move.reset();setRelocating(active);}} onDone={()=>moveTask(active,'done')} onCreateBranch={()=>{suggestion.reset();setNaming(active);}}
+      onEdit={()=>startEdit(active)} onExpand={()=>setExpanded(true)} onBack={()=>setExpanded(false)} onClose={()=>closeDetail(active.id)} onArchive={()=>{archive.reset();setArchiving(active);}} onRestore={restoreTask} onRemove={removeTask} onRelocate={()=>{move.reset();setRelocating(active);}} onDone={()=>moveTask(active,'done')} onCreateBranch={()=>{suggestion.reset();setNaming(active);}}
       onMerge={(branch,remaining)=>setMerging({branch,remaining})} onDelete={(branch,creator)=>setDeleting({branch,creator})} onRestoreBranch={setRecovering} onBranchChanged={branchChanged}/>;
   }
   return <section className={`tasks-panel${active&&!overlay&&!full?' has-detail':''}`} aria-labelledby="tasks-title">
@@ -271,7 +284,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
     <div className="workspace-heading"><h1 id="tasks-title" tabIndex={-1}>{mine?t('nav.myTasks'):t('nav.board')}</h1>{writable&&<button type="button" className="primary-button" disabled={!canCreate} onClick={()=>startEdit()}><Icon name="plus"/>{t('task.new')}</button>}</div>
     {writable&&!canCreate&&<p className="item-meta" role="status">{t('tasks.selectRepoHint')}</p>}
     <div className="task-toolbar">
-      {!mine&&<div className="task-view-toggle" role="group" aria-label={t('tasks.view')}><button type="button" aria-pressed={view==='board'} onClick={()=>changeView('board')}><Icon name="board"/>{t('tasks.view.board')}</button><button type="button" aria-pressed={view==='list'} onClick={()=>changeView('list')}><Icon name="list"/>{t('tasks.view.list')}</button><button type="button" aria-pressed={inArchive} onClick={()=>changeView('archived')}><Icon name="box"/>{t('tasks.view.archived')}</button></div>}
+      <div className="task-view-toggle" role="group" aria-label={t('tasks.view')}>{!mine&&<button type="button" aria-pressed={view==='board'} onClick={()=>changeView('board')}><Icon name="board"/>{t('tasks.view.board')}</button>}<button type="button" aria-pressed={view==='list'} onClick={()=>changeView('list')}><Icon name="list"/>{t('tasks.view.list')}</button><button type="button" aria-pressed={inArchive} onClick={()=>changeView('archived')}><Icon name="box"/>{t('tasks.view.archived')}</button></div>
       <div className="task-toolbar-actions">
         <button type="button" className="toolbar-button filter-toggle" aria-expanded={filtersOpen} aria-controls="task-filters" onClick={()=>setFiltersOpen(open=>!open)}><Icon name="filter"/>{t('tasks.filter')}{activeFilters>0&&<span className="count">{activeFilters}<span className="sr-only">{t('tasks.filter.active')}</span></span>}<Icon name="chevron"/></button>
         {!inArchive&&<label className="toolbar-button"><Icon name="sort"/><select aria-label={t('tasks.sort')} value={sort} onChange={event=>setSort(event.target.value as Sort)}>{Object.entries(sortKeys).map(([value,key])=><option key={value} value={value}>{t(key)}</option>)}</select></label>}
@@ -284,13 +297,13 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
     <RequestError error={tasks.error} onRetry={tasks.refetch}/>{!relocating&&<RequestError error={move.error}/>}
     {inArchive&&<RequestError error={restore.error}/>}
     {tasks.incomplete&&<div role="status" className="task-notice"><p>{t('tasks.incomplete')}</p><button className="secondary-button" disabled={retrying===path} onClick={()=>{setRetrying(path);void tasks.refetch().finally(()=>setRetrying(current=>current===path?'':current));}}>{t('tasks.tryAgain')}</button></div>}
-    {tasks.isSuccess&&!visible.length&&!tasks.hasNextPage&&!tasks.incomplete&&<div className="workspace-state"><h3>{t('tasks.none.title')}</h3><p>{mine?t('tasks.none.mine'):t(inArchive?'tasks.none.archived':'tasks.none.board')}</p></div>}
+    {tasks.isSuccess&&!visible.length&&!tasks.hasNextPage&&!tasks.incomplete&&<div className="workspace-state"><h3>{t('tasks.none.title')}</h3><p>{t(inArchive?'tasks.none.archived':mine?'tasks.none.mine':'tasks.none.board')}</p></div>}
     {view==='board'&&!status&&<div className="status-tabs" role="group" aria-label={t('tasks.boardStatus')}>{statuses.map(value=><button key={value} type="button" aria-pressed={mobileStatus===value} onClick={()=>setMobileStatus(value)}><StatusIcon status={value}/>{t(taskStatusKeys[value])}<span className="count">{ordered.filter(task=>task.status===value).length}</span></button>)}</div>}
     {view==='board'?<div className="task-board">{statuses.filter(value=>!status||status===value).map(value=>{const items=ordered.filter(task=>task.status===value);return <section key={value} className="task-column" data-tone={value} data-mobile-active={value===shownStatus||undefined} aria-label={t(taskStatusKeys[value])} onDragOver={event=>{if(dragged)event.preventDefault();}} onDrop={event=>{event.preventDefault();drop(value);}}>
       <header><StatusIcon status={value}/><h2>{t(taskStatusKeys[value])}</h2><span className="count">{items.length}</span>{writable&&<button type="button" className="icon-button" aria-label={t('tasks.addToColumn',{status:t(taskStatusKeys[value])})} disabled={!canCreate} onClick={()=>startEdit(undefined,value)}><Icon name="plus"/></button>}</header>
       {items.map(card)}{!items.length&&<p className="task-empty">{t('tasks.noTasks')}</p>}
       {writable&&<button type="button" className="task-add" disabled={!canCreate} onClick={()=>startEdit(undefined,value)}><Icon name="plus"/>{t('tasks.add')}<span className="sr-only">{t('tasks.addTo',{status:t(taskStatusKeys[value])})}</span></button>}
-    </section>;})}</div>:inArchive?tasks.items.length>0&&<div className="task-list"><ArchivedTasks tasks={tasks.items} selected={selected} restoring={restoring} canRestore={canRestore} repository={task=>repositoryNotice(task)??taskRepo(task)} onOpen={setSelected} onRowClick={openFromCard} onRestore={restoreTask}/></div>:ordered.length>0&&<div className="task-list">{mine?groupTasks(ordered,today).map(item=>group(item.id,t(item.labelKey),item.tasks)):statuses.map(value=>group(value,t(taskStatusKeys[value]),ordered.filter(task=>task.status===value),value))}</div>}
+    </section>;})}</div>:inArchive?tasks.items.length>0&&<div className="task-list"><ArchivedTasks tasks={tasks.items} selected={selected} restoring={restoring} canRestore={canRestore} canDelete={canDelete} repository={task=>repositoryNotice(task)??taskRepo(task)} onOpen={setSelected} onRowClick={openFromCard} onRestore={restoreTask} onRemove={removeTask}/></div>:ordered.length>0&&<div className="task-list">{mine?groupTasks(ordered,today).map(item=>group(item.id,t(item.labelKey),item.tasks)):statuses.map(value=>group(value,t(taskStatusKeys[value]),ordered.filter(task=>task.status===value),value))}</div>}
     <LoadMore query={tasks}/>
     </div>}
     {active&&!overlay&&!full&&<aside className="task-detail" aria-label={t('tasks.detailsOf',{id:active.display_id})}>{detail('panel')}</aside>}
@@ -298,6 +311,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
     {editor&&<TaskDialog currentUserId={profile.user.id} task={editor.task} initialStatus={editor.status} initialRepository={repo||undefined} repositories={repositories} members={members} busy={save.isPending} error={editor.task&&versionConflict(save.error)?new APIError(409,'task.conflict'):save.error} onDismiss={()=>setEditor(null)} onSave={input=>saveTask(editor.task,input)}/>}
     {confirming&&<ConfirmDialog title={t('mergeState.confirmTitle')} message={t(confirming.task.merge_checks==='failed'?'mergeState.confirmFailed':'mergeState.confirmWaiting',{id:confirming.task.display_id})} action={t('mergeState.moveDone')} busy={false} onConfirm={()=>{setConfirming(null);confirming.run();}} onDismiss={()=>setConfirming(null)}/>}
     {archiving&&<ConfirmDialog title={t('tasks.archive.title')} message={t('tasks.archive.message',{id:archiving.display_id})} action={t('tasks.archive')} busy={archive.isPending} error={archive.error} onConfirm={()=>archive.mutate(archiving)} onDismiss={()=>setArchiving(null)}/>}
+    {removing&&<ConfirmDialog title={t('tasks.delete.title')} message={t('tasks.delete.message',{id:removing.display_id})} action={t('tasks.delete.action')} busy={remove.isPending} error={remove.error} onConfirm={()=>remove.mutate(removing)} onDismiss={()=>setRemoving(null)}/>}
     {relocating&&<MoveTaskDialog task={relocating} repositories={repositories} busy={move.isPending} error={move.error} onDismiss={()=>{move.reset();setRelocating(null);}} onMove={repository_id=>move.mutate({task:relocating,input:{version:relocating.version,repository_id}})}/>}
     {naming&&<BranchNameDialog task={naming} repositories={repositories} userId={profile.user.id} busy={suggestion.isPending} error={suggestion.error} onDismiss={()=>{suggestion.reset();setNaming(null);}} onGenerate={input=>suggestion.mutateAsync({task:naming,input})} onCreate={(input,key)=>createBranch(naming,input,key)} onRefresh={async id=>{const result=await api<BranchOperation>(`branches/${id}`);await refreshBranches();return result;}}/>}
     {merging&&active&&<MergeDialog branch={merging.branch} task={active} remaining={merging.remaining} canWrite={editable(active)} profile={profile} onProfile={onProfile} onChanged={()=>branchChanged(merging.branch)} onDone={()=>{setMerging(null);moveTask(active,'done');}} onDelete={branch=>{setMerging(null);setDeleting({branch});}} onDismiss={()=>setMerging(null)}/>}

@@ -176,7 +176,7 @@ export interface paths {
         post?: never;
         /**
          * Remove permitted workspace membership
-         * @description Retains historical references. Does not automatically revoke GitHub repository access.
+         * @description Retains historical references. In a manual workspace, GitHub repository access is not changed. In a GitHub-managed workspace, revokes direct collaborator access on connected active repositories first and returns 409 if organization or team access remains.
          */
         delete: operations["removeMember"];
         options?: never;
@@ -442,6 +442,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task_id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete an archived task for good
+         * @description Only an owner or admin with the access that archiving needs can delete a task, and nobody can undo it. No task list shows the task again and every task endpoint answers 404 for it. Its branches stay on GitHub and in the branch list. Returns 409 version_conflict if the task changed or is not archived, and 409 repository_unavailable while its repository is not active.
+         */
+        post: operations["deleteTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/branch-suggestions": {
         parameters: {
             query?: never;
@@ -456,6 +476,26 @@ export interface paths {
          * @description Generate a candidate name without creating a branch. If type is omitted, select an allowed type from the task information.
          */
         post: operations["suggestBranch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task_id}/branch-name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the start of the next branch name
+         * @description The part of the workspace naming template before the slug. From the second branch of the task on, the task ID has a sequence, such as REF-024.2. The sequence is not reserved.
+         */
+        get: operations["getBranchNameStart"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -830,7 +870,7 @@ export interface components {
             role: "owner" | "admin" | "member" | "viewer";
             /** Format: date-time */
             created_at: string;
-            /** @description Membership is derived from connected GitHub repositories. */
+            /** @description Collaborators of connected GitHub repositories join automatically while preserving workspace roles customized in Refline. */
             github_managed?: boolean;
         };
         WorkspaceCreate: {
@@ -1051,6 +1091,10 @@ export interface components {
             /** @description Current task version. */
             version: number;
         };
+        TaskDelete: {
+            /** @description Current task version. */
+            version: number;
+        };
         TaskUpdate: {
             /**
              * Format: uuid
@@ -1068,6 +1112,9 @@ export interface components {
             due_date?: string | null;
             before_task_id?: string | null;
             version: number;
+        };
+        BranchNameStart: {
+            prefix: string;
         };
         BranchSuggestionCreate: {
             /**
@@ -1098,7 +1145,7 @@ export interface components {
              */
             repository_id: string;
             base_branch: string;
-            /** @description AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Both require repository validation. */
+            /** @description AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Capital letters and a dot are allowed only in the ID of the task, such as REF-024 or REF-024.2. Both require repository validation. */
             branch_name: string;
             model: string;
             /** Format: date-time */
@@ -1111,7 +1158,7 @@ export interface components {
              */
             repository_id: string;
             base_branch: string;
-            /** @description AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Both require repository validation. */
+            /** @description AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Capital letters and a dot are allowed only in the ID of the task, such as REF-024 or REF-024.2. Both require repository validation. */
             branch_name: string;
             suggestion_id?: string | null;
         };
@@ -1138,13 +1185,15 @@ export interface components {
             repository_id: string;
             base_branch: string;
             base_sha: string | null;
-            /** @description AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Both require repository validation. */
+            /** @description AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Capital letters and a dot are allowed only in the ID of the task, such as REF-024 or REF-024.2. Both require repository validation. */
             branch_name: string;
             /** @enum {string} */
             status: "pending" | "created" | "failed" | "conflict" | "unknown";
             remote_sha: string | null;
             /** @description Whether GitHub reported a commit that the base branch does not have. An open page looks for the first one, so false can mean that nobody has looked yet. It stays true afterwards. */
             has_commits: boolean;
+            /** @description When Refline found that the base branch has all commits of the branch without a merged pull request. Null otherwise, and again after new commits. An open pull request takes precedence. */
+            merged_at: string | null;
             html_url: string | null;
             error_code: string | null;
             /**
@@ -2569,6 +2618,41 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    deleteTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskDelete"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     suggestBranch: {
         parameters: {
             query?: never;
@@ -2594,6 +2678,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BranchSuggestion"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getBranchNameStart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchNameStart"];
                 };
             };
             400: components["responses"]["InvalidInput"];

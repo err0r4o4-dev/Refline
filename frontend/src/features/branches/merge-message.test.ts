@@ -21,6 +21,7 @@ it('uses the task title when English and falls back to the branch slug when non-
   expect(draftPullRequestTitle({task_type:'feature',display_id:'REF-024',title:'เพิ่มระบบล็อกอินด้วย Google'},{branch_name:'feature/024-google-login'})).toBe('feat: REF-024 Google login');
   expect(draftPullRequestTitle({task_type:'hotfix',display_id:'REF-009',title:'แก้บั๊กด่วน'},{branch_name:'hotfix/009-token-expiry'})).toBe('fix: REF-009 Token expiry');
   expect(draftPullRequestTitle({task_type:null,display_id:'REF-012',title:'อัปเดตเอกสาร'},{branch_name:'docs/012-api-guide'})).toBe('REF-012 Api guide');
+  expect(draftPullRequestTitle({task_type:'feature',display_id:'REF-024',title:'เพิ่มระบบล็อกอิน'},{branch_name:'feature/REF-024.2-google-login'})).toBe('feat: REF-024 Google login');
 });
 
 it('drafts merge commit titles from an English pull request title or falls back to English draft',()=>{

@@ -30,7 +30,7 @@ function selected(access:Values['access']):InvitationCreate['repositories'] {
   return Object.entries(access).flatMap(([repository_id,permission])=>permission==='none'?[]:[{repository_id,permission}]);
 }
 
-export function InviteDialog({workspaceId,profile,onProfile,roles,onClose}:PanelProps&{roles:InvitedRole[];onClose:()=>void}) {
+export function InviteDialog({workspaceId,profile,onProfile,githubManaged,roles,onClose}:PanelProps&{roles:InvitedRole[];onClose:()=>void}) {
   const t=useT();
   const client=useQueryClient();
   const attempt=useRef({payload:'',key:''});
@@ -38,18 +38,20 @@ export function InviteDialog({workspaceId,profile,onProfile,roles,onClose}:Panel
   const [result,setResult]=useState<Invitation|null>(null);
   const form=useForm<Values>({resolver:zodResolver(schema),defaultValues:{github_username:'',role:'member',access:{}}});
   const values=useWatch({control:form.control});
-  const dirty=!!values.github_username || values.role!=='member' || Object.values(values.access??{}).some(value=>value!=='none');
   const repositories=usePages<Repository>(['repositories',profile.user.id,workspaceId],`workspaces/${workspaceId}/repositories`);
   const active=repositories.items.filter(item=>item.state==='active');
+  const defaultAccess=githubManaged&&active.length===1?'push':'none';
+  const dirty=!!values.github_username || values.role!=='member' || Object.values(values.access??{}).some(value=>value&&value!==defaultAccess);
   const invite=useMutation({mutationFn:(body:InvitationCreate)=>{
     // A retry of the same details must reuse the key, so GitHub is never asked twice for one invitation.
     const payload=JSON.stringify(body);
     if (attempt.current.payload!==payload) attempt.current={payload,key:crypto.randomUUID()};
     const idempotencyKey=attempt.current.key;
     return withCurrentSession(profile,onProfile,csrf=>api<Invitation>(`workspaces/${workspaceId}/invitations`,{method:'POST',body,csrf,idempotencyKey}));
-  },onSuccess:invitation=>{
+  },onSuccess:async invitation=>{
     setResult(invitation);
-    return client.invalidateQueries({queryKey:['workspace-invitations',profile.user.id,workspaceId]});
+    await client.invalidateQueries({queryKey:['workspace-invitations',profile.user.id,workspaceId]});
+    if (invitation.status==='accepted') await client.invalidateQueries({queryKey:['members',profile.user.id,workspaceId]});
   }});
   function submit(input:Values) {
     const chosen=selected(input.access);
@@ -59,7 +61,7 @@ export function InviteDialog({workspaceId,profile,onProfile,roles,onClose}:Panel
   }
   const guard=useDiscardGuard(dirty,onClose);
   if (result) return <Dialog key="result" title={t('invite.created')} busy={invite.isPending} onDismiss={onClose}>
-    <p>{t('invite.createdBody',{name:result.github_username})}</p>
+    <p>{t(result.status==='accepted'?'invite.addedBody':githubManaged?'invite.createdManagedBody':'invite.createdBody',{name:result.github_username})}</p>
     <ul className="access-list">{result.repositories.map(item=>{const found=active.find(repository=>repository.id===item.repository_id);return <li key={item.repository_id}>{found?`${found.owner_name}/${found.repo_name}`:t('invite.repositoryFallback')} · {t(accessKeys[item.state])}</li>;})}</ul>
     {result.repositories.some(item=>item.state==='failed') && <p className="form-error" role="alert">{t('invite.someFailed')}</p>}
     <RequestError error={invite.error}/>
@@ -78,7 +80,7 @@ export function InviteDialog({workspaceId,profile,onProfile,roles,onClose}:Panel
         {repositories.isPending && <LoadingState inline label={t('workspace.loadingRepositories')}/>}
         <RequestError error={repositories.error} onRetry={()=>repositories.refetch()}/>
         {repositories.isSuccess && active.length===0 && !repositories.hasNextPage && <p className="item-meta">{t('invite.connectFirst')}</p>}
-        {active.map(item=><div className="access-row" key={item.id}><code id={`access-${item.id}`}>{item.owner_name}/{item.repo_name}</code><div className="segment-choices" role="radiogroup" aria-labelledby={`access-${item.id}`}>{accessChoices.map(([value,label])=><label key={value}><input type="radio" value={value} defaultChecked={value==='none'} {...form.register(`access.${item.id}`)}/>{t(label)}</label>)}</div></div>)}
+        {active.map(item=><div className="access-row" key={item.id}><code id={`access-${item.id}`}>{item.owner_name}/{item.repo_name}</code><div className="segment-choices" role="radiogroup" aria-labelledby={`access-${item.id}`}>{accessChoices.map(([value,label])=><label key={value}><input type="radio" value={value} defaultChecked={value===defaultAccess} {...form.register(`access.${item.id}`)}/>{t(label)}</label>)}</div></div>)}
         <LoadMore query={repositories}/>
       </fieldset>
       {accessError && <p role="alert" className="form-error">{accessError}</p>}

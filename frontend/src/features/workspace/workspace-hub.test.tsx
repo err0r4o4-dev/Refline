@@ -342,7 +342,7 @@ it('opens the task named in the link and groups my tasks by due date',async()=>{
   mount('my-tasks','owner','task-2');
   expect(await screen.findByRole('complementary',{name:'Details of REF-002'})).toBeTruthy();
   expect(within(screen.getByRole('region',{name:'No due date'})).getAllByRole('button',{name:/^Open REF-/})).toHaveLength(2);
-  expect(screen.queryByRole('group',{name:'Task view'})).toBeNull();
+  expect(within(screen.getByRole('group',{name:'Task view'})).getAllByRole('button').map(button=>button.textContent)).toEqual(['List','Archived']);
 });
 
 it('keeps the selected repository in workspace navigation',async()=>{

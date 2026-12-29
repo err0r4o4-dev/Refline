@@ -59,6 +59,8 @@ type Branch struct {
 	Restoring          bool
 	HasCommits         bool
 	CommitsCheckedAt   pgtype.Timestamptz
+	MergedAt           pgtype.Timestamptz
+	WorkSha            pgtype.Text
 }
 
 type BranchAction struct {
@@ -249,6 +251,7 @@ type Task struct {
 	UpdatedAt    time.Time
 	ArchivedAt   pgtype.Timestamptz
 	TaskType     pgtype.Text
+	DeletedAt    pgtype.Timestamptz
 }
 
 type TaskAssignee struct {
@@ -282,11 +285,12 @@ type Workspace struct {
 }
 
 type WorkspaceMember struct {
-	WorkspaceID uuid.UUID
-	UserID      uuid.UUID
-	Role        string
-	JoinedAt    time.Time
-	RemovedAt   pgtype.Timestamptz
+	WorkspaceID    uuid.UUID
+	UserID         uuid.UUID
+	Role           string
+	JoinedAt       time.Time
+	RemovedAt      pgtype.Timestamptz
+	RoleCustomized bool
 }
 
 type WorkspaceRepositoryBinding struct {

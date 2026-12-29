@@ -1,6 +1,6 @@
 import type { Repository } from '../auth/api';
 import type { BranchOperation } from '../branches/branch-operation';
-import { branchGroup,branchStateForTask,byNewest,isLive,joinBranches,type BranchState } from '../branches/branch-state';
+import { branchGroup,branchStateForTask,byNewest,isLive,isMerged,joinBranches,mergedAt,type BranchState } from '../branches/branch-state';
 import type { Task } from '../tasks/task-model';
 
 export const dayMs=86_400_000;
@@ -11,6 +11,13 @@ export type MapScope='recent'|'open';
 export type MapRow={branch:BranchOperation;task?:Task;state:BranchState;start:number;end:number|null;clipped:boolean};
 export type MapGroup={repository:Repository;baseName:string;rows:MapRow[]};
 export type BranchMapData={groups:MapGroup[];more:number};
+
+// Work on the branch is not finished. A branch can outlive its task, for example after a squash merge without a pull
+// request, which Refline cannot see. An open pull request still needs a decision, whatever the state of the task.
+export function isOpenBranch(branch:BranchOperation,task:Task|undefined):boolean {
+  if(!isLive(branch)||isMerged(branch))return false;
+  return branch.pull_request?.state==='open'||!branch.task_archived&&!task?.archived_at&&task?.status!=='merged'&&task?.status!=='done';
+}
 
 export function mapRows({branches,tasks,repositories,scope,now,complete=true}:{branches:BranchOperation[];tasks:Task[];repositories:Repository[];scope:MapScope;now:number;complete?:boolean}):BranchMapData {
   const span=mapDays*dayMs;
@@ -23,20 +30,20 @@ export function mapRows({branches,tasks,repositories,scope,now,complete=true}:{b
   let count=0;
 
   // A merge stays part of the history when its branch is deleted. Unmerged work that was deleted does not.
-  const shown=branches.filter(branch=>isLive(branch)||branchGroup(branch)==='deleted'&&branch.pull_request?.state==='merged');
+  const shown=branches.filter(branch=>isLive(branch)||branchGroup(branch)==='deleted'&&isMerged(branch));
   for(const branch of shown.sort(byNewest)){
     const repository=byRepository.get(branch.repository_id);
     if(!repository)continue;
-    const pull=branch.pull_request;
+    const task=byTask.get(branch.task_id);
+    if(scope==='open'&&!isOpenBranch(branch,task))continue;
     const created=Date.parse(branch.created_at);
-    const merged=pull?.state==='merged'?Date.parse(pull.merged_at??''):null;
-    if(!Number.isFinite(created)||merged!==null&&(scope==='open'||!Number.isFinite(merged)||merged<first))continue;
+    const merged=isMerged(branch)?Date.parse(mergedAt(branch)??''):null;
+    if(!Number.isFinite(created)||merged!==null&&(!Number.isFinite(merged)||merged<first))continue;
     if(++count>limit)continue;
     const baseName=branch.base_branch;
     const key=`${repository.id}/${baseName}`;
     const group:MapGroup=groups.get(key)??{repository,baseName,rows:[]};
     groups.set(key,group);
-    const task=byTask.get(branch.task_id);
     const branchState=branchStateForTask(branch,joined.get(branch.task_id),task,complete);
     // A finished merge follows its task to Completed. CI that failed or still runs stays visible.
     const state:BranchState=task?.status==='done'&&branchState.key==='branchState.merged'?{tone:'done',key:'status.done'}:branchState;

@@ -16,9 +16,10 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *;
 -- name: FindMemberTask :one
 SELECT t.* FROM tasks t JOIN workspace_members m ON m.workspace_id = t.workspace_id
 JOIN workspaces w ON w.id = t.workspace_id
-WHERE t.id = sqlc.arg(task_id) AND m.user_id = sqlc.arg(actor_id) AND m.removed_at IS NULL AND w.archived_at IS NULL;
+WHERE t.id = sqlc.arg(task_id) AND m.user_id = sqlc.arg(actor_id) AND m.removed_at IS NULL AND w.archived_at IS NULL AND t.deleted_at IS NULL;
 
 -- name: GetWorkspaceTask :one
+-- Also returns a deleted task, because its branches still refer to it.
 SELECT * FROM tasks WHERE workspace_id = $1 AND id = $2;
 
 -- name: UpdateTask :one
@@ -32,7 +33,11 @@ WHERE workspace_id = $1 AND id = $2 AND version = $3 AND archived_at IS NULL RET
 
 -- name: RestoreTask :one
 UPDATE tasks SET archived_at = NULL, position = sqlc.arg(position), updated_at = now(), version = version + 1
-WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) AND version = sqlc.arg(expected_version) AND archived_at IS NOT NULL RETURNING *;
+WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) AND version = sqlc.arg(expected_version) AND archived_at IS NOT NULL AND deleted_at IS NULL RETURNING *;
+
+-- name: DeleteTask :one
+UPDATE tasks SET deleted_at = now(), updated_at = now(), version = version + 1
+WHERE workspace_id = $1 AND id = $2 AND version = $3 AND archived_at IS NOT NULL AND deleted_at IS NULL RETURNING *;
 
 -- name: ListColumnTasks :many
 SELECT id, position FROM tasks WHERE workspace_id = $1 AND repository_id = $2 AND status = $3 AND archived_at IS NULL
@@ -69,7 +74,7 @@ ORDER BY t.id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: ListArchivedTasks :many
 -- Last archived first. The ID separates tasks with the same archive time.
-SELECT t.* FROM tasks t WHERE t.workspace_id = sqlc.arg(workspace_id) AND t.archived_at IS NOT NULL
+SELECT t.* FROM tasks t WHERE t.workspace_id = sqlc.arg(workspace_id) AND t.archived_at IS NOT NULL AND t.deleted_at IS NULL
 AND t.repository_id = ANY(sqlc.arg(readable_repository_ids)::uuid[])
 AND (sqlc.narg(after_id)::uuid IS NULL OR (t.archived_at, t.id) < (sqlc.narg(after_archived)::timestamptz, sqlc.narg(after_id)::uuid))
 AND (sqlc.narg(repository_id)::uuid IS NULL OR t.repository_id = sqlc.narg(repository_id)::uuid)

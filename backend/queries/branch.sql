@@ -3,6 +3,11 @@ INSERT INTO branches (id, workspace_id, task_id, repository_id, base_branch, bas
 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$10)
 ON CONFLICT DO NOTHING RETURNING *;
 
+-- name: NextBranchSequence :one
+-- Deleted branches keep their number. Only the sequence of a task ID puts a dot in a name.
+SELECT (GREATEST(count(*), max(substring(branch_name FROM '\.([0-9]{1,6})')::bigint)) + 1)::bigint AS sequence
+FROM branches WHERE workspace_id = $1 AND task_id = $2 AND status IN ('pending', 'created', 'unknown');
+
 -- name: GetBranchByKey :one
 SELECT * FROM branches WHERE workspace_id = $1 AND idempotency_key = $2;
 

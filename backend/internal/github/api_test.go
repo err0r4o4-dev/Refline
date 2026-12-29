@@ -203,3 +203,34 @@ func TestAPIListsAndIdentity(t *testing.T) {
 		t.Errorf("organization resolved as a user: %v", err)
 	}
 }
+
+func TestAPIRemoveAndCheckCollaborator(t *testing.T) {
+	api := apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodDelete && r.URL.Path == "/repos/acme/api/collaborators/dev":
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/api/collaborators/dev":
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/api/collaborators/team-member":
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/api/collaborators/denied":
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	ctx := context.Background()
+	if err := api.RemoveCollaborator(ctx, "token", "acme", "api", "dev"); err != nil {
+		t.Fatalf("RemoveCollaborator = %v", err)
+	}
+	if ok, err := api.IsCollaborator(ctx, "token", "acme", "api", "dev"); err != nil || ok {
+		t.Fatalf("IsCollaborator(dev) = %t, %v", ok, err)
+	}
+	if ok, err := api.IsCollaborator(ctx, "token", "acme", "api", "team-member"); err != nil || !ok {
+		t.Fatalf("IsCollaborator(team-member) = %t, %v", ok, err)
+	}
+	if _, err := api.IsCollaborator(ctx, "token", "acme", "api", "denied"); !errors.Is(err, apperr.ProviderDenied) {
+		t.Fatalf("IsCollaborator(denied) = %v", err)
+	}
+}

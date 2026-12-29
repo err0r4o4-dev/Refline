@@ -113,7 +113,7 @@ func (s *MergeService) reconcile(ctx context.Context, b *subject) error {
 			return err
 		}
 		if head == "" {
-			o.status = "succeeded"
+			o.status, o.landed = "succeeded", s.landed(ctx, b, action.ExpectedSha.String)
 		}
 	case "restore":
 		head, err := s.head(ctx, b)

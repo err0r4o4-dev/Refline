@@ -262,6 +262,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 	fresh := func(c client) client { c.router = counted; return c }
 	testArchivedTasks(f, fresh(owner), fresh(viewer), fresh(member), space.ID, repo.ID, destination.ID)
 	testRestore(f, fresh(owner), fresh(viewer), fresh(member), fresh(outside), space.ID, repo.ID, destination.ID)
+	testDelete(f, fresh(owner), fresh(viewer), fresh(member), fresh(outside), space.ID, repo.ID, destination.ID)
 	testInactiveRepository(f, owner, member, space.ID, repo.ID, destination.ID)
 	// An operation already reserved before archival can finish, but its outcome stays private.
 	archiveSpace := decode[workspace.Workspace](t, outside.call("POST", "workspaces", `{"name":"Archive in-flight","slug":"archive-in-flight"}`, 201))
@@ -484,6 +485,9 @@ func testInactiveRepository(f fixture04, owner, member client, space, active, in
 		}
 		if got := code(f.t, restore(409)); got != "repository_unavailable" {
 			f.t.Fatalf("inactive restore code %q", got)
+		}
+		if got := code(f.t, owner.call("POST", storedPath+"/delete", fmt.Sprintf(`{"version":%d}`, stored.Version), 409)); got != "repository_unavailable" {
+			f.t.Fatalf("inactive delete code %q", got)
 		}
 		member.call("GET", path, "", 404)
 		if page := decode[repository.Page[task.Task]](f.t, member.call("GET", base+"/tasks?q=inactive-case", "", 200)); len(page.Items) != 0 {
@@ -820,5 +824,84 @@ func testRestore(f fixture04, owner, viewer, member, outside client, space, repo
 	}
 	if first.Code != 200 || second.Code != 409 || code(f.t, second.Body.Bytes()) != "version_conflict" || events() != 2 {
 		f.t.Fatalf("concurrent restores = %d and %d with %d events", first.Code, second.Code, events())
+	}
+}
+
+// testDelete checks who can delete an archived task, that nothing shows it afterwards and which records stay.
+func testDelete(f fixture04, owner, viewer, member, outside client, space, repo, hidden uuid.UUID) {
+	f.t.Helper()
+	base := "workspaces/" + space.String() + "/tasks"
+	create := func(repository uuid.UUID) task.Task {
+		f.t.Helper()
+		return decode[task.Task](f.t, owner.call("POST", base, fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"Delete-case"}`, repository), 201))
+	}
+	archive := func(item task.Task) task.Task {
+		f.t.Helper()
+		path := "tasks/" + item.ID.String()
+		owner.call("DELETE", fmt.Sprintf("%s?version=%d", path, item.Version), "", 204)
+		return decode[task.Task](f.t, owner.call("GET", path, "", 200))
+	}
+	remove := func(c client, item task.Task, version int64, want int, wantCode string, headers ...string) {
+		f.t.Helper()
+		body := c.call("POST", "tasks/"+item.ID.String()+"/delete", fmt.Sprintf(`{"version":%d}`, version), want, headers...)
+		if wantCode != "" && code(f.t, body) != wantCode {
+			f.t.Fatalf("delete = %s, want %q", body, wantCode)
+		}
+	}
+	role := func(name string) {
+		f.exec("UPDATE workspace_members SET role=$3 WHERE workspace_id=$1 AND user_id=$2", space, member.id, name)
+	}
+	deleted := func() int { return f.count("SELECT count(*) FROM tasks WHERE deleted_at IS NOT NULL") }
+
+	active, stored, secret := create(repo), archive(create(repo)), archive(create(hidden))
+	f.exec("INSERT INTO branches(id,workspace_id,task_id,repository_id,created_by,base_branch,base_sha,branch_name,status,error_code,idempotency_key,request_fingerprint) VALUES(uuidv7(),$1,$2,$3,$4,'main',repeat('a',40),'fix/delete-case','failed','fixture',uuidv7(),decode(repeat('00',32),'hex'))", space, stored.ID, repo, owner.id)
+	path := "tasks/" + stored.ID.String()
+
+	remove(viewer, stored, stored.Version, 403, "")
+	remove(member, stored, stored.Version, 403, "")
+	remove(outside, stored, stored.Version, 404, "")
+	remove(owner, stored, stored.Version, 403, "", "X-CSRF-Token", "")
+	remove(owner, stored, stored.Version-1, 409, "version_conflict")
+	remove(owner, active, active.Version, 409, "version_conflict")
+	for _, invalid := range []string{`{}`, `{"version":0}`, `{"version":null}`} {
+		owner.call("POST", path+"/delete", invalid, 400)
+	}
+	role("admin")
+	defer role("member")
+	remove(member, secret, secret.Version, 404, "")
+	// With membership managed by GitHub, an admin also needs push access.
+	f.exec("INSERT INTO github_managed_workspaces (workspace_id) VALUES ($1)", space)
+	f.github.set(func() { f.github.repos[101].access[3] = repository.Pull })
+	remove(member, stored, stored.Version, 403, "")
+	f.github.set(func() { f.github.repos[101].access[3] = repository.Push })
+	f.exec("DELETE FROM github_managed_workspaces WHERE workspace_id=$1", space)
+	if deleted() != 0 || f.count("SELECT count(*) FROM activity_logs WHERE action='task.deleted'") != 0 {
+		f.t.Fatal("a refused deletion had an effect")
+	}
+	if _, err := f.pool.Exec(f.ctx, "UPDATE tasks SET deleted_at=now() WHERE id=$1", active.ID); err == nil {
+		f.t.Fatal("the database accepted the deletion of an active task")
+	}
+
+	remove(member, stored, stored.Version, 204, "")
+	remove(owner, stored, stored.Version+1, 404, "")
+	owner.call("GET", path, "", 404)
+	owner.call("GET", path+"/branches", "", 404)
+	owner.call("POST", path+"/restore", fmt.Sprintf(`{"version":%d}`, stored.Version+1), 404)
+	owner.call("PATCH", path, fmt.Sprintf(`{"version":%d,"title":"Changed"}`, stored.Version+1), 404)
+	for query, want := range map[string]uuid.UUID{"": active.ID, "&archived=true": secret.ID} {
+		page := decode[repository.Page[task.Task]](f.t, owner.call("GET", base+"?q=delete-case"+query, "", 200))
+		if len(page.Items) != 1 || page.Items[0].ID != want {
+			f.t.Fatalf("list %q after a deletion: %+v", query, page.Items)
+		}
+	}
+	if deleted() != 1 || f.count("SELECT count(*) FROM branches WHERE task_id=$1", stored.ID) != 1 {
+		f.t.Fatal("deletion must keep the records of the task")
+	}
+	if f.count("SELECT count(*) FROM activity_logs WHERE action='task.deleted' AND resource_id=$1 AND actor_id=$2 AND repository_id=$3 AND outcome='success'", stored.ID, member.id, repo) != 1 {
+		f.t.Fatal("deletion was not recorded once")
+	}
+	remove(owner, secret, secret.Version, 204, "")
+	if next := create(repo); next.TaskNumber <= secret.TaskNumber {
+		f.t.Fatalf("task number %d was used again", next.TaskNumber)
 	}
 }

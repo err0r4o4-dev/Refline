@@ -51,7 +51,7 @@ function ReflineBranches({workspaceId,profile,onProfile,role,repository}:PanelPr
   // The same request as the list below, so it is sent once.
   const path=`workspaces/${workspaceId}/branches?repository_id=${encodeURIComponent(repository.id)}`,queryKey=['branch-operations',user,workspaceId,'workspace',repository.id];
   const list=usePages<BranchOperation>(queryKey,path);
-  useFirstCommits({workspaceId,profile,onProfile,role,branches:list.items,paused:!!deleting||!!restoring});
+  useFirstCommits({workspaceId,profile,onProfile,role,branches:list.items,repositories:{items:[repository],complete:false},paused:!!deleting||!!restoring});
   async function refresh(){
     await Promise.all([['branch-operations',user,workspaceId],['activity',user,workspaceId],['remote-branches',user,repository.id]].map(queryKey=>client.invalidateQueries({queryKey})));
   }

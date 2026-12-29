@@ -741,7 +741,7 @@
         ],
         "operationId": "removeMember",
         "summary": "Remove permitted workspace membership",
-        "description": "Retains historical references. Does not automatically revoke GitHub repository access.",
+        "description": "Retains historical references. In a manual workspace, GitHub repository access is not changed. In a GitHub-managed workspace, revokes direct collaborator access on connected active repositories first and returns 409 if organization or team access remains.",
         "parameters": [
           {
             "$ref": "#/components/parameters/UserId"
@@ -1950,6 +1950,63 @@
         }
       }
     },
+    "/tasks/{task_id}/delete": {
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "operationId": "deleteTask",
+        "summary": "Delete an archived task for good",
+        "description": "Only an owner or admin with the access that archiving needs can delete a task, and nobody can undo it. No task list shows the task again and every task endpoint answers 404 for it. Its branches stay on GitHub and in the branch list. Returns 409 version_conflict if the task changed or is not archived, and 409 repository_unavailable while its repository is not active.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskDelete"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/tasks/{task_id}/branch-suggestions": {
       "post": {
         "tags": [
@@ -2012,6 +2069,57 @@
           }
         },
         "description": "Generate a candidate name without creating a branch. If type is omitted, select an allowed type from the task information."
+      }
+    },
+    "/tasks/{task_id}/branch-name": {
+      "get": {
+        "tags": [
+          "Branches"
+        ],
+        "operationId": "getBranchNameStart",
+        "summary": "Get the start of the next branch name",
+        "description": "The part of the workspace naming template before the slug. From the second branch of the task on, the task ID has a sequence, such as REF-024.2. The sequence is not reserved.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TaskId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchNameStart"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
       }
     },
     "/tasks/{task_id}/branches": {
@@ -3562,7 +3670,7 @@
           },
           "github_managed": {
             "type": "boolean",
-            "description": "Membership is derived from connected GitHub repositories."
+            "description": "Collaborators of connected GitHub repositories join automatically while preserving workspace roles customized in Refline."
           }
         },
         "required": [
@@ -4314,6 +4422,20 @@
           "version"
         ]
       },
+      "TaskDelete": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Current task version."
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
       "TaskUpdate": {
         "type": "object",
         "additionalProperties": false,
@@ -4396,6 +4518,19 @@
         ],
         "minProperties": 2
       },
+      "BranchNameStart": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "prefix"
+        ]
+      },
       "BranchSuggestionCreate": {
         "type": "object",
         "additionalProperties": false,
@@ -4428,7 +4563,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 128,
-              "pattern": "^[a-z0-9][a-z0-9_/-]*$"
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_/.-]*$"
             },
             "maxItems": 20,
             "uniqueItems": true,
@@ -4468,8 +4603,8 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "pattern": "^[a-z0-9][a-z0-9_/-]*$",
-            "description": "AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Both require repository validation."
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_/.-]*$",
+            "description": "AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Capital letters and a dot are allowed only in the ID of the task, such as REF-024 or REF-024.2. Both require repository validation."
           },
           "model": {
             "type": "string",
@@ -4509,8 +4644,8 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "pattern": "^[a-z0-9][a-z0-9_/-]*$",
-            "description": "AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Both require repository validation."
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_/.-]*$",
+            "description": "AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Capital letters and a dot are allowed only in the ID of the task, such as REF-024 or REF-024.2. Both require repository validation."
           },
           "suggestion_id": {
             "anyOf": [
@@ -4576,8 +4711,8 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "pattern": "^[a-z0-9][a-z0-9_/-]*$",
-            "description": "AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Both require repository validation."
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_/.-]*$",
+            "description": "AI suggestions follow the workspace naming template. Manual names may use any supported Git-safe syntax. Capital letters and a dot are allowed only in the ID of the task, such as REF-024 or REF-024.2. Both require repository validation."
           },
           "status": {
             "type": "string",
@@ -4604,6 +4739,18 @@
           "has_commits": {
             "type": "boolean",
             "description": "Whether GitHub reported a commit that the base branch does not have. An open page looks for the first one, so false can mean that nobody has looked yet. It stays true afterwards."
+          },
+          "merged_at": {
+            "description": "When Refline found that the base branch has all commits of the branch without a merged pull request. Null otherwise, and again after new commits. An open pull request takes precedence.",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "html_url": {
             "anyOf": [
@@ -4691,6 +4838,7 @@
           "status",
           "remote_sha",
           "has_commits",
+          "merged_at",
           "html_url",
           "error_code",
           "created_by",

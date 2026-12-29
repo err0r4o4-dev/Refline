@@ -104,14 +104,15 @@ func run(logger *slog.Logger) error {
 	branch.NewCreationService(pool, repositories, api, logger).WithSharedLimit(sharedLimit).Register(router, requireMembership)
 	notifications := notify.NewService(pool, cipher, notify.NewSender(nil), logger).WithSharedLimit(sharedLimit)
 	notifications.Register(router, requireMembership)
-	settler := settle.NewService(pool, repositories, api, logger).WithCommits(api)
+	merges := branch.NewMergeService(pool, repositories, api, logger).WithSharedLimit(sharedLimit).WithNotifications(notifications)
+	settler := settle.NewService(pool, repositories, api, logger).WithCommits(api, merges)
 	if appConfig.PrivateKey != nil {
 		settler.WithAppTokens(github.NewAppTokens(appConfig.AppID, appConfig.PrivateKey))
 	}
 	logger.Info("CI after a merge", "read_on_webhooks", appConfig.PrivateKey != nil)
 	settler.Register(router, requireMembership)
-	branch.NewMergeService(pool, repositories, api, logger).WithSharedLimit(sharedLimit).WithNotifications(notifications).WithSettler(settler).Register(router, requireMembership)
-	member.NewService(pool, api, authService, logger).WithSharedLimit(sharedLimit).Register(router, requireMembership)
+	merges.WithSettler(settler).Register(router, requireMembership)
+	member.NewService(pool, api, authService, logger).WithSharedLimit(sharedLimit).WithWorkspaceForget(repositories.ForgetWorkspace).Register(router, requireMembership)
 	activity.NewService(pool, repositories, logger).Register(router, requireMembership)
 	webhook.NewHandler(pool, appConfig.WebhookSecret, logger).WithNotifications(notifications).WithSettler(settler).Register(router)
 	server := &http.Server{

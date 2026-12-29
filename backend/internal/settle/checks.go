@@ -33,12 +33,12 @@ func storedState(state string, age time.Duration) string {
 // store saves the CI state of a merge, unless a newer read did so, and moves its task when nothing is left to wait for.
 func (s *Service) store(ctx context.Context, item merge, state string) (bool, error) {
 	params := sqlc.StoreMergeChecksParams{ID: item.id, ReadAt: item.readAt, MergeChecks: storedState(state, item.readAt.Sub(item.mergedAt))}
-	return s.evaluate(ctx, item.workspace, item.task, func(q *sqlc.Queries) (bool, error) {
+	return s.evaluate(ctx, item.workspace, item.task, func(q *sqlc.Queries) (step, error) {
 		changed, err := q.StoreMergeChecks(ctx, params)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil
+			return step{}, nil
 		}
-		return changed, err
+		return step{changed: changed}, err
 	})
 }
 

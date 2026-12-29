@@ -24,6 +24,24 @@ func (q *Queries) BumpMembershipEpoch(ctx context.Context, workspaceIds []uuid.U
 	return err
 }
 
+const completeManagedInvitation = `-- name: CompleteManagedInvitation :execrows
+WITH granted AS (
+    UPDATE invitation_repositories ir SET state = 'granted', updated_at = now()
+    FROM invitations i
+    WHERE ir.invitation_id = i.id AND i.id = $1 AND i.status = 'pending' AND i.expires_at > statement_timestamp()
+)
+UPDATE invitations SET status = 'accepted', updated_at = now()
+WHERE invitations.id = $1 AND invitations.status = 'pending' AND invitations.expires_at > statement_timestamp()
+`
+
+func (q *Queries) CompleteManagedInvitation(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, completeManagedInvitation, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countInvitationsSentToGitHub = `-- name: CountInvitationsSentToGitHub :one
 SELECT count(*) FROM invitations i WHERE i.workspace_id = $1 AND i.status = 'pending' AND EXISTS (
     SELECT 1 FROM invitation_repositories ir WHERE ir.invitation_id = i.id AND ir.attempted_at IS NOT NULL AND ir.state IN ('pending', 'unknown'))
@@ -54,6 +72,47 @@ INSERT INTO github_managed_workspaces (workspace_id) VALUES ($1) ON CONFLICT DO 
 func (q *Queries) EnableGitHubMembership(ctx context.Context, workspaceID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, enableGitHubMembership, workspaceID)
 	return err
+}
+
+const getActorMembershipBasis = `-- name: GetActorMembershipBasis :one
+SELECT u.github_id, u.username,
+    COALESCE(m.role, '')::text AS role,
+    COALESCE(m.role_customized, false)::boolean AS role_customized,
+    EXISTS (
+        SELECT 1 FROM invitations i
+        WHERE i.workspace_id = $1 AND i.github_user_id = u.github_id
+          AND i.status = 'pending' AND i.expires_at > statement_timestamp()
+    )::boolean AS has_pending_invitation
+FROM users u
+LEFT JOIN workspace_members m ON m.workspace_id = $1 AND m.user_id = u.id AND m.removed_at IS NULL
+JOIN workspaces w ON w.id = $1 AND w.archived_at IS NULL
+WHERE u.id = $2
+`
+
+type GetActorMembershipBasisParams struct {
+	WorkspaceID uuid.UUID
+	ActorID     uuid.UUID
+}
+
+type GetActorMembershipBasisRow struct {
+	GithubID             int64
+	Username             string
+	Role                 string
+	RoleCustomized       bool
+	HasPendingInvitation bool
+}
+
+func (q *Queries) GetActorMembershipBasis(ctx context.Context, arg GetActorMembershipBasisParams) (GetActorMembershipBasisRow, error) {
+	row := q.db.QueryRow(ctx, getActorMembershipBasis, arg.WorkspaceID, arg.ActorID)
+	var i GetActorMembershipBasisRow
+	err := row.Scan(
+		&i.GithubID,
+		&i.Username,
+		&i.Role,
+		&i.RoleCustomized,
+		&i.HasPendingInvitation,
+	)
+	return i, err
 }
 
 const getRosterState = `-- name: GetRosterState :one
@@ -99,17 +158,18 @@ func (q *Queries) IsGitHubManaged(ctx context.Context, workspaceID uuid.UUID) (b
 }
 
 const listActiveMemberStates = `-- name: ListActiveMemberStates :many
-SELECT u.id AS user_id, u.github_id, u.username, m.role
+SELECT u.id AS user_id, u.github_id, u.username, m.role, m.role_customized
 FROM workspace_members m JOIN users u ON u.id = m.user_id
 WHERE m.workspace_id = $1 AND m.removed_at IS NULL
 ORDER BY u.username
 `
 
 type ListActiveMemberStatesRow struct {
-	UserID   uuid.UUID
-	GithubID int64
-	Username string
-	Role     string
+	UserID         uuid.UUID
+	GithubID       int64
+	Username       string
+	Role           string
+	RoleCustomized bool
 }
 
 func (q *Queries) ListActiveMemberStates(ctx context.Context, workspaceID uuid.UUID) ([]ListActiveMemberStatesRow, error) {
@@ -126,6 +186,63 @@ func (q *Queries) ListActiveMemberStates(ctx context.Context, workspaceID uuid.U
 			&i.GithubID,
 			&i.Username,
 			&i.Role,
+			&i.RoleCustomized,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingManagedInvitations = `-- name: ListPendingManagedInvitations :many
+SELECT i.id, i.github_user_id, i.role, ir.repository_id, ir.requested_permission,
+    (r.state = 'active' AND gi.state = 'active')::boolean AS usable
+FROM invitations i
+JOIN workspace_members inviter ON inviter.workspace_id = i.workspace_id AND inviter.user_id = i.invited_by AND inviter.removed_at IS NULL
+JOIN invitation_repositories ir ON ir.workspace_id = i.workspace_id AND ir.invitation_id = i.id
+JOIN repositories r ON r.workspace_id = ir.workspace_id AND r.id = ir.repository_id
+JOIN github_installations gi ON gi.workspace_id = r.workspace_id AND gi.id = r.installation_id
+WHERE i.workspace_id = $1
+  AND ($2::bigint IS NULL OR i.github_user_id = $2::bigint)
+  AND i.status = 'pending' AND i.expires_at > statement_timestamp()
+  AND (inviter.role = 'owner' OR (inviter.role = 'admin' AND i.role IN ('member', 'viewer')))
+ORDER BY i.id, ir.repository_id
+`
+
+type ListPendingManagedInvitationsParams struct {
+	WorkspaceID  uuid.UUID
+	GithubUserID pgtype.Int8
+}
+
+type ListPendingManagedInvitationsRow struct {
+	ID                  uuid.UUID
+	GithubUserID        int64
+	Role                string
+	RepositoryID        uuid.UUID
+	RequestedPermission string
+	Usable              bool
+}
+
+func (q *Queries) ListPendingManagedInvitations(ctx context.Context, arg ListPendingManagedInvitationsParams) ([]ListPendingManagedInvitationsRow, error) {
+	rows, err := q.db.Query(ctx, listPendingManagedInvitations, arg.WorkspaceID, arg.GithubUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPendingManagedInvitationsRow
+	for rows.Next() {
+		var i ListPendingManagedInvitationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.GithubUserID,
+			&i.Role,
+			&i.RepositoryID,
+			&i.RequestedPermission,
+			&i.Usable,
 		); err != nil {
 			return nil, err
 		}
@@ -279,7 +396,7 @@ func (q *Queries) ReachableManagedWorkspaces(ctx context.Context, arg ReachableM
 }
 
 const removeGitHubMember = `-- name: RemoveGitHubMember :exec
-UPDATE workspace_members SET removed_at = now()
+UPDATE workspace_members SET removed_at = now(), role_customized = false
 WHERE workspace_id = $1 AND user_id = $2 AND role <> 'owner' AND removed_at IS NULL
 `
 
@@ -294,7 +411,7 @@ func (q *Queries) RemoveGitHubMember(ctx context.Context, arg RemoveGitHubMember
 }
 
 const removeMissingGitHubMembers = `-- name: RemoveMissingGitHubMembers :exec
-UPDATE workspace_members SET removed_at = now()
+UPDATE workspace_members SET removed_at = now(), role_customized = false
 WHERE workspace_id = $1 AND role <> 'owner' AND removed_at IS NULL
 AND NOT (user_id = ANY($2::uuid[]))
 `
@@ -306,6 +423,16 @@ type RemoveMissingGitHubMembersParams struct {
 
 func (q *Queries) RemoveMissingGitHubMembers(ctx context.Context, arg RemoveMissingGitHubMembersParams) error {
 	_, err := q.db.Exec(ctx, removeMissingGitHubMembers, arg.WorkspaceID, arg.PresentIds)
+	return err
+}
+
+const resetCustomizedRoles = `-- name: ResetCustomizedRoles :exec
+UPDATE workspace_members SET role_customized = false
+WHERE workspace_id = $1 AND role <> 'owner' AND role_customized
+`
+
+func (q *Queries) ResetCustomizedRoles(ctx context.Context, workspaceID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, resetCustomizedRoles, workspaceID)
 	return err
 }
 
@@ -334,29 +461,63 @@ func (q *Queries) RevokeWorkspaceInvitations(ctx context.Context, workspaceID uu
 }
 
 const upsertGitHubMember = `-- name: UpsertGitHubMember :exec
-INSERT INTO workspace_members (workspace_id, user_id, role)
-VALUES ($1, $2, $3)
-ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = EXCLUDED.role, removed_at = NULL
+INSERT INTO workspace_members (workspace_id, user_id, role, role_customized)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (workspace_id, user_id) DO UPDATE SET
+    role = CASE
+        WHEN EXCLUDED.role_customized THEN EXCLUDED.role
+        WHEN workspace_members.removed_at IS NULL AND workspace_members.role_customized THEN workspace_members.role
+        ELSE EXCLUDED.role
+    END,
+    role_customized = CASE
+        WHEN EXCLUDED.role_customized THEN true
+        WHEN workspace_members.removed_at IS NULL THEN workspace_members.role_customized
+        ELSE false
+    END,
+    joined_at = CASE WHEN workspace_members.removed_at IS NULL THEN workspace_members.joined_at ELSE now() END,
+    removed_at = NULL
 WHERE workspace_members.role <> 'owner'
 `
 
 type UpsertGitHubMemberParams struct {
-	WorkspaceID uuid.UUID
-	UserID      uuid.UUID
-	Role        string
+	WorkspaceID    uuid.UUID
+	UserID         uuid.UUID
+	Role           string
+	RoleCustomized bool
 }
 
 func (q *Queries) UpsertGitHubMember(ctx context.Context, arg UpsertGitHubMemberParams) error {
-	_, err := q.db.Exec(ctx, upsertGitHubMember, arg.WorkspaceID, arg.UserID, arg.Role)
+	_, err := q.db.Exec(ctx, upsertGitHubMember,
+		arg.WorkspaceID,
+		arg.UserID,
+		arg.Role,
+		arg.RoleCustomized,
+	)
 	return err
 }
 
 const upsertGitHubMembers = `-- name: UpsertGitHubMembers :exec
-INSERT INTO workspace_members (workspace_id, user_id, role)
-SELECT $1, r.user_id, r.role
-FROM (SELECT unnest($2::uuid[]) AS user_id, unnest($3::text[]) AS role) r
+INSERT INTO workspace_members (workspace_id, user_id, role, role_customized)
+SELECT $1, r.user_id, r.role, r.role_customized
+FROM (
+    SELECT unnest($2::uuid[]) AS user_id,
+        unnest($3::text[]) AS role,
+        unnest($4::boolean[]) AS role_customized
+) r
 ORDER BY r.user_id
-ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = EXCLUDED.role, removed_at = NULL
+ON CONFLICT (workspace_id, user_id) DO UPDATE SET
+    role = CASE
+        WHEN EXCLUDED.role_customized THEN EXCLUDED.role
+        WHEN workspace_members.removed_at IS NULL AND workspace_members.role_customized THEN workspace_members.role
+        ELSE EXCLUDED.role
+    END,
+    role_customized = CASE
+        WHEN EXCLUDED.role_customized THEN true
+        WHEN workspace_members.removed_at IS NULL THEN workspace_members.role_customized
+        ELSE false
+    END,
+    joined_at = CASE WHEN workspace_members.removed_at IS NULL THEN workspace_members.joined_at ELSE now() END,
+    removed_at = NULL
 WHERE workspace_members.role <> 'owner'
 `
 
@@ -364,10 +525,16 @@ type UpsertGitHubMembersParams struct {
 	WorkspaceID uuid.UUID
 	UserIds     []uuid.UUID
 	Roles       []string
+	Customized  []bool
 }
 
 func (q *Queries) UpsertGitHubMembers(ctx context.Context, arg UpsertGitHubMembersParams) error {
-	_, err := q.db.Exec(ctx, upsertGitHubMembers, arg.WorkspaceID, arg.UserIds, arg.Roles)
+	_, err := q.db.Exec(ctx, upsertGitHubMembers,
+		arg.WorkspaceID,
+		arg.UserIds,
+		arg.Roles,
+		arg.Customized,
+	)
 	return err
 }
 

@@ -183,7 +183,7 @@ it('forwards a task description at the contract Unicode limit and blocks oversiz
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
-it.each(['branch-suggestions','restore'])('forwards task %s POST only',async action=>{
+it.each(['branch-suggestions','restore','delete'])('forwards task %s POST only',async action=>{
   const id='019abc00-0000-7000-8000-000000000002';
   const segments=['tasks',id,action];
   const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response('{}',{status:201,headers:{'content-type':'application/json'}}));
@@ -204,10 +204,10 @@ it('forwards branch creation and status reads with a stable idempotency key and 
   expect(headers.get('idempotency-key')).toBe(key);
   expect(headers.get('x-csrf-token')).toBe('fixture-csrf');
   expect((await forwardBrowserAPI(new Request(url,{method:'DELETE'}),route,origin,fetcher)).status).toBe(405);
-  for(const segments of [route,['branches',id],['workspaces',id,'branches']]){
+  for(const segments of [route,['tasks',id,'branch-name'],['branches',id],['workspaces',id,'branches']]){
     expect((await forwardBrowserAPI(new Request('http://localhost:3100/api/v1/'+segments.join('/')),segments,origin,fetcher)).status).toBe(202);
   }
-  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(fetcher).toHaveBeenCalledTimes(5);
 });
 
 it('forwards GitHub management POST only',async()=>{

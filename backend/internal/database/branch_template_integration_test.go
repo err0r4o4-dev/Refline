@@ -28,7 +28,9 @@ func TestBranchTemplateMigrationDisposable(t *testing.T) {
 			t.Fatalf("%s: workspace must use template %q", stage, want)
 		}
 	}
-	expect("create", standard.ID, "{type}/{slug}")
+	expect("create", standard.ID, "{type}/{task_id}-{slug}")
+	taskID := decode[workspace.Workspace](t, owner.call("POST", "workspaces", `{"name":"Task ID","slug":"task-id"}`, 201))
+	f.exec("UPDATE workspaces SET branch_template='team/{task_id}-{slug}' WHERE id=$1", taskID.ID)
 
 	db, err := sql.Open("pgx", f.pool.Config().ConnString())
 	if err != nil {
@@ -39,6 +41,11 @@ func TestBranchTemplateMigrationDisposable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := migrator.DownTo(f.ctx, 24); err != nil {
+		t.Fatal("rollback of the task ID", err)
+	}
+	expect("rollback of the task ID", standard.ID, "{type}/{slug}")
+	expect("rollback of the task ID", taskID.ID, customTemplate)
 	if _, err := migrator.DownTo(f.ctx, 12); err != nil {
 		t.Fatal("rollback", err)
 	}

@@ -56,7 +56,7 @@ func skipped(err error) bool {
 	return errors.Is(err, apperr.ErrNotFound) || errors.Is(err, apperr.ErrForbidden) || errors.Is(err, repository.ErrStateChanged) || apperr.NoAccess(err)
 }
 
-// Refresh applies stored merges of the workspace, then reads the CI results and the first commits of branches that are
+// Refresh applies stored merges of the workspace, then reads the CI results and the state of branches that are
 // due with the actor's own token.
 func (s *Service) Refresh(ctx context.Context, actor, workspace uuid.UUID) (bool, error) {
 	role, err := s.q.GetActiveRole(ctx, sqlc.GetActiveRoleParams{WorkspaceID: workspace, UserID: actor})
@@ -103,8 +103,8 @@ func (s *Service) Refresh(ctx context.Context, actor, workspace uuid.UUID) (bool
 			changed, failed = changed || stored, cmp.Or(failed, err)
 		}
 	}
-	started, err := s.firstCommits(ctx, actor, workspace)
-	return changed || started, cmp.Or(failed, err)
+	observed, err := s.observe(ctx, actor, workspace)
+	return changed || observed, cmp.Or(failed, err)
 }
 
 // read returns the CI state of the claimed commits. It omits a commit that a rate limit of the actor hides, because that
