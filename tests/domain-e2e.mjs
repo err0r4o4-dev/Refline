@@ -143,7 +143,23 @@ function browser() {
   const create={repository_id:repo.id,base_branch:'main',branch_name:suggestion.branch_name,suggestion_id:suggestion.id};
   await viewer.request('POST',`${taskPath}/branches`,403,{body:create,key:randomUUID()});
   await dev.request('POST',`${taskPath}/branches`,400,{body:{repository_id:repo.id,base_branch:'main',branch_name:'fix//invalid'},key:randomUUID()});
-  const key=randomUUID();
+  // The Owner limits the base branch to Owner and Admin, then names the Member. The refused request must not use up its key.
+  const rulesPath=`${repoPath}/branch-rules`,key=randomUUID();
+  const everyone={role:'member',people:[]},ownBase=people=>({version:0,default:{base:everyone,merge:everyone,delete:everyone},branches:[{name:'main',base:{role:'admin',people},merge:everyone,delete:everyone}]});
+  const unset=(await dev.request('GET',rulesPath,200)).result;
+  assert.equal(unset.version,0);assert.equal(unset.editable,false);assert.deepEqual(unset.branches,[]);
+  await viewer.request('GET',rulesPath,200);
+  await outsider.request('GET',rulesPath,404);
+  for(const [person,status] of [[dev,403],[viewer,403],[outsider,404]])await person.request('PUT',rulesPath,status,{body:ownBase([])});
+  const limited=(await owner.request('PUT',rulesPath,200,{body:ownBase([])})).result;
+  assert.equal(limited.version,1);assert.equal(limited.editable,true);
+  assert.equal((await owner.request('GET',`${rulesPath}?github=true`,200)).result.branches[0].github,'none');
+  assert.equal((await owner.request('PUT',rulesPath,409,{body:ownBase([])})).result.code,'version_conflict');
+  assert.equal((await dev.request('POST',`${taskPath}/branches`,403,{body:create,key})).result.code,'branch_rule_denied');
+  assert.equal((await owner.request('PUT',rulesPath,409,{body:{...ownBase(['019abc00-0000-7000-8000-000000000099']),version:1}})).result.code,'branch_rule_person');
+  const named=(await owner.request('PUT',rulesPath,200,{body:{...ownBase([devProfile.user.id]),version:1}})).result;
+  assert.equal(named.version,2);assert.deepEqual(named.branches[0].base.people.map(person=>person.id),[devProfile.user.id]);
+  assert.equal((await dev.request('GET',rulesPath,200)).result.branches[0].base.allowed,true);
   const first=(await dev.request('POST',`${taskPath}/branches`,202,{body:create,key})).result;
   assert.equal(first.status,'unknown');assert.equal(first.html_url,null);
   const again=(await dev.request('POST',`${taskPath}/branches`,202,{body:create,key})).result;
@@ -257,6 +273,9 @@ function browser() {
   const optInPreview=(await owner.request('POST',`/workspaces/${optIn.id}/github-management`,200,{body:{apply:false}})).result;
   assert.equal(optInPreview.applied,false);
   assert.ok(optInPreview.removed.some(item=>item.username==='outsider'),'Preview must name the member GitHub does not know');
+  // The browser signs in as another Member, who needs the base branch too.
+  const reopened=(await owner.request('PUT',rulesPath,200,{body:{version:2,default:{base:everyone,merge:everyone,delete:everyone},branches:[{name:'main',base:everyone,merge:everyone,delete:everyone}]}})).result;
+  assert.equal(reopened.version,3);
   await runDomainBrowser({origin,profile,workspaceId:space.id,repositoryId:repo.id,optInWorkspaceId:optIn.id,fixtureOrigin:legacyOrigin,screenshotDir:process.env.REFLINE_E2E_SCREENSHOTS});
   await dev.request('DELETE',`${taskPath}?version=${settled.version}`,204);
   const archivedList=(await dev.request('GET',`${base}/tasks?archived=true`,200)).result;

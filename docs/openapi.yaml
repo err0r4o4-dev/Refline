@@ -1472,6 +1472,131 @@
         }
       }
     },
+    "/repositories/{repository_id}/branch-rules": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "getBranchRules",
+        "summary": "Read who can use the branches of a repository",
+        "description": "Every member with access to the repository can read the rules. Refline applies them only to what is done through Refline.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RepositoryId"
+          },
+          {
+            "name": "github",
+            "in": "query",
+            "required": false,
+            "description": "Also read whether GitHub protects the named branches.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchRules"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "saveBranchRules",
+        "summary": "Replace the branch rules of a repository",
+        "description": "Owner only. Answers 409 version_conflict when the rules changed in the meantime, and 409 branch_rule_person when a named person is not a member of the workspace. All actions together can name people 150 times.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RepositoryId"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchRulesUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchRules"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthenticationRequired"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderFailure"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/workspaces/{workspace_id}/merge-checks": {
       "post": {
         "tags": [
@@ -2244,7 +2369,7 @@
             "$ref": "#/components/responses/AuthenticationRequired"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/BranchForbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -2430,7 +2555,7 @@
             "$ref": "#/components/responses/AuthenticationRequired"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/BranchForbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -2594,7 +2719,7 @@
             "$ref": "#/components/responses/AuthenticationRequired"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "$ref": "#/components/responses/BranchForbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -5662,6 +5787,274 @@
           "slack"
         ]
       },
+      "BranchRulePerson": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "admin",
+              "member",
+              "viewer"
+            ],
+            "description": "A Viewer has no right, also when named."
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "avatar_url",
+          "role"
+        ]
+      },
+      "BranchRight": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "admin",
+              "member",
+              "none"
+            ],
+            "description": "The lowest workspace role that has the right. With none, only the named people have it."
+          },
+          "people": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/BranchRulePerson"
+            }
+          },
+          "allowed": {
+            "type": "boolean",
+            "description": "Whether the caller has the right."
+          }
+        },
+        "required": [
+          "role",
+          "people",
+          "allowed"
+        ]
+      },
+      "BranchRights": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/BranchRight"
+          },
+          "merge": {
+            "$ref": "#/components/schemas/BranchRight"
+          },
+          "delete": {
+            "$ref": "#/components/schemas/BranchRight"
+          }
+        },
+        "required": [
+          "base",
+          "merge",
+          "delete"
+        ],
+        "description": "base: start a new branch from it. merge: merge into it. delete: delete it."
+      },
+      "BranchRule": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "github": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "present",
+                  "missing",
+                  "unknown"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether a GitHub branch protection or ruleset covers the branch. missing means that the branch does not exist, and null that the request did not ask."
+          },
+          "base": {
+            "$ref": "#/components/schemas/BranchRight"
+          },
+          "merge": {
+            "$ref": "#/components/schemas/BranchRight"
+          },
+          "delete": {
+            "$ref": "#/components/schemas/BranchRight"
+          }
+        },
+        "required": [
+          "name",
+          "github",
+          "base",
+          "merge",
+          "delete"
+        ]
+      },
+      "BranchRules": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "0 while nothing is saved."
+          },
+          "editable": {
+            "type": "boolean"
+          },
+          "default": {
+            "$ref": "#/components/schemas/BranchRights"
+          },
+          "branches": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/BranchRule"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "editable",
+          "default",
+          "branches"
+        ]
+      },
+      "BranchRightSave": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "admin",
+              "member",
+              "none"
+            ],
+            "description": "The lowest workspace role that has the right. With none, only the named people have it."
+          },
+          "people": {
+            "type": "array",
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "role",
+          "people"
+        ]
+      },
+      "BranchRightsSave": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/BranchRightSave"
+          },
+          "merge": {
+            "$ref": "#/components/schemas/BranchRightSave"
+          },
+          "delete": {
+            "$ref": "#/components/schemas/BranchRightSave"
+          }
+        },
+        "required": [
+          "base",
+          "merge",
+          "delete"
+        ]
+      },
+      "BranchRuleSave": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "base": {
+            "$ref": "#/components/schemas/BranchRightSave"
+          },
+          "merge": {
+            "$ref": "#/components/schemas/BranchRightSave"
+          },
+          "delete": {
+            "$ref": "#/components/schemas/BranchRightSave"
+          }
+        },
+        "required": [
+          "name",
+          "base",
+          "merge",
+          "delete"
+        ]
+      },
+      "BranchRulesUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The version that the change is based on."
+          },
+          "default": {
+            "$ref": "#/components/schemas/BranchRightsSave"
+          },
+          "branches": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/BranchRuleSave"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "default",
+          "branches"
+        ]
+      },
       "NotificationEvent": {
         "type": "string",
         "enum": [
@@ -5827,6 +6220,16 @@
       },
       "ProviderFailure": {
         "description": "Upstream provider failure",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "BranchForbidden": {
+        "description": "Permission denied, CSRF validation failed, or branch_rule_denied when a branch rule does not allow the action",
         "content": {
           "application/json": {
             "schema": {

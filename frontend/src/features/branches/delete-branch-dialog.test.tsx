@@ -32,8 +32,8 @@ beforeEach(()=>{
   vi.stubGlobal('fetch',fetcher);
   show(branch);
 });
-function show(target:BranchOperation,creator?:string) {
-  render(<QueryClientProvider client={new QueryClient()}><DeleteBranchDialog branch={target} creator={creator} profile={{user:{id:'user'},csrf_token:'csrf'} as Profile} {...callbacks}/></QueryClientProvider>);
+function show(target:BranchOperation,creator?:string,denied?:string) {
+  render(<QueryClientProvider client={new QueryClient()}><DeleteBranchDialog branch={target} creator={creator} denied={denied} profile={{user:{id:'user'},csrf_token:'csrf'} as Profile} {...callbacks}/></QueryClientProvider>);
 }
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 
@@ -359,4 +359,22 @@ it('keeps the drawing of the plan after a refusal',async()=>{
 it('draws a branch that an open pull request keeps as open',async()=>{
   await unmerged([view({branch:{...fresh,pull_request:{...branch.pull_request!,state:'open'}}})]);
   expect(art()).toBe('open');
+});
+
+it('explains a branch rule that forbids the deletion',async()=>{
+  cleanup();
+  const denied='You cannot delete fix/024-login. Allowed: Owner.';
+  show(branch,undefined,denied);
+  const remove=screen.getByRole<HTMLButtonElement>('button',{name:'Delete branch'});
+  expect(remove.disabled).toBe(true);
+  expect(document.getElementById(remove.getAttribute('aria-describedby')!)?.textContent).toBe(denied);
+  fireEvent.submit(remove.closest('form')!);
+  expect(deletes()).toHaveLength(0);
+});
+
+it('explains a deletion that a rule refused after the dialog was opened',async()=>{
+  // Any 403 reads the session again, in case its token is old.
+  posts=[{status:403,body:{code:'branch_rule_denied',message:'A branch rule does not allow this'}},{body:{user:{id:'user'},csrf_token:'csrf'}}];
+  await click('Delete branch');
+  expect(screen.getByRole('alert').textContent).toContain('A branch rule does not allow this.');
 });

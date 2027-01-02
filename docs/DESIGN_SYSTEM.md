@@ -84,6 +84,8 @@ The desktop shell has a collapsible sidebar, workspace breadcrumb, topbar, board
 - Task cards show ID, title, task type, priority, branch state/name when relevant and assignees. Use a colored edge and readable text badge for classified tasks. Feature is green, Fix red, Hotfix orange, Refactor purple, Docs blue, Test yellow and Chore gray. Unclassified tasks use the neutral card surface.
 - Use compact priority bars, assignee avatars, status counts and a per-column Add task action. Use the validated default branch naming format and show suggested versus confirmed branch state. Comment counts belong to a future comments feature outside MVP scope.
 - A branch card that cannot be deleted because of a GitHub rule shows a Protected label with a lock, a disabled Delete branch button and the reason as text.
+- When a branch rule of Refline refuses an action, its button is disabled and a text beside it names who is allowed.
+- Settings > Branch rules is a table with one row per branch and Other branches last. Each right is a button that opens a dialog with a role list and people to tick. Changes stay a draft until Save changes. Below 1024px each row becomes a card with labelled values. A warning that the rules apply only in Refline is always visible, and no text calls a branch fully protected.
 - A deleted branch card offers Restore branch as a secondary action. Without a known last commit it shows the reason as text and no button.
 - Branch suggestions use an explicit pending or suggested label until creation is verified.
 - The Git Branch section presents base selection, proposed name, optional simple branch diagram, regenerate and create actions.

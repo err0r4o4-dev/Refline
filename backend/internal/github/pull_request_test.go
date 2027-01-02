@@ -392,6 +392,46 @@ func TestBranchProtected(t *testing.T) {
 	}
 }
 
+func TestBranchRuleState(t *testing.T) {
+	const branchPath, rulesPath = "/repos/acme/api/branches/release/next", "/repos/acme/api/rules/branches/release/next"
+	for name, test := range map[string]struct {
+		branchStatus, rulesStatus int
+		protected                 bool
+		rules, want               string
+		failed                    bool
+		requests                  int
+	}{
+		"missing":             {branchStatus: 404, want: "missing", requests: 1},
+		"branch protection":   {branchStatus: 200, protected: true, want: "present", requests: 1},
+		"ruleset":             {branchStatus: 200, rulesStatus: 200, rules: `[{"type":"deletion","ruleset_source_type":"Repository","ruleset_source":"acme/api","ruleset_id":1}]`, want: "present", requests: 2},
+		"no rule":             {branchStatus: 200, rulesStatus: 200, rules: `[]`, want: "none", requests: 2},
+		"unreadable branch":   {branchStatus: 500, failed: true, requests: 1},
+		"unreadable rulesets": {branchStatus: 200, rulesStatus: 500, failed: true, requests: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			requests := 0
+			api := apiFixture(t, func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case branchPath:
+					w.WriteHeader(test.branchStatus)
+					fmt.Fprintf(w, `{"name":"release/next","protected":%t}`, test.protected)
+				case rulesPath:
+					w.WriteHeader(test.rulesStatus)
+					io.WriteString(w, test.rules)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+			})
+			got, err := api.BranchRuleState(context.Background(), "token", "acme", "api", "release/next")
+			if got != test.want || (err != nil) != test.failed || requests != test.requests {
+				t.Fatalf("state = %q, %v after %d requests", got, err, requests)
+			}
+		})
+	}
+}
+
 func TestBranchesAsksOnlyForProtected(t *testing.T) {
 	for protected, want := range map[bool]string{true: "true", false: ""} {
 		branches, _, err := reply(t, "GET", "/repos/acme/api/branches", 200, `[{"name":"main","protected":true,"commit":{"sha":"a1"}}]`, func(r *http.Request) {

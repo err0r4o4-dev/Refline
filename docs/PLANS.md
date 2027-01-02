@@ -196,6 +196,12 @@ See the [design](superpowers/specs/2026-12-26-restore-deleted-branch-design.md) 
 
 Release migration 00020 first, then the API, then the frontend. The migration sets the last commit of merged branches that were deleted earlier. Undo in the reverse order. Before undoing the migration, resolve pending and unknown restores as described in [DATABASE](DATABASE.md).
 
+## Branch rules (2027-01-02)
+
+See the [design](superpowers/specs/2027-01-02-release-and-branch-rules-design.md) and the [plan](superpowers/plans/2027-01-02-branch-rules.md). This is the first of two steps. The second adds releases from one branch to another.
+
+Release migration 00027 first, then the API, then the frontend. Nothing changes for anyone until an Owner saves rules. Undo in the reverse order. After the API is undone, no rule is enforced, and undoing the migration deletes the rules.
+
 ## UI redesign release
 
 Ship the frontend redesign together after all seven steps in the [implementation plan](superpowers/plans/2026-12-28-ui-redesign.md) are verified. The redesign adds no API or schema changes. Release or roll back its frontend on its own. If the branch includes earlier unreleased work, follow the migration and API release order for those features first. Keep release and rollback scoped to the versions verified together.

@@ -80,6 +80,24 @@ type BranchAction struct {
 	UpdatedAt          time.Time
 }
 
+type BranchRule struct {
+	ID           uuid.UUID
+	WorkspaceID  uuid.UUID
+	RepositoryID uuid.UUID
+	BranchName   pgtype.Text
+	BaseRole     string
+	MergeRole    string
+	DeleteRole   string
+}
+
+type BranchRulePerson struct {
+	WorkspaceID uuid.UUID
+	RuleID      uuid.UUID
+	Action      string
+	UserID      uuid.UUID
+	CreatedAt   time.Time
+}
+
 type BranchSuggestion struct {
 	ID           uuid.UUID
 	WorkspaceID  uuid.UUID
@@ -215,6 +233,13 @@ type Repository struct {
 	State          string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+}
+
+type RepositoryBranchSetting struct {
+	RepositoryID uuid.UUID
+	WorkspaceID  uuid.UUID
+	Version      int64
+	UpdatedAt    time.Time
 }
 
 type RequestRateLimit struct {

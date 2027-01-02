@@ -23,6 +23,7 @@ import (
 	"refline/backend/internal/activity"
 	"refline/backend/internal/auth"
 	"refline/backend/internal/branch"
+	"refline/backend/internal/branchrule"
 	"refline/backend/internal/health"
 	"refline/backend/internal/member"
 	"refline/backend/internal/middleware"
@@ -186,6 +187,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	chat := &fixtureChat{status: http.StatusNoContent}
 	notifications := notify.NewService(pool, cipher, notify.NewSender(chat), logger).WithSharedLimit(sharedLimit)
 	notifications.Register(router, membership)
+	branchrule.NewService(pool, repositories, fixtureRuleStates{"main": "none", "develop": "present"}, logger).Register(router, membership)
 	merges := branch.NewMergeService(pool, repositories, domainPullRequests{pulls}, logger).WithSharedLimit(sharedLimit).WithNotifications(notifications)
 	settler := settle.NewService(pool, repositories, domainPullRequests{pulls}, logger).WithCommits(domainPullRequests{pulls}, merges)
 	settler.Register(router, membership)

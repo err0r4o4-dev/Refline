@@ -21,6 +21,12 @@ type Conflict struct{ Code, Message string }
 
 func (c *Conflict) Error() string { return c.Code }
 
+// Denied is a refusal with a fixed code and message that are safe to return. It counts as ErrForbidden.
+type Denied struct{ Code, Message string }
+
+func (d *Denied) Error() string { return d.Code }
+func (d *Denied) Unwrap() error { return ErrForbidden }
+
 // Provider classifies a GitHub failure without carrying provider text.
 type Provider string
 
@@ -54,10 +60,13 @@ func NoAccess(err error) bool {
 
 func Write(logger *slog.Logger, w http.ResponseWriter, operation string, err error) {
 	var conflict *Conflict
+	var denied *Denied
 	var provider Provider
 	switch {
 	case errors.As(err, &conflict):
 		middleware.Error(w, 409, conflict.Code, conflict.Message)
+	case errors.As(err, &denied):
+		middleware.Error(w, 403, denied.Code, denied.Message)
 	case errors.Is(err, ErrInvalid):
 		middleware.Error(w, 400, "invalid_input", "Invalid request")
 	case errors.Is(err, ErrNotFound):

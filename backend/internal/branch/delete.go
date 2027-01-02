@@ -113,6 +113,9 @@ func (s *MergeService) Delete(ctx context.Context, actor, id, key uuid.UUID, hea
 	if result, found, err := s.replay(ctx, actor, b, key, hash); found || err != nil {
 		return result, false, err
 	}
+	if err := b.permitted(ctx, s.q, actor, "delete"); err != nil {
+		return ActionResult{}, false, err
+	}
 	if err := s.reconcile(ctx, b); err != nil {
 		return ActionResult{}, false, err
 	}

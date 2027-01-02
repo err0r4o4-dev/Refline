@@ -271,6 +271,15 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
 
 ### Planned
 
+- [ ] Release a branch such as `develop` to another such as `main` from Refline, with rules for who can do what on each branch (R20). See the [design](docs/superpowers/specs/2027-01-02-release-and-branch-rules-design.md) and the [plan](docs/superpowers/plans/2027-01-02-branch-rules.md)
+  - [x] Approve the design and the plan of the first step (approved by the user on 2027-01-02)
+  - [x] Step 1: migration 00027, API and the Branch rules tab in English and Thai
+  - [x] Step 1: pass the Go and frontend gates, foundation smoke and domain E2E in Chrome at 1280, 768, 390 and 360 pixels
+  - [x] Step 1: independent review (2027-01-02, reading only): no critical finding. The important one, an old page that could give a right back to someone who left and joined again, and the minor ones are fixed, mostly with tests. The fixes were not reviewed again
+  - [ ] Step 1: check the state of GitHub rules and a refused merge live
+  - [ ] Step 1: release in the order migration 00027, API, frontend
+  - [ ] Step 2: release path, Release tab and released tasks. Needs its own plan
+
 - [x] UI redesign: circles and the branch map on every page and form, without losing a function (extends R06, R11 and R14). See the [design](docs/superpowers/specs/2026-12-28-ui-redesign-design.md), [plan](docs/superpowers/plans/2026-12-28-ui-redesign.md) and [verification](docs/PHASE_10_REVIEW.md#ui-redesign-verification-2026-12-28)
   - [x] Step 1: colours, surfaces and shell
   - [x] Step 2: shared rows, drawings and forms

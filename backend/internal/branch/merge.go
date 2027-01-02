@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"refline/backend/internal/activity"
 	"refline/backend/internal/apperr"
+	"refline/backend/internal/branchrule"
 	"refline/backend/internal/database/sqlc"
 	"refline/backend/internal/middleware"
 	"refline/backend/internal/notify"
@@ -352,6 +353,17 @@ type attempt struct {
 	hash              []byte
 }
 
+// permitted checks the branch rule of a merge or a deletion. Opening a pull request and restoring have none.
+func (b *subject) permitted(ctx context.Context, q *sqlc.Queries, actor uuid.UUID, kind string) error {
+	switch kind {
+	case "merge":
+		return branchrule.Check(ctx, q, b.row.WorkspaceID, b.row.RepositoryID, actor, b.row.BaseBranch, branchrule.Merge)
+	case "delete":
+		return branchrule.Check(ctx, q, b.row.WorkspaceID, b.row.RepositoryID, actor, b.row.BranchName, branchrule.Delete)
+	}
+	return nil
+}
+
 // reserve claims the single active attempt on the branch before the provider call.
 func (s *MergeService) reserve(ctx context.Context, actor uuid.UUID, b *subject, a attempt) (sqlc.BranchAction, bool, error) {
 	id, err := uuid.NewV7()
@@ -365,6 +377,10 @@ func (s *MergeService) reserve(ctx context.Context, actor uuid.UUID, b *subject,
 	defer tx.Rollback(context.WithoutCancel(ctx))
 	q := s.q.WithTx(tx)
 	if _, err := lockContext(ctx, q, actor, b.task, b.proofs); err != nil {
+		return sqlc.BranchAction{}, false, err
+	}
+	// The rules can have changed since the first check. The lock keeps them as they are now.
+	if err := b.permitted(ctx, q, actor, a.kind); err != nil {
 		return sqlc.BranchAction{}, false, err
 	}
 	row, err := q.LockBranch(ctx, sqlc.LockBranchParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID})
@@ -803,6 +819,9 @@ func (s *MergeService) Merge(ctx context.Context, actor, id, key uuid.UUID, meth
 	hash := fingerprintAction(actor, id, "merge", method, head, commitTitle, commitMessage)
 	if result, found, err := s.replay(ctx, actor, b, key, hash); found || err != nil {
 		return result, false, err
+	}
+	if err := b.permitted(ctx, s.q, actor, "merge"); err != nil {
+		return ActionResult{}, false, err
 	}
 	if err := b.ready(); err != nil {
 		return ActionResult{}, false, err

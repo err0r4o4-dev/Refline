@@ -1,6 +1,6 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery,useQueryClient } from '@tanstack/react-query';
 import { useEffect,useRef,useState } from 'react';
 import { Dialog } from '@/components/dialog';
 import { Icon } from '@/components/icon';
@@ -23,9 +23,10 @@ type BranchDelete=components['schemas']['BranchDelete'];
 const outdatedCodes=['branch_changed','unmerged_commits','branch_has_new_commits','branch_in_use','branch_not_ready'];
 const outdated=(code?:string|null)=>!!code&&outdatedCodes.includes(code);
 
-// creator is set only when another member created the branch.
-export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,onDismiss}:{branch:BranchOperation;creator?:string;profile:Profile;onProfile:(profile:Profile)=>void;onChanged:()=>Promise<void>;onDismiss:()=>void}) {
+// creator is set only when another member created the branch. denied is the reason why a branch rule forbids the deletion.
+export function DeleteBranchDialog({branch,creator,denied,profile,onProfile,onChanged,onDismiss}:{branch:BranchOperation;creator?:string;denied?:string;profile:Profile;onProfile:(profile:Profile)=>void;onChanged:()=>Promise<void>;onDismiss:()=>void}) {
   const t=useT();
+  const client=useQueryClient();
   const [state,setState]=useState<'confirm'|'unresolved'|'deleted'>('confirm');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState<Error|null>(null);
@@ -55,7 +56,7 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
   const phase=view?.branch.deleted_at?'deleted':state!=='confirm'?state:inUse?'in-use':head?'confirm':'loading';
   // The branch has commits that the merge does not cover, so deleting the merged head would be refused again.
   const blocked=phase==='confirm'&&merged&&error instanceof APIError&&error.code==='branch_has_new_commits';
-  const ready=phase==='confirm'&&!blocked&&(!discards||name===branch.branch_name);
+  const ready=phase==='confirm'&&!blocked&&!denied&&(!discards||name===branch.branch_name);
 
   // Reading the commits can discover a merge, a pull request or a finished deletion, so the card behind the dialog needs it too.
   useEffect(()=>{
@@ -96,6 +97,7 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
         // The branch may have changed on GitHub, or was deleted already.
         if(reason.status===409)await onChanged();
         if(outdated(reason.code))await reload();
+        if(reason.code==='branch_rule_denied')void client.invalidateQueries({queryKey:['branch-rules',profile.user.id]});
       }
       setError(explain(reason));
     }finally{pending.current=false;setBusy(false);}
@@ -122,15 +124,16 @@ export function DeleteBranchDialog({branch,creator,profile,onProfile,onChanged,o
         {!gone&&<p className="item-meta">{t(merged?'deleteBranch.restore':'deleteBranch.tryRestore')}</p>}
         {!merged&&creator&&<p>{t('deleteBranch.creator',{name:creator})}</p>}
         {discards&&view?.changes&&<Changes changes={view.changes}/>}
-        {discards&&<><label htmlFor="delete-branch-name">{t('deleteBranch.confirmName')}</label>
+        {discards&&!denied&&<><label htmlFor="delete-branch-name">{t('deleteBranch.confirmName')}</label>
           <input id="delete-branch-name" value={name} disabled={busy} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={event=>setName(event.target.value)}/></>}
+        {denied&&<p id="delete-denied" className="detail-note">{denied}</p>}
       </>}
       <RequestError error={failure} onRetry={phase==='loading'?()=>void reload():undefined}/>
       {mayNeedApproval(failure)&&<AppApproval branch={branch} userId={profile.user.id}/>}
       <div className="dialog-actions">
         {link&&<a className="secondary-button" href={link.href} target="_blank" rel="noreferrer"><Icon name="external"/>{t('merge.viewPullRequest')}</a>}
         <button type="button" className={phase==='deleted'?'primary-button':'secondary-button'} disabled={busy} onClick={onDismiss}>{t(phase==='confirm'||phase==='loading'?'common.cancel':phase==='deleted'?'common.done':'common.close')}</button>
-        {phase==='confirm'&&<button type="submit" className="danger-button" aria-busy={busy} disabled={busy||!ready}>{busy&&spinner}{t(busy?'deleteBranch.deleting':'deleteBranch.action')}</button>}
+        {phase==='confirm'&&<button type="submit" className="danger-button" aria-busy={busy} aria-describedby={denied?'delete-denied':undefined} disabled={busy||!ready}>{busy&&spinner}{t(busy?'deleteBranch.deleting':'deleteBranch.action')}</button>}
         {phase==='unresolved'&&<button type="submit" className="primary-button" aria-busy={busy} disabled={busy}>{busy&&spinner}{t('branchOp.check')}</button>}
       </div>
     </form>

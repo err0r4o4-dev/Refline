@@ -16,6 +16,7 @@ import { usePages } from '@/lib/use-pages';
 import { api,APIError,withCurrentSession,type Member,type PanelProps,type Repository } from '../auth/api';
 import { BranchNameDialog,type Suggestion,type SuggestionInput } from '../branches/branch-name-dialog';
 import { type BranchCreate,type BranchOperation } from '../branches/branch-operation';
+import { denial,useBranchRules } from '../branches/branch-rules';
 import { awaitsGitHub,joinBranches,repositoryPace } from '../branches/branch-state';
 import { DeleteBranchDialog } from '../branches/delete-branch-dialog';
 import { RestoreBranchDialog } from '../branches/restore-branch-dialog';
@@ -106,6 +107,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   }
   const archive=useMutation({mutationFn:(task:Task)=>withCurrentSession(profile,onProfile,csrf=>api<void>(`tasks/${task.id}?version=${task.version}`,{method:'DELETE',csrf})),onSuccess:async()=>{setArchiving(null);setSelected(null);toast.success(t('tasks.archived'),'task');await refresh();},onError:async error=>{if(error instanceof APIError&&error.status===409){setArchiving(null);toast.error(t('tasks.changedArchive'),'task');await refresh();}}});
   // The overlay would open above these dialogs when the window crosses the breakpoint.
+  const rules=useBranchRules(profile.user.id,(merging??deleting)?.branch.repository_id);
   const dialogOpen=!!(editor||confirming||archiving||removing||relocating||naming||merging||deleting||recovering);
   const path=`workspaces/${workspaceId}/tasks?${query}`;
   const listKey=[...key,query.toString()];
@@ -314,8 +316,8 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
     {removing&&<ConfirmDialog title={t('tasks.delete.title')} message={t('tasks.delete.message',{id:removing.display_id})} action={t('tasks.delete.action')} busy={remove.isPending} error={remove.error} onConfirm={()=>remove.mutate(removing)} onDismiss={()=>setRemoving(null)}/>}
     {relocating&&<MoveTaskDialog task={relocating} repositories={repositories} busy={move.isPending} error={move.error} onDismiss={()=>{move.reset();setRelocating(null);}} onMove={repository_id=>move.mutate({task:relocating,input:{version:relocating.version,repository_id}})}/>}
     {naming&&<BranchNameDialog task={naming} repositories={repositories} userId={profile.user.id} busy={suggestion.isPending} error={suggestion.error} onDismiss={()=>{suggestion.reset();setNaming(null);}} onGenerate={input=>suggestion.mutateAsync({task:naming,input})} onCreate={(input,key)=>createBranch(naming,input,key)} onRefresh={async id=>{const result=await api<BranchOperation>(`branches/${id}`);await refreshBranches();return result;}}/>}
-    {merging&&active&&<MergeDialog branch={merging.branch} task={active} remaining={merging.remaining} canWrite={editable(active)} profile={profile} onProfile={onProfile} onChanged={()=>branchChanged(merging.branch)} onDone={()=>{setMerging(null);moveTask(active,'done');}} onDelete={branch=>{setMerging(null);setDeleting({branch});}} onDismiss={()=>setMerging(null)}/>}
-    {deleting&&<DeleteBranchDialog branch={deleting.branch} creator={deleting.creator} profile={profile} onProfile={onProfile} onChanged={()=>refreshBranches(deleting.branch.repository_id)} onDismiss={()=>setDeleting(null)}/>}
+    {merging&&active&&<MergeDialog branch={merging.branch} task={active} remaining={merging.remaining} canWrite={editable(active)} denied={denial(t,rules.data,merging.branch.base_branch,'merge')} profile={profile} onProfile={onProfile} onChanged={()=>branchChanged(merging.branch)} onDone={()=>{setMerging(null);moveTask(active,'done');}} onDelete={branch=>{setMerging(null);setDeleting({branch});}} onDismiss={()=>setMerging(null)}/>}
+    {deleting&&<DeleteBranchDialog branch={deleting.branch} creator={deleting.creator} denied={denial(t,rules.data,deleting.branch.branch_name,'delete')} profile={profile} onProfile={onProfile} onChanged={()=>refreshBranches(deleting.branch.repository_id)} onDismiss={()=>setDeleting(null)}/>}
     {recovering&&<RestoreBranchDialog branch={recovering} profile={profile} onProfile={onProfile} onChanged={()=>refreshBranches(recovering.repository_id)} onDismiss={()=>setRecovering(null)}/>}
   </section>;
 }

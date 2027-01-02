@@ -285,6 +285,91 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.ok(seen.reduce.includes('opacity')&&!seen.reduce.includes('translate')&&!seen.reduce.includes('scale'),`reduced motion animates ${seen.reduce}`);
     assert.ok(seen['no-preference'].includes('opacity')&&seen['no-preference'].includes('translate'),`motion animates ${seen['no-preference']}`);
   }
+  // The Owner limits merging with the keyboard. The Member then reads the reason in the merge dialog.
+  async function branchRules(title) {
+    const panel="document.querySelector('.branch-rules')";
+    const right=start=>`[...document.querySelectorAll('.branch-rules .rule-right')].find(item=>item.getAttribute('aria-label')?.startsWith(${JSON.stringify(start)}))`;
+    const openTab=async()=>{
+      await navigate(`${workspace}/settings`);
+      await waitFor("!!document.querySelector('#settings-tab-rules')");
+      await evaluate("document.querySelector('#settings-tab-rules').click();true");
+      await waitFor(`!!${panel}?.querySelector('tbody tr')`);
+    };
+    const reach=async target=>{for(let i=0;i<40&&!await evaluate(`document.activeElement===(${target})`);i++)await press('Tab',9);assert.ok(await evaluate(`document.activeElement===(${target})`),`Tab must reach ${target}`);};
+    const radio=value=>`${openDialog}.querySelector('input[type=radio][value=${value}]')`;
+    async function setMerge(from,key,code,to,shown) {
+      const cell=right('Merge into, main:');
+      await openTab();
+      await waitFor(`(${cell})?.getAttribute('aria-label')===${JSON.stringify(from.label)}`);
+      await reach(cell);
+      await press('Enter',13,'\r');
+      await waitFor(`!!${openDialog}`);
+      assert.ok(await evaluate(`${openDialog}.contains(document.activeElement)`),'focus must enter the rights dialog');
+      await reach(radio(from.role));
+      for(let i=0;i<2;i++)await press(key,code);
+      assert.ok(await evaluate(`${radio(to)}.checked`),'the arrow keys must change the role');
+      await reach(button('Apply'));
+      await press('Enter',13,'\r');
+      await waitFor(`!${openDialog}&&(${cell})?.getAttribute('aria-label')===${JSON.stringify(shown)}`);
+      assert.ok(await evaluate(`document.activeElement===(${cell})`),'focus must return to the right');
+      await reach(button('Save changes'));
+      await press('Enter',13,'\r');
+      await waitFor("document.querySelector('.toast-region')?.innerText.includes('Branch rules saved')");
+      await waitFor(`[...${panel}.querySelectorAll('button')].find(item=>item.textContent.trim()==='Save changes')?.disabled`);
+    }
+    const everyone={role:'member',label:'Merge into, main: Owner, Admin and Member'},onlyOwner={role:'owner',label:'Merge into, main: Owner'};
+    await login('browserdev');
+    await openTab();
+    await waitFor(`${panel}.innerText.includes('Only the owner can change these rules.')`);
+    assert.ok(await evaluate(`!${panel}.querySelector('button,select')`),'a Member reads the rules without controls');
+    await shot('rules-member');
+    await login('owner');
+    await setMerge(everyone,'ArrowDown',40,'owner',onlyOwner.label);
+    for(const [name,width,height,mobile] of [...layouts,['768',768,900,false]])for(const locale of ['en','th']) {
+      await size(width,height,mobile);await setLocale(locale);
+      await openTab();
+      await waitFor(`${panel}.innerText.includes(${JSON.stringify(locale==='en'?'GitHub has no rule for this branch.':'GitHub ไม่มีกฎสำหรับ branch นี้')})`);
+      assert.ok(await evaluate(`[...${panel}.querySelectorAll('button,select')].every(item=>{const box=item.getBoundingClientRect();return box.left>=0&&box.right<=window.innerWidth})`),`${name} ${locale}: rule controls are cut off`);
+      assert.ok(await evaluate(`[...${panel}.querySelectorAll('.rule-right')].every(item=>item.getBoundingClientRect().height<=64)`),`${name} ${locale}: rights are squeezed into narrow columns`);
+      for(const theme of ['light','dark']) {
+        await setTheme(theme);await delay(250);
+        assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: branch rules overflow`);
+        await shot(`rules-${name}-${locale}-${theme}`);
+      }
+      await evaluate(`${panel}.querySelector('tbody .rule-right').click();true`);
+      await waitFor(`!!${openDialog}?.querySelector('.rule-people input')`);
+      for(const theme of ['light','dark']) {
+        await setTheme(theme);await delay(250);
+        assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: rights dialog overflows`);
+        await shot(`rules-dialog-${name}-${locale}-${theme}`);
+      }
+      await press('Escape',27);
+      await waitFor(`!${openDialog}`);
+    }
+    await size(1280,800,false);await setLocale('en');
+    await openTab();
+    await checkMotion(`(${right('Merge into, main:')}).click()`,'.workspace-dialog');
+    await login('browserdev');
+    for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
+      await size(width,height,mobile);await setLocale(locale);
+      await navigate(`${workspace}/board`);
+      if(mobile)await evaluate("document.querySelector('.status-tabs button').click();true");
+      await openTask(title);
+      await click('Merge');
+      await dialogSays(locale==='en'?'You cannot merge into main. Allowed: Owner.':'คุณ merge เข้า main ไม่ได้ ผู้ที่ทำได้: ');
+      for(const theme of ['light','dark']) {
+        await setTheme(theme);await delay(250);
+        assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: refused merge overflows`);
+        await shot(`rules-denied-${name}-${locale}-${theme}`);
+      }
+    }
+    assert.equal(pullPosts.length,0);
+    await size(1280,800,false);await setLocale('en');
+    await login('owner');
+    await setMerge(onlyOwner,'ArrowUp',38,'member',everyone.label);
+    await login('browserdev');
+    await navigate(`${workspace}/board`);await openTask(title);
+  }
   // Commits that were pushed after the merge get their own pull request.
   async function mergeAgain(title) {
     const response=await fetch(`${fixtureOrigin}/push?branch=fix/REF-002.2-browser`,{method:'POST',signal:AbortSignal.timeout(5000)});
@@ -857,6 +942,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await waitFor('document.querySelector("dialog .branch-command")?.innerText.includes("git switch fix/REF-002.2-browser")');
     assert.equal(branchPosts.length,2);
     await click('Close');
+    await branchRules('Browser domain updated');
     await mergeBranch('Browser domain updated');
     await mergeAgain('Browser domain updated');
     await deleteBranch('Browser domain updated');
@@ -877,7 +963,7 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await restoreArchived('Browser domain updated');
     await deleteArchived('Browser domain updated');
     if(optInWorkspaceId) await optInGitHubManagement();
-    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive/restore, AI suggestion, reviewed branch, pull request, conflict, merge, another merge after new commits, branch deletion with and without unmerged commits, deletion from the Branches page, restoring and a protected branch, notification settings, duplicate click, uncertain result and viewer denial');
+    console.log('PASS browser UI through real Next.js, Go and PostgreSQL: login, GitHub member synchronization, task create/edit/archive/restore, AI suggestion, reviewed branch, pull request, conflict, merge, another merge after new commits, branch deletion with and without unmerged commits, deletion from the Branches page, restoring and a protected branch, notification settings, duplicate click, uncertain result, branch rules and viewer denial');
   } finally {
     try {await send('Browser.close');} finally {socket.close();}
   }

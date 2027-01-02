@@ -839,3 +839,25 @@ it('draws a branch that GitHub no longer has as gone',async()=>{
   expect(screen.getByText('This branch no longer exists on GitHub.')).toBeTruthy();
   expect(art()).toBe('gone');
 });
+
+it('explains a branch rule that forbids the merge, before and after the pull request is open',async()=>{
+  const denied='You cannot merge into main. Allowed: Owner.';
+  views=[{body:open}];posts=[{body:result('open_pr','succeeded',pull)}];
+  await show(none,{denied});
+  expect(screen.getByText(denied)).toBeTruthy();
+  await click('Open pull request');
+  expect(calls('POST')).toHaveLength(1);
+  const merge=button('Merge into main');
+  expect(merge.disabled).toBe(true);
+  expect(document.getElementById(merge.getAttribute('aria-describedby')!)?.textContent).toBe(denied);
+  expect(screen.queryByLabelText('Merge commit title')).toBeNull();
+  expect(screen.queryByRole('radiogroup')).toBeNull();
+});
+
+it('explains a merge that a rule refused after the dialog was opened',async()=>{
+  // Any 403 reads the session again, in case its token is old.
+  posts=[{status:403,body:{code:'branch_rule_denied',message:'A branch rule does not allow this'}}];views=[{body:{user:{id:'user'},csrf_token:'csrf'}}];
+  await show(open);
+  await click('Merge into main');
+  expect(screen.getByRole('alert').textContent).toContain('A branch rule does not allow this.');
+});

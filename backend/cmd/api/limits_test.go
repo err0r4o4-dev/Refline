@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"refline/backend/internal/activity"
 	"refline/backend/internal/branch"
+	"refline/backend/internal/branchrule"
 	"refline/backend/internal/member"
 	"refline/backend/internal/middleware"
 	"refline/backend/internal/notify"
@@ -46,6 +47,8 @@ var countedRoutes = []struct {
 		"DELETE /workspaces/{workspace_id}/notifications/{provider}", "POST /workspaces/{workspace_id}/notifications/{provider}/test",
 	}},
 	{120, []string{"GET /workspaces/{workspace_id}/activity"}},
+	{120, []string{"GET /repositories/{repository_id}/branch-rules"}},
+	{30, []string{"PUT /repositories/{repository_id}/branch-rules"}},
 	{30, []string{"POST /tasks/{task_id}/branch-suggestions"}},
 	{30, []string{"POST /workspaces/{workspace_id}/merge-checks"}},
 	{120, []string{"GET /tasks/{task_id}/branches", "GET /tasks/{task_id}/branch-name", "GET /branches/{branch_id}", "GET /workspaces/{workspace_id}/branches"}},
@@ -80,6 +83,7 @@ func TestEveryProtectedRouteCountsFailedMembershipChecks(t *testing.T) {
 			branch.NewService(nil, repositories, nil, "", 0, logger).Register,
 			branch.NewCreationService(nil, repositories, nil, logger).Register,
 			branch.NewMergeService(nil, repositories, nil, logger).Register,
+			branchrule.NewService(nil, repositories, nil, logger).Register,
 			notify.NewService(nil, nil, nil, logger).Register,
 			settle.NewService(nil, repositories, nil, logger).Register,
 			member.NewService(nil, nil, nil, logger).Register,

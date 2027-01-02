@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"refline/backend/internal/ai"
 	"refline/backend/internal/apperr"
+	"refline/backend/internal/branchrule"
 	"refline/backend/internal/database/sqlc"
 	"refline/backend/internal/repository"
 	"refline/backend/internal/workspace"
@@ -190,7 +191,7 @@ func lockContext(ctx context.Context, q *sqlc.Queries, actor uuid.UUID, original
 }
 
 func (s *Service) Suggest(ctx context.Context, actor, taskID uuid.UUID, input Input) (Suggestion, error) {
-	if input.RepositoryID.Version() != 7 || !validBase(input.BaseBranch) || (input.Type != "" && !workspace.ValidBranchType(input.Type)) || !validExcludeNames(input.ExcludeNames) {
+	if input.RepositoryID.Version() != 7 || !branchrule.ValidBranchName(input.BaseBranch) || (input.Type != "" && !workspace.ValidBranchType(input.Type)) || !validExcludeNames(input.ExcludeNames) {
 		return Suggestion{}, apperr.ErrInvalid
 	}
 	row, err := s.q.FindMemberTask(ctx, sqlc.FindMemberTaskParams{ActorID: actor, TaskID: taskID})

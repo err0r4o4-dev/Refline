@@ -60,6 +60,7 @@ const resourceMethods=new Map([
   ['invitations/:id/accept',['POST']],
   ['repositories/:id',['GET','DELETE']],
   ['repositories/:id/remote-branches',['GET']],
+  ['repositories/:id/branch-rules',['GET','PUT']],
 ]);
 
 function methods(path: string): string[] | undefined {
