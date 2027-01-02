@@ -2,10 +2,10 @@
 
 ## Project Scope
 
-- Build Refline as a developer-facing task manager with GitHub repository integration and AI-assisted branch naming.
+- Build Refline as a developer-facing task manager with GitHub repository integration, AI-assisted branch naming, and merging through pull requests.
 - Preserve the approved product scope in `docs/PRD.md` and the user's popup-based input workflow.
 - Limit AI integration to branch naming from task information.
-- Treat the documents as planning specifications until implementation and validation establish the actual project layout and commands.
+- Treat `docs/PHASE_*_REVIEW.md`, `docs/AUDIT_2026-12-23.md` and finished files in `docs/superpowers/` as dated records. Do not rewrite their results.
 
 ## Development Workflow
 
@@ -28,36 +28,40 @@
 | Layer | Tool |
 | --- | --- |
 | Frontend | Next.js App Router, TypeScript, pnpm |
-| Styling | Tailwind CSS, shadcn/ui, Lucide React |
-| UX | Motion, next-themes, dnd-kit, Sonner |
-| State and forms | TanStack Query, Zustand when justified, React Hook Form, Zod |
+| Styling | Tailwind CSS, semantic CSS tokens, own icons in `frontend/src/components/icon.tsx` |
+| UX | next-themes, native drag and drop, own dialog and toast components |
+| State and forms | TanStack Query, React Hook Form, Zod |
 | Backend | Go, Chi, REST, OpenAPI |
 | Database | PostgreSQL, pgx, sqlc, Goose |
 | Auth and integration | GitHub OAuth, GitHub App, go-github |
-| AI | Local 9Router, hosted Cloudflare Workers AI, OpenAI-compatible Go client |
+| AI | Local 9Router, hosted Cloudflare Workers AI, own OpenAI-compatible client in `backend/internal/ai/` |
 | Logging | Go slog |
-| Tests | Vitest, React Testing Library, Playwright, Go testing, httptest |
+| Tests | Vitest, React Testing Library, Go testing, httptest, Chrome scripts in `tests/` |
 | Infrastructure | Docker Compose, GitHub Actions, Vercel Hobby, Neon PostgreSQL Free, Cloudflare |
 
-- Confirm actual supported versions during foundation setup and commit dependency lockfiles only with user authorization for Git operations.
+- Take versions from `frontend/package.json` and `backend/go.mod`. Commit dependency lockfiles only with user authorization for Git operations.
+- shadcn/ui, Lucide React, Motion, dnd-kit, Sonner, Zustand and Playwright were planned but are not installed. Use the existing components unless the user approves adding one.
 - Select and add dependencies for their planned usage. Obtain approval for unrelated frameworks or dependencies.
 
 ## Project Structure
 
-- `frontend/src/app/`: planned Next.js route layouts and pages.
-- `frontend/src/components/`: planned shared UI and layouts.
-- `frontend/src/features/`: planned domain-specific UI, hooks and API clients.
-- `frontend/src/lib/`: planned shared client configuration and utilities.
-- `backend/cmd/api/`: planned executable and composition root.
-- `backend/internal/`: planned Go domain packages, integration adapters and middleware.
-- `backend/migrations/`: planned Goose migrations.
-- `backend/queries/`: planned sqlc query sources.
-- `docs/openapi.yaml`: planned HTTP contract source of truth.
+- `frontend/src/app/`: Next.js route layouts, pages, the API proxy and global styles.
+- `frontend/src/components/`: shared UI.
+- `frontend/src/features/`: domain-specific UI, hooks and API clients.
+- `frontend/src/lib/`: shared client configuration, utilities, `i18n/` with the English and Thai messages, and the generated `api-types.ts`.
+- `backend/cmd/api/`: executable and composition root.
+- `backend/internal/`: Go domain packages, integration adapters and middleware.
+- `backend/migrations/`: Goose migrations.
+- `backend/queries/`: sqlc query sources. The generated code is in `backend/internal/database/sqlc/`.
+- `tests/`: smoke, browser and full-stack scripts.
+- `tools/openapi/`: contract validation and type generation.
+- `tools/vm/`: deployment and backup scripts for the VM.
+- `docs/openapi.yaml`: HTTP contract source of truth.
 - `docs/DATABASE.md`: database design and invariant source of truth.
 - `docs/DESIGN_SYSTEM.md`: visual and interaction source of truth.
-- `docs/PLANS.md`: implementation sequence.
+- `docs/PLANS.md`: implementation sequence and release order.
 - `TODO.md`: persistent progress checklist.
-- `compose.yaml`: planned local development services.
+- `compose.yaml`: local development services. `compose.vm.yaml` is the stack for the VM.
 - Never edit generated build output, dependency directories or generated sqlc and API-client code by hand.
 
 ## React and TypeScript Rules
@@ -67,7 +71,8 @@
 - Keep GitHub, database and AI credentials in Go.
 - Treat TanStack Query as server-state ownership and keep local UI state local unless shared state is justified.
 - Implement forms with React Hook Form and Zod and handle server validation separately.
-- Derive the frontend API types from the agreed HTTP contract.
+- After a change to `docs/openapi.yaml`, run `npm --prefix tools/openapi run generate` to update the frontend API types.
+- Add every user-facing text in both English and Thai.
 - Avoid suppressing compiler and linter errors.
 
 ## Go and Database Rules
@@ -97,7 +102,8 @@
 - Bind each new workspace permanently to one GitHub repository and permit reconnection of existing associations only.
 - Preserve legacy multi-repository workspace associations and their history.
 - Allow multiple branches per task in the workspace repository, with existing cross-repository relationships supported for legacy workspaces.
-- Require an explicit user action before attempting a GitHub invitation or branch creation.
+- Require an explicit user action before attempting a GitHub invitation, or before creating, merging, deleting or restoring a branch.
+- Check `internal/branchrule` before creating, merging or deleting a branch, and again in the transaction that reserves the action.
 - Route naming requests through configured local 9Router or hosted Workers AI and treat model output as untrusted.
 - Preserve operation state through retries and reconcile uncertain external outcomes.
 

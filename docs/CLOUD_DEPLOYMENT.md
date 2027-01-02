@@ -1,11 +1,13 @@
 
 # Cloud deployment setup
 
-Status — Local preparation in progress. The user confirmed Workers Free and secure token preparation on 2026-12-21. No hosted project, database or live provider has been independently verified during this migration.
+Status — `refline.thirawat.dev` moved to Vercel and Neon on 2026-12-21. The gates below were not all completed, and [TODO](../TODO.md#cloud-migration-tracking) lists the open ones. A later move to a VM is prepared in [VM deployment](VM_DEPLOYMENT.md).
+
+A push to `main` deploys both projects. Migrations never run automatically: apply them with the direct URL before the API that needs them. See the [release state](PLANS.md#release-state-2027-01-02).
 
 ## Architecture
 
-Create two Vercel projects from the same repository after staging deployment authorization.
+Two Vercel projects use the same repository. The names below are the proposal, and the live projects have other names.
 
 | Project | Root | Preset |
 | --- | --- | --- |

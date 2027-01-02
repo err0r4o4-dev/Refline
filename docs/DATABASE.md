@@ -1,6 +1,6 @@
 # Refline Database Design
 
-Status — logical schema for PostgreSQL. SQL migrations, indexes and integration tests will be created in the foundation and domain phases.
+Status — describes the schema after migration 00028. The SQL in `backend/migrations/` is authoritative.
 
 ## Conventions
 
@@ -24,11 +24,16 @@ erDiagram
     tasks ||--o{ branch_suggestions : generates
     tasks ||--o{ branches : links
     repositories ||--o{ branches : contains
+    branches ||--o{ pull_requests : has
+    branches ||--o{ branch_actions : attempts
     repositories ||--o| repository_branch_settings : has
     repositories ||--o{ branch_rules : limits
     branch_rules ||--o{ branch_rule_people : names
     workspace_members ||--o{ branch_rule_people : receives
     workspaces ||--o{ activity_logs : records
+    workspaces ||--o| github_managed_workspaces : opts_into
+    workspaces ||--o{ notification_channels : configures
+    notification_channels ||--o{ notification_deliveries : queues
 ```
 
 ## Tables
@@ -37,17 +42,19 @@ All entity `id` fields below are UUID v7 primary keys unless noted. Tenant table
 
 | Table | Key fields | Constraints and lifecycle |
 | --- | --- | --- |
-| users | id, github_id bigint, username, avatar_url, theme, created_at, updated_at | Unique github_id; username can change; theme is light, dark or system. |
+| users | id, github_id bigint, username, avatar_url, theme, has_signed_in, created_at, updated_at | Unique github_id; username can change; theme is light, dark or system. `has_signed_in` is false for a collaborator who was imported from GitHub and never signed in. |
+| github_user_tokens | user_id, access_token bytea, access_expires_at, refresh_token bytea, refresh_expires_at, updated_at | PK user_id; both tokens are encrypted. |
 | sessions | id, user_id, token_hash, expires_at, last_seen_at, revoked_at, created_at | Unique token hash; store hash of opaque token; expiry/revocation checked on every request. Absolute lifetime 7 days and idle timeout 24 hours. |
 | oauth_states | state_hash, browser_hash, return_path, expires_at | Short-lived one-time OAuth state keyed by token hash and bound to the initiating browser. Consumed atomically before exchanging the authorization code. `return_path` is `/workspaces`, or a board or My Tasks path of at most 2,048 characters (migration `00019_sign_in_destination.sql`). The down migration deletes pending sign-ins with another path. |
 | workspaces | id, name, slug, task_prefix, next_task_number, branch_template, created_at, updated_at, archived_at | Unique slug; next task number positive; use an owner membership as the authoritative owner role. |
 | workspace_members | workspace_id, user_id, role, role_customized, joined_at, removed_at | PK (workspace_id, user_id); exactly one active owner per workspace in MVP (`role_customized` is always false for `owner`); customized non-owner roles persist across GitHub synchronizations until removal; keep removed membership for historical references. |
 | github_installations | id, workspace_id, github_installation_id bigint, state, created_at, updated_at | Unique (workspace_id, github_installation_id); sharing an installation never grants cross-workspace authorization. |
 | repositories | id, workspace_id, installation_id, github_repo_id bigint, owner_name, repo_name, default_branch, state, created_at, updated_at | Unique (workspace_id, github_repo_id); installation must belong to the same workspace. |
+| github_managed_workspaces | workspace_id, membership_epoch, roster_synced_epoch, roster_synced_at | A row means that GitHub manages the members. Webhooks raise `membership_epoch` when access may have changed, which ends remembered access on every server instance. |
 | workspace_repository_bindings | workspace_id, github_repo_id | One permanent binding per workspace; deferred foreign key to an existing repository identity. |
 | invitations | id, workspace_id, github_user_id bigint, github_username, role, invited_by, status, idempotency_key, request_fingerprint, expires_at, created_at, updated_at | Target stable verified identity; one active pending invite per workspace and GitHub user; unique (workspace_id, idempotency_key). Role cannot be owner. Invitation lifetime 7 days. |
 | invitation_repositories | workspace_id, invitation_id, repository_id, requested_permission, provider_invitation_id bigint nullable, state, updated_at | Composite PK (invitation_id, repository_id); both resources belong to workspace. Requested permission is pull or push. States pending, granted, failed, unknown, revoked. |
-| tasks | id, workspace_id, repository_id, task_number bigint, title, description, status, priority, task_type, due_date, position, version, created_by, created_at, updated_at, archived_at | Unique (workspace_id, task_number); primary repo in workspace; version optimistic concurrency. Position is a bigint sort key scoped to board/status. Task type is constrained to the supported branch types and remains nullable for legacy tasks. |
+| tasks | id, workspace_id, repository_id, task_number bigint, title, description, status, priority, task_type, due_date, position, version, created_by, created_at, updated_at, archived_at, deleted_at | Unique (workspace_id, task_number); primary repo in workspace; version optimistic concurrency. Position is a bigint sort key scoped to board/status. Task type is constrained to the supported branch types and remains nullable for legacy tasks. |
 | task_assignees | workspace_id, task_id, user_id, assigned_at | Composite PK (task_id, user_id); same-workspace active membership required when assigning. |
 | branch_suggestions | id, workspace_id, task_id, repository_id, base_branch, branch_name, model, created_by, created_at | Validated suggested name; no raw AI response or credentials. Repository is in task workspace. |
 | branches | id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at, merged_at, work_sha, reopen_pending, created_at, updated_at | Unique (repository_id, branch_name) among branches that are not deleted or that are being restored; unique (workspace_id, idempotency_key); evidence of remote result and safe error code. |
@@ -55,8 +62,11 @@ All entity `id` fields below are UUID v7 primary keys unless noted. Tenant table
 | branch_rules | id, workspace_id, repository_id, branch_name nullable, base_role, merge_role, delete_role | Unique (repository_id, branch_name), also for the one row without a name, which covers all other branches. Roles are owner, admin, member or none. |
 | branch_rule_people | workspace_id, rule_id, action, user_id, created_at | Composite PK (rule_id, action, user_id); action is base, merge or delete; same-workspace membership required. A row counts only if it is not older than the person's `joined_at`. When `workspace_members.removed_at` is set, a trigger deletes the person's rows and raises `version` for the affected repositories. |
 | activity_logs | id, workspace_id, actor_id nullable, action, resource_type, resource_id, outcome, metadata jsonb, created_at | Append-only application records; actor may be null for verified system events; redacted allowlisted metadata. |
-| ai_requests | id, workspace_id, task_id, actor_id, model, quota_date, status, started_at, completed_at | Durable quota reservation and safe outcome (reserved, success, failed, unknown). Enforce workspace/day limits with a transaction-locked counter or equivalent atomic reservation. No prompt/credential storage. |
+| ai_requests | id, workspace_id, task_id, actor_id, model, quota_date, status, started_at, completed_at, retry_after | Durable quota reservation and safe outcome (reserved, success, failed, unknown). Enforce workspace/day limits with a transaction-locked counter or equivalent atomic reservation. No prompt/credential storage. |
 | github_webhook_deliveries | id, delivery_id, event_type, status, received_at, processed_at | Unique delivery_id; persist verified event processing state to support replay protection. Provider delivery IDs are external strings. |
+| request_rate_limits | scope, subject, window_start, request_count | Composite PK (scope, subject, window_start); shared request counters per minute. |
+
+`pull_requests`, `branch_actions`, `notification_channels` and `notification_deliveries` are described in [Phase 10 tables](#phase-10-tables).
 
 ## Enum values
 
@@ -69,6 +79,12 @@ All entity `id` fields below are UUID v7 primary keys unless noted. Tenant table
 | invitation_repositories.requested_permission | pull, push |
 | repository.state / installation.state | active, unavailable, disconnected |
 | branch.status | pending, created, failed, conflict, unknown |
+| pull_request.state | open, merged, closed |
+| branch_action.kind | open_pr, merge, delete, restore |
+| branch_action.status | pending, succeeded, failed, unknown |
+| notification_channel.provider | discord, slack |
+| notification event | merged, conflict, ci_failed |
+| notification_delivery.status | pending, sent, failed |
 | activity.outcome | success, failure, pending |
 
 Use explicit check constraints or PostgreSQL enum types consistently. Invalid values must fail database writes.
@@ -84,7 +100,7 @@ Use explicit check constraints or PostgreSQL enum types consistently. Invalid va
 - Persist one requested permission per invitation/repository. Include requested permissions in the idempotency fingerprint, reject duplicate repository IDs and verify sufficient effective access before setting the repository state to granted.
 - Allocate task_number atomically from the workspace counter within the creation transaction. Prefix stays stable after tasks exist unless a separately approved migration changes this policy.
 - One task can link to multiple branches in its workspace repository. Legacy multi-repository workspaces retain existing cross-repository associations and access checks.
-- For legacy multi-repository workspaces, a primary repository change validates both repository access and retained task associations, checks the task version, and allocates the destination board position within the same transaction. Keep existing task-linked branches, their repository IDs and historical activity intact. Composite foreign keys keep retained assignees and labels in the workspace. Active membership is required only for newly added assignees, so a removed member's assignment does not block the change.
+- For legacy multi-repository workspaces, a primary repository change validates both repository access and retained task associations, checks the task version, and allocates the destination board position within the same transaction. Keep existing task-linked branches, their repository IDs and historical activity intact. Composite foreign keys keep retained assignees in the workspace. Active membership is required only for newly added assignees, so a removed member's assignment does not block the change.
 - Use a unique branch reservation to serialize competing create requests. Reuse an idempotency key for the same payload and reject mismatched payloads with that key. Safe retries of a failed reservation require proof that no remote branch was created; unknown states reconcile first.
 - GitHub is authoritative for remote ref uniqueness, including a GitHub repository connected independently in several workspaces. Handle provider conflicts without inferring operation ownership from a matching name.
 - Use a transaction for local related writes such as task plus assignees, membership acceptance and local activity updates. External GitHub operations cannot be atomic with PostgreSQL; persist operation state and reconcile.
@@ -106,13 +122,17 @@ Use explicit check constraints or PostgreSQL enum types consistently. Invalid va
 
 Measure search before adding text search indexes. The task search is a bounded, parameterized substring match on the title and on the names of the task's created branches, which `branches(workspace_id, task_id, id)` finds, or an exact match on the task number. It only reads branches in repositories that the actor can read. Cursors must be deterministic and scoped to filters.
 
-## Migration plan
+## Migrations
+
+Migrations 00001 to 00005 created the areas 1 to 4 below. Later ones are listed here and under [Phase 10 tables](#phase-10-tables).
 
 1. Foundation — users, sessions, workspaces and memberships.
 2. GitHub — installations, repositories, invitations, invitation repositories, activity records and webhook delivery deduplication.
 3. Tasks — tasks, assignee join table, counters and indexes.
 4. AI and branches — suggestions, AI quota reservations and branch reservations.
 5. Labels removal — migration `00010_drop_labels.sql` drops `labels` and `task_labels`. Existing label data is deleted; the down migration recreates empty tables.
+6. GitHub-managed workspaces — `00007` adds the opt-in and `users.has_signed_in`, `00008` the permanent repository binding, and `00009` the membership epoch.
+7. Smaller changes — `00006` adds the task type, `00011` the shared request limits, `00013` removes the task number from the default branch template (replaced by `00025`), `00014` adds the session index, and `00019` allows a board or My Tasks page as the sign-in destination.
 
 Use Goose up/down migrations and sqlc queries with pgx. Verify migration application, rollback and reapplication on a disposable PostgreSQL instance. No destructive changes against persistent data without authorization. Test UUID round trips, uniqueness, concurrent task numbers, tenant-inconsistent foreign keys, rollback of a multi-row operation and concurrent branch reservation.
 
@@ -168,7 +188,7 @@ Migration 00028 only adds columns and moves no task. After it, an open page can 
 
 ## Open decisions
 
-The approved policy uses a 7-day invitation expiry, 7-day session absolute lifetime and 24-hour session idle timeout. Choose PostgreSQL/runtime versions, UUID library and any organization-specific provider metadata during their owning phases.
+None. The approved policy uses a 7-day invitation expiry, 7-day session absolute lifetime and 24-hour session idle timeout. The project uses PostgreSQL 18 and `google/uuid`.
 
 ## Cloud migration controls
 

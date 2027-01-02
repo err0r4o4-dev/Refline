@@ -1,6 +1,6 @@
 # Restore an archived task
 
-Status: approved by the user on 2026-12-26. Implemented and independently reviewed, not released. See the [plan](../plans/2026-12-26-restore-archived-tasks.md).
+Status: approved by the user on 2026-12-26. Implemented and independently reviewed. `main` contains it. See the [plan](../plans/2026-12-26-restore-archived-tasks.md).
 
 Items marked **(new)** were added by the author after the first proposal and approved with this design.
 

@@ -1,6 +1,6 @@
 # Release and branch rules
 
-Status: approved by the user on 2027-01-02, including the items marked **(proposed)**. No code, schema or GitHub setting has been changed. The [plan](../plans/2027-01-02-branch-rules.md) covers step 1.
+Status: approved by the user on 2027-01-02, including the items marked **(proposed)**. Step 1 is implemented with the [plan](../plans/2027-01-02-branch-rules.md), and `main` contains it. Step 2 is open.
 
 The user chose a Release feature with settings, rules per branch, and rights for named people as well as roles. Items marked **(proposed)** were decided by the author.
 

@@ -20,6 +20,7 @@ The values below match the frontend theme tokens.
 
 | Token | Light | Dark |
 | --- | --- | --- |
+| ground | #E4E6EC | #0D0F13 |
 | canvas | #F7F8FA | #181B21 |
 | surface | #FFFFFF | #21252D |
 | raise | #FFFFFF | #2A2F39 |
@@ -59,7 +60,7 @@ Use dark foreground on orange primary controls. Use a contrast-safe accent-text 
 | Inside cards | `--inset`: 14px |
 | List rows | `--row`: 8px above and below |
 | Radius | 6–7px controls, 8–12px cards and dialogs |
-| Icons | Lucide, 16px default |
+| Icons | Own outline set in `frontend/src/components/icon.tsx`, 16px default |
 | Motion | 150–200ms subtle state and dialog transitions |
 
 Draw the 44px workspace grid behind the content with a low-contrast tint. Use `--lift` for panels on the canvas and `--float` for popovers and the raised task detail. Use borders between rows and between sections in Settings.
@@ -93,6 +94,8 @@ The desktop shell has a collapsible sidebar, workspace breadcrumb, topbar, board
 - Show the repository selector in task and branch views for legacy workspaces with multiple associations. Settings > Integrations shows the bound repository and its connection status, with reconnection when needed.
 - An Activity event with a destination is one link over the whole row with an arrow at its end, on Activity and in Recent activity. An event without one, such as a deleted task, is plain text without an arrow. A link to an archived task opens the Archived view.
 - Overview shows status counts, the Branch Map, Needs attention and Recent activity. The map keeps a merge for 14 days, also after its branch is deleted, and hides unmerged work that was deleted. Open only and the count of open branches leave out a branch whose task is Merged, Completed or archived, unless its pull request is open. A merged branch turns green with the text Completed when its task is Completed, unless its CI failed or still runs. Vertical lines stay 8px apart, so a line can sit slightly beside its exact date. Status counts and the map refresh every 30 seconds while the page is in use. The map flags incomplete lists and lets the user load more repository data. An aggregate CI result stays labeled as a task result when several branches could be its source. Branches opens to the groups Needs a check, Open, Merged and Deleted.
+
+- Write every text in English and Thai. Dates use the Gregorian calendar in both languages.
 
 ## Popup input rules
 
@@ -140,5 +143,7 @@ On small screens, support 44px touch controls where practical. Keep long branch 
 - Test 360, 390 and 1280px with short and long task titles/branch names in both themes; include keyboard, 200% zoom and mobile emulation.
 
 ## Mockup deliverables
+
+These were the deliverables of Phase 01. They are in `docs/mockups/`, and [`overview-board.html`](mockups/overview-board.html) is the current reference.
 
 Create desktop board and task detail in Light and Dark modes, a mobile board/detail view, Create Task, Invite Member and Create Branch dialogs. Use representative sample data and the user-provided Refline logo concept. The board prototype uses initials for sample avatars until GitHub user images are available during implementation. Desktop previews use the supplied dark reference by default and also support Light and System.

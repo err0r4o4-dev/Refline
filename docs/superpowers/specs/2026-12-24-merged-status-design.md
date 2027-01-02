@@ -1,6 +1,6 @@
 # Merged task status and automatic Done
 
-Status — approved by the user and implemented on 2026-12-24. Not released. No GitHub App setting has been changed.
+Status — approved by the user and implemented on 2026-12-24. `main` contains it. The open GitHub App settings are in [TODO](../../../TODO.md).
 
 Items marked **(proposed)** were decided by the author. The user approved them with this design.
 

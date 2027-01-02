@@ -1,14 +1,20 @@
 # Refline Implementation Plan
 
-**Goal** — Ship an MVP for teams to manage GitHub-connected tasks and create reviewed branches with 9Router naming assistance.
+**Goal** — Ship a product for teams to manage GitHub-connected tasks, create reviewed branches with AI naming assistance and merge them through pull requests.
 
-**Architecture** — Next.js communicates with a Go modular monolith using the OpenAPI REST contract. PostgreSQL stores durable data and operation state. GitHub and 9Router are called through scoped, testable adapters.
+**Architecture** — Next.js communicates with a Go modular monolith using the OpenAPI REST contract. PostgreSQL stores durable data and operation state. GitHub and the naming provider are called through scoped, testable adapters.
 
-**Tech stack** — Next.js, TypeScript, Tailwind, shadcn/ui, Go, Chi, pgx, sqlc, Goose, PostgreSQL, Docker Compose, GitHub Actions.
+**Tech stack** — Next.js, TypeScript, Tailwind, Go, Chi, pgx, sqlc, Goose, PostgreSQL, Docker Compose, GitHub Actions.
 
 **Specifications** — [PRD](PRD.md), [Architecture](ARCHITECTURE.md), [Database](DATABASE.md), [Design system](DESIGN_SYSTEM.md), [Security](SECURITY.md), [OpenAPI](openapi.yaml). Track progress in [TODO](../TODO.md).
 
 The checkboxes below describe the planned steps and were not updated during implementation. [TODO](../TODO.md) and the phase reviews record what was verified.
+
+## Release state (2027-01-02)
+
+- `main` (`3d1df73`, PR #35) contains everything up to migration 00027, and its CI passed.
+- The activity links and the reopening after new commits, with migration 00028, are only on `feature/Activity`.
+- A push to `main` deploys to Vercel, but migrations do not run by themselves. This repository has no record of which migrations production has. Check that before the next release, and apply the missing ones in their order before the API that needs them.
 
 ## Global constraints
 
@@ -134,7 +140,7 @@ The checkboxes below describe the planned steps and were not updated during impl
 
 **Create/extend** Dockerfiles, provider deployment configurations, health checks, CI and operational instructions only within authorized scope.
 
-- [ ] Confirm Vercel, Railway and Cloudflare configuration, allowed origins, HTTPS, callback URLs, secret stores and private database connectivity.
+- [ ] Confirm Vercel, Neon and Cloudflare configuration, allowed origins, HTTPS, callback URLs, secret stores and private database connectivity.
 - [ ] Verify backups and restore on disposable infrastructure; document rollback and migration sequencing.
 - [ ] Verify authenticated API responses cannot be shared-cached.
 - [ ] Obtain authorization for live provider checks, deployment target, version, impact and rollback.
@@ -156,25 +162,25 @@ Implemented and verified with fake providers. Live checks and part of the indepe
 
 ## Merged status and automatic Done (2026-12-24)
 
-Implemented and tested with a fake GitHub. Merged into `develop` by PR #19 on 2026-12-24, with hosted CI passed. Not released: `main` does not contain it. Follow the [design](superpowers/specs/2026-12-24-merged-status-design.md) and the [implementation plan](superpowers/plans/2026-12-24-merged-status.md). The settings and release order are in [Cloud deployment](CLOUD_DEPLOYMENT.md#ci-after-a-merge).
+Implemented and tested with a fake GitHub. `main` contains it. Follow the [design](superpowers/specs/2026-12-24-merged-status-design.md) and the [implementation plan](superpowers/plans/2026-12-24-merged-status.md). The settings and release order are in [Cloud deployment](CLOUD_DEPLOYMENT.md#ci-after-a-merge).
 
 **Acceptance** — requirement R18 in the [PRD](PRD.md) passes with fake providers, an authorized independent review is complete, and passing, failing and re-run CI are checked with a real merge in a test repository.
 
 ## API latency (2026-12-24)
 
-All three steps are implemented and tested with a fake GitHub. Merged into `develop` by PR #19 on 2026-12-24, with hosted CI passed. Not released: `main` does not contain it. The independent review approved step 2 without critical or important findings. Follow the [design](superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](superpowers/plans/2026-12-24-api-latency.md).
+All three steps are implemented and tested with a fake GitHub. `main` contains it. The independent review approved step 2 without critical or important findings. Follow the [design](superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](superpowers/plans/2026-12-24-api-latency.md).
 
 1. Fewer GitHub rounds for workspace lists: implemented.
 2. Remembered read access for lists, up to 60 seconds: implemented, [measurement](AUDIT_2026-12-23.md#overview-after-remembering-list-access).
 3. Navigation feedback and task refresh (Tasks 6 and 7): implemented. The browser check on the local fixture passed 11 of 11 items.
 
-Open: the comparison with Vercel and Neon usage, production request times before the release, a check with the real GitHub and its `member` webhooks, and the release decision.
+Open: the comparison with Vercel and Neon usage, production request times, and a check with the real GitHub and its `member` webhooks.
 
 ### Release and undo order
 
 - Deploy the API before the frontend. To undo, roll the frontend back first.
 - The task refresh depends on step 2. Revert it before step 2 or together with it. Otherwise every refresh calls GitHub.
-- `develop` also contains Phase 10 work and migrations 00012 to 00016, which `main` does not have. A merge to `main` therefore releases more than this change. First complete the "Open before production" lists in the [Phase 10 review](PHASE_10_REVIEW.md).
+- `main` also contains the Phase 10 work and its migrations. The "Open before production" lists in the [Phase 10 review](PHASE_10_REVIEW.md) still name open live checks.
 
 **Acceptance** — the acceptance list in the design passes.
 
@@ -196,6 +202,28 @@ See the [design](superpowers/specs/2026-12-26-restore-deleted-branch-design.md) 
 
 Release migration 00020 first, then the API, then the frontend. The migration sets the last commit of merged branches that were deleted earlier. Undo in the reverse order. Before undoing the migration, resolve pending and unknown restores as described in [DATABASE](DATABASE.md).
 
+## Branch state from GitHub (2026-12-28)
+
+See the [design](superpowers/specs/2026-12-28-branch-commits-design.md) and the [plan](superpowers/plans/2026-12-28-branch-commits.md).
+
+Release migrations 00021, 00022 and 00023 first, then the API, then the frontend. Undo in the reverse order.
+
+## Delete archived tasks, task IDs in names, member management (2026-12-29)
+
+See the designs for [deletion](superpowers/specs/2026-12-29-delete-archived-tasks-design.md), [task IDs](superpowers/specs/2026-12-29-task-id-in-branch-names-design.md) and [member management](superpowers/specs/2026-12-29-hybrid-member-management-design.md).
+
+Release migrations 00024, 00025 and 00026 first, then the API, then the frontend. Undo in the reverse order. Read the limits of undoing 00024 and 00025 in [DATABASE](DATABASE.md) first.
+
+## Activity links (2027-01-02)
+
+See the [design](superpowers/specs/2027-01-02-activity-links-design.md) and the [plan](superpowers/plans/2027-01-02-activity-links.md). No migration. Release the API before the frontend, and undo in the reverse order.
+
+## Reopen after new commits (2027-01-02)
+
+See the [design](superpowers/specs/2027-01-02-reopen-after-merge-design.md) and the [plan](superpowers/plans/2027-01-02-reopen-after-merge.md).
+
+Release migration 00028 first, then the API, then the frontend. Subscribe the GitHub App to `Push` events, otherwise only an open page finds new commits. Undo in the reverse order. Undoing the migration has an effect on tasks that were moved back, see [DATABASE](DATABASE.md).
+
 ## Branch rules (2027-01-02)
 
 See the [design](superpowers/specs/2027-01-02-release-and-branch-rules-design.md) and the [plan](superpowers/plans/2027-01-02-branch-rules.md). This is the first of two steps. The second adds releases from one branch to another.
@@ -216,9 +244,7 @@ Ship the frontend redesign together after all seven steps in the [implementation
 | Cross-tenant UUID in payload bypasses membership | 03–07 positive/negative tenant and related-entity tests |
 | Dialog or long branch name blocks mobile use | 05/07 360px, 390px and 200% zoom interaction coverage |
 
-## Planned quality commands
-
-Confirm the actual scripts when they are implemented. The project has no executable application scripts at the planning stage.
+## Quality commands
 
 ```powershell
 pnpm --dir frontend lint
@@ -233,9 +259,11 @@ Pop-Location
 docker compose config --quiet
 ```
 
-Add project-defined Playwright, API contract validation and migration checks during their owning phases. Run checks before marking the tracker items complete.
+`tests/foundation-smoke.ps1` covers migrations and the database integration suites, and `tests/domain-e2e.ps1` covers the browser scenario and the API contract. Run checks before marking the tracker items complete.
 
 ## Cloud deployment migration (approved 2026-12-21)
+
+The hosted site moved to Vercel and Neon on 2026-12-21. The gates that are still open are in [TODO](../TODO.md#cloud-migration-tracking).
 
 Target: Vercel Hobby Next.js and Go projects, Neon PostgreSQL Free, Cloudflare Workers AI Free and existing local Docker/9Router. Keep interim deployment available for rollback.
 

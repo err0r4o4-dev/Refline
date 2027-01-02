@@ -3,7 +3,7 @@
   "info": {
     "title": "Refline API",
     "version": "0.1.0",
-    "description": "Draft implementation contract. Internal IDs are UUID v7. Browser requests use a same-origin session cookie and CSRF token for protected mutations. The file uses JSON syntax, which is valid YAML 1.2."
+    "description": "Contract of the implemented API. Internal IDs are UUID v7. Browser requests use a same-origin session cookie and CSRF token for protected mutations. The file uses JSON syntax, which is valid YAML 1.2."
   },
   "servers": [
     {

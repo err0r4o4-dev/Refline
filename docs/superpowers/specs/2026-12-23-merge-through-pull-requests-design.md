@@ -1,6 +1,6 @@
 # Merge through pull requests design
 
-Status — approved by the user on 2026-12-23. No code, schema or GitHub App setting has been changed.
+Status — approved by the user on 2026-12-23. Implemented, see the [evidence](../../PHASE_10_REVIEW.md).
 
 Date — 2026-12-23. Tracks Phase 10 in [TODO.md](../../../TODO.md).
 

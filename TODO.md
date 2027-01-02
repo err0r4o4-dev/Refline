@@ -2,6 +2,14 @@
 
 Track project milestones here. Mark only verified implementation outcomes complete.
 
+## Release state
+
+Checked on 2027-01-02 in Git and GitHub Actions.
+
+- `main` is at `3d1df73` (PR #35), and its CI passed. It contains Phase 10 and every later feature up to branch rules, with migrations 00012 to 00027.
+- Only `feature/Activity` contains the activity links and the move back to In progress after new commits, with migration 00028.
+- [ ] Confirm the state of production. A push to `main` deploys to Vercel, but migrations do not run by themselves, and no applied migration is recorded here. The release items below stay open until this is confirmed
+
 ## Phase 01 — Planning and design
 
 - [x] Review and approve PRD, architecture, database, security and API draft
@@ -17,7 +25,7 @@ Phase 01 planning evidence is recorded in [PHASE_01_REVIEW.md](docs/PHASE_01_REV
 - [x] Configure Docker Compose on 3100, 8100 and 5433
 - [x] Add baseline lint, tests, builds, migrations and CI
 
-Phase 02 local verification and independent review are recorded in [PHASE_02_REVIEW.md](docs/PHASE_02_REVIEW.md). Hosted CI runs on pull requests and on `develop`, and last passed on `develop` at `b952d97` (2026-12-24).
+Phase 02 local verification and independent review are recorded in [PHASE_02_REVIEW.md](docs/PHASE_02_REVIEW.md). Hosted CI runs on pull requests and on `develop`, and on `main`. It last passed on `main` at `3d1df73` (2027-01-02).
 
 ## Phase 03 — Auth and workspace
 
@@ -100,7 +108,7 @@ See [PLANS.md](docs/PLANS.md) for the implementation sequence.
 
 ## Phase 10 — Merge through pull requests
 
-Steps 1 to 5 are implemented and verified with fake providers. No step is in production, because `main` does not contain Phase 10. All steps have had an independent review. The fixes from the last review on 2026-12-26 were not reviewed again. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
+Steps 1 to 5 are implemented and verified with fake providers. `main` contains all of them, see [Release state](#release-state). All steps have had an independent review. The fixes from the last review on 2026-12-26 were not reviewed again. Evidence is in [PHASE_10_REVIEW.md](docs/PHASE_10_REVIEW.md). See the [design](docs/superpowers/specs/2026-12-23-merge-through-pull-requests-design.md) and the [step 1 plan](docs/superpowers/plans/2026-12-23-phase-10-step-1-merge.md).
 
 ### Design and prerequisites
 
@@ -148,7 +156,7 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 
 ### Step 4b — Deletion of unmerged branches
 
-Implemented on 2026-12-25 and verified with fake providers only ([evidence](docs/PHASE_10_REVIEW.md)). Not released. Follow the [design](docs/superpowers/specs/2026-12-25-unmerged-branch-deletion-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-25-unmerged-branch-deletion.md).
+Implemented on 2026-12-25 and verified with fake providers only ([evidence](docs/PHASE_10_REVIEW.md)). `main` contains it. Follow the [design](docs/superpowers/specs/2026-12-25-unmerged-branch-deletion-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-25-unmerged-branch-deletion.md).
 
 - [x] Approve the design (approved by the user on 2026-12-25), including its proposed items: who may discard commits, no automatic task move, and reuse of a deleted branch's name
 - [x] Task 1: migration 00017 allows a deletion without a pull request
@@ -193,7 +201,7 @@ Follow the [implementation plan](docs/superpowers/plans/2026-12-24-phase-10-step
 
 ### Merged status and automatic Done
 
-Follow the [design](docs/superpowers/specs/2026-12-24-merged-status-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-merged-status.md). Merged into `develop` by PR #19 on 2026-12-24, with hosted CI passed. Not released: `main` does not contain it.
+Follow the [design](docs/superpowers/specs/2026-12-24-merged-status-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-merged-status.md). `main` contains it.
 
 - [x] Move a task to Merged after its merge, and to Done when all CI of the merge commit passes (fake GitHub only)
 - [x] Show the CI state on the board, in the details and in the merge dialog, with a confirmed manual move
@@ -223,7 +231,7 @@ The 2026-12-23 findings and their open work are recorded in [AUDIT_2026-12-23.md
 
 ## API latency
 
-Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-api-latency.md). All three steps are implemented. Merged into `develop` by PR #19 on 2026-12-24, with hosted CI passed. Not released: `main` does not contain it.
+Follow the [design](docs/superpowers/specs/2026-12-24-api-latency-design.md) and the [implementation plan](docs/superpowers/plans/2026-12-24-api-latency.md). All three steps are implemented, and `main` contains them.
 
 - [x] Step 1: check repository access for workspace lists with fewer GitHub rounds
 - [x] Step 2: let lists reuse confirmed read access for up to 60 seconds ([measurement](docs/AUDIT_2026-12-23.md#overview-after-remembering-list-access), fake GitHub only)

@@ -1,6 +1,6 @@
 # Refline Architecture
 
-Status — proposed implementation architecture based on the approved Next.js + Go + PostgreSQL stack.
+Status — describes the implemented system. Behavior that was not checked against a live provider is marked here or open in [TODO](../TODO.md).
 
 ## System
 
@@ -12,6 +12,7 @@ flowchart TD
     API --> GH["GitHub OAuth / GitHub App"]
     API --> Router["9Router (local) / Workers AI (hosted)"]
     GH -->|Signed webhooks| API
+    API --> Chat["Discord / Slack webhooks"]
 ```
 
 Go is the sole authority for business rules, sessions, authorization, database operations and external integration. Next.js renders the app and provides a same-origin API forwarding boundary. Use a modular monolith, a single PostgreSQL database and domain packages.
@@ -20,34 +21,42 @@ Go is the sole authority for business rules, sessions, authorization, database o
 
 ```text
 frontend/
-  src/app/                     pages and route layouts
-  src/components/ui/           shared shadcn/ui primitives
-  src/components/layout/       app shell, navigation, detail surfaces
-  src/features/                auth, workspaces, tasks, branches, members
-  src/lib/                     API client, theme and shared utilities
+  src/app/                     pages, route layouts, API proxy, global styles
+  src/components/              shared UI: dialog, toast, tabs, icons
+  src/features/                activity, auth, branches, members, overview,
+                               repository, tasks, workspace
+  src/lib/                     generated API types, proxy, i18n, shared utilities
 backend/
-  cmd/api/                     startup, dependency wiring
+  cmd/api/                     startup, dependency wiring, migrate and check commands
   internal/config/             typed server configuration
   internal/auth/               GitHub login and session lifecycle
   internal/workspace/          workspace, settings and policies
   internal/member/             member and invitation workflows
-  internal/repository/         repository access and installation mapping
+  internal/repository/         repository access, GitHub membership and access caches
   internal/task/               task operations
-  internal/branch/             suggestions, create and reconciliation
+  internal/branch/             suggestions, create, merge, delete, restore, pushes
   internal/branchrule/         who can use, merge into and delete a branch
+  internal/settle/             task moves after merges, CI results and new commits
+  internal/webhook/            signed GitHub events
+  internal/notify/             Discord and Slack channels and outbox
   internal/activity/           activity queries and recording
   internal/github/             GitHub adapter
   internal/ai/                 OpenAI-compatible naming adapter
-  internal/middleware/         HTTP errors, identity, CSRF, logging
-  internal/database/           pool, transactions, generated sqlc
+  internal/middleware/         HTTP errors, identity, CSRF, limits, logging
+  internal/health/             liveness and readiness
+  internal/apperr/             typed errors with safe codes
+  internal/keylock/            in-process lock per key
+  internal/database/           pool, migrations, generated sqlc, integration tests
   migrations/                  Goose schema changes
   queries/                     sqlc SQL sources
-docs/                          planning contract and architecture records
+tests/                         smoke, browser and full-stack checks
+tools/openapi/                 contract validation and type generation
+tools/vm/                      deployment and backup scripts for the VM
+docs/                          product, contract and architecture records
 compose.yaml                   local services
+compose.vm.yaml                production stack for the VM
 .github/workflows/             CI
 ```
-
-The layout is planned. Version-specific tool configuration will be added during foundation work.
 
 ## Boundaries
 
@@ -57,7 +66,7 @@ The layout is planned. Version-specific tool configuration will be added during 
 | Go HTTP handlers | Parse and validate requests, map errors, return contract responses |
 | Domain services | Authorize operations, enforce invariants, coordinate dependencies |
 | Database | Constrain tenant relationships, record durable state, provide transactions |
-| GitHub adapter | OAuth, installation access, repository/branch operations and invitations |
+| GitHub adapter | OAuth, installation access, repository, branch and pull request operations, CI results and invitations |
 | AI adapter | Bounded naming request, parse and validate provider response |
 | Activity | Actor, action, resource and safe outcome metadata |
 
@@ -70,8 +79,8 @@ Domain packages depend on interfaces for external integrations. Adapters handle 
 - OAuth redirects and session cookies must target the canonical browser origin. Validate callback, cookie and CSRF behavior end-to-end.
 - GitHub webhooks may target a dedicated Go HTTPS ingress with signed requests.
 - The GitHub App must subscribe to the `member` event (collaborator added, removed or edited), besides installation and repository events, so that a permission change on GitHub advances the workspace's `membership_epoch`. Without it, a changed collaborator list is picked up only by a manager's page-open synchronization, at most `MaxRosterAge` (10 minutes) after the last import. Subscription is a GitHub App setting and has not been verified against a live App.
-- The approved production target uses Vercel for Next.js and Go, Neon for PostgreSQL, and Cloudflare for DNS and Workers AI. Configure DNS/proxy choices according to verified provider compatibility. Keep PostgreSQL private.
-- Use GitHub Actions for local-style checks in CI. Actual deployment requires a separately approved target and rollback plan.
+- Production uses Vercel for Next.js and Go, Neon for PostgreSQL, and Cloudflare for DNS and Workers AI. See [Cloud deployment](CLOUD_DEPLOYMENT.md). A move to a VM behind a Cloudflare Tunnel is prepared, see [VM deployment](VM_DEPLOYMENT.md). Configure DNS/proxy choices according to verified provider compatibility. Keep PostgreSQL private.
+- GitHub Actions runs the checks on pull requests, `develop` and `main`. After they pass on `main`, it publishes the container images for the VM. Migrations never run automatically on a hosted database.
 
 ## HTTP contract
 
@@ -146,25 +155,26 @@ Implemented in Phase 10. The [design](superpowers/specs/2026-12-23-merge-through
 
 Default template `{type}/{task_id}-{slug}`, for example `fix/REF-024-login`. From the second branch of a task on, `{task_id}` has a sequence, for example `fix/REF-024.2-login`. Deleted branches count, failed and conflicting attempts do not. The sequence is a proposal, not a reservation, so two people can get the same one with different slugs. A workspace may configure a template using only these placeholders, each at most once, separated by permitted literal characters. Require `{slug}` and at least one of `{type}`, `{task_id}` and `{task_number}`. The naming provider proposes only a type and slug, and the API builds the full name from the template. Names without an ID can collide, and branch creation rejects a name that is already reserved. Preserve a predictable machine-safe output. Task number padding is three digits minimum. Type values are feature, fix, hotfix, refactor, docs, test and chore.
 
-Proposed MVP validation supports lowercase ASCII target branch names built from alphanumeric segments, hyphens, underscores and slash separators. Capital letters and a dot are allowed only in the ID of the task itself. Require a leading alphanumeric character, prevent empty segments, leading/trailing separators, reserved refs, and provider-invalid names. Apply the Git ref validation and repository policy in addition to this conservative grammar. Limit to 128 characters. Existing base branch names are selected from the authorized repository and are validated separately as Git refs.
+Validation supports lowercase ASCII target branch names built from alphanumeric segments, hyphens, underscores and slash separators. Capital letters and a dot are allowed only in the ID of the task itself. Require a leading alphanumeric character, prevent empty segments, leading/trailing separators, reserved refs, and provider-invalid names. Apply the Git ref validation and repository policy in addition to this conservative grammar. Limit to 128 characters. Existing base branch names are selected from the authorized repository and are validated separately as Git refs.
 
 Treat AI output as a proposal. Parse a bounded response with one branch_name field and revalidate it. Display validation errors and a manual input path. Do not send repository contents or secrets.
 
 ## Configuration
 
-Planned environment variable names (values supplied through local environment or provider secret stores):
+Environment variable names (values supplied through local environment or provider secret stores):
 
 | Service | Variable names |
 | --- | --- |
 | Frontend server | API_INTERNAL_URL, APP_ORIGIN |
-| Go | PORT, APP_ORIGIN, API_PUBLIC_URL, DATABASE_URL, SESSION_SECRET |
+| Go | PORT, APP_ORIGIN, DATABASE_URL, SESSION_SECRET |
+| Migration command | DATABASE_MIGRATION_URL (direct connection, required for a remote database) |
 | GitHub App web authorization | GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_CALLBACK_URL |
 | GitHub App integration | GITHUB_APP_SLUG, GITHUB_WEBHOOK_SECRET, TOKEN_ENCRYPTION_KEY |
 | CI after a merge (optional) | GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY |
 | AI | AI_BASE_URL, AI_API_KEY, AI_MODEL, AI_TIMEOUT, AI_DAILY_LIMIT, AI_GLOBAL_DAILY_LIMIT, AI_CLOUDFLARE_FREE_PLAN_CONFIRMED |
 | Hosted login proxy | REFLINE_DEPLOYMENT_MODE, LOGIN_PROXY_HMAC_KEY (server-only, both projects) |
 
-Phase 04 uses the GitHub App client ID and secret to obtain and refresh user access tokens for all provider operations. The user selected `LLM-Model` as the 9Router model identifier for `AI_MODEL`. Configure it through the environment and verify the user's instance compatibility before live use. Validate settings on startup and report missing variable names safely. Production secrets must remain server-side.
+The API uses the GitHub App client ID and secret to obtain and refresh user access tokens for all provider operations. The user selected `LLM-Model` as the 9Router model identifier for `AI_MODEL`. Configure it through the environment and verify the user's instance compatibility before live use. The server validates settings on startup and reports missing variable names without values. Production secrets must remain server-side.
 
 ## Reliability and observations
 
@@ -172,4 +182,4 @@ Use structured `slog` logs with request IDs and safe identifiers. Provide livene
 
 ## Architecture decisions
 
-See [ADR 0001](adr/0001-record-architecture-decisions.md). The initial service decomposition, managed hosting options and integration endpoints need validation as the foundation and provider modules are implemented.
+See [ADR 0001](adr/0001-record-architecture-decisions.md). Its hosting proposal (Vercel and Railway) was replaced by Vercel and Neon on 2026-12-21.

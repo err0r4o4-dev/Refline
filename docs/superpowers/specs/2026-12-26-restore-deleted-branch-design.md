@@ -1,6 +1,6 @@
 # Restore a deleted branch
 
-Status: approved by the user on 2026-12-26, including the proposed items. Implemented on 2026-12-26 with fake providers only ([evidence](../../PHASE_10_REVIEW.md#restoring-a-deleted-branch-2026-12-26)). Not released.
+Status: approved by the user on 2026-12-26, including the proposed items. Implemented on 2026-12-26 with fake providers only ([evidence](../../PHASE_10_REVIEW.md#restoring-a-deleted-branch-2026-12-26)). `main` contains it.
 
 The user asked on 2026-12-26 whether a deleted branch can come back, and then asked for a separate design. Items marked **(proposed)** were decided by the author.
 

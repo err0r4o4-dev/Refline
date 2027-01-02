@@ -1,6 +1,6 @@
 # Refline Product Requirements
 
-Status — MVP planning specification. Product choices below reflect the conversations to date. Detailed implementation choices remain subject to compatibility and validation during development.
+Status — current requirements. R01 to R20 are implemented and verified with fake providers. Releases from one branch to another are the open second step of R20. [TODO](../TODO.md) records the live checks and releases that are still open.
 
 ## Product vision
 
@@ -29,12 +29,12 @@ The role matrix and GitHub access requirements are defined in [Security](SECURIT
 | R08 | Branch creation | User chooses an authorized base branch in the workspace repository that the branch rules (R20) let them use, reviews the name and explicitly creates it. Backend handles duplicates, access denied and uncertain outcomes. Multiple branches may link to one task. Legacy multi-repository workspaces retain their existing repository choices. |
 | R09 | Branch navigation | Branch history and GitHub links display relevant created branches. Created branches offer a copyable switch command for the selected repository. |
 | R10 | Activity | Workspace users see authorized task, membership, repository and branch events. Failed or pending external operations remain identifiable. |
-| R11 | Themes and responsive UX | Light, Dark and System themes apply to the workspace canvas, panels and forms. The desktop sidebar can collapse to a rail and retains that choice. Input actions open dialogs or mobile sheets. Task details use a right panel on desktop and a responsive dialog or full page on smaller screens. |
+| R11 | Themes and responsive UX | Light, Dark and System themes apply to the workspace canvas, panels and forms. The interface is available in English and Thai. The desktop sidebar can collapse to a rail and retains that choice. Input actions open dialogs or mobile sheets. Task details use a right panel on desktop and a responsive dialog or full page on smaller screens. |
 | R12 | Settings | Authorized users manage workspace details and allowed naming convention. Personal profile can change theme preference. |
 
-### Phase 10 requirements
+### Requirements since Phase 10
 
-Approved on 2026-12-23 and not implemented yet. See the [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md).
+R13 to R17 come from the [Phase 10 design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md). R18 to R20 were added later, and their designs are linked in [TODO](../TODO.md).
 
 | ID | Requirement | Acceptance criteria |
 | --- | --- | --- |
@@ -93,13 +93,13 @@ The MVP supports a workspace-level naming template with a validated limited plac
 | --- | --- |
 | Sign in | GitHub sign-in and errors |
 | Onboarding | Create workspace and connect repository |
-| Overview | Task summaries and recent activity |
+| Overview | Task summaries, branch map, items that need attention and recent activity |
 | My tasks | Assigned tasks in the workspace repository; legacy workspaces may select among existing associations |
-| Project board | Kanban and list, filter, search, task detail |
+| Project board | Kanban, list and archive, filter, search, task detail |
 | Branches | Branches on GitHub, and branch operations created from Refline with their task and status |
 | Members | Membership, invitations, roles |
 | Activity | Workspace activity feed |
-| Settings | Workspace naming, branch rules, status and reconnection of the bound repository under Integrations, and profile theme |
+| Settings | Workspace naming, branch rules, Discord and Slack notifications, status and reconnection of the bound repository under Integrations, and profile theme |
 
 ## Interaction requirements
 
@@ -115,8 +115,6 @@ A team can authenticate, connect a repository, invite a colleague, create and as
 
 ## Open implementation decisions
 
-- Confirm exact package and runtime versions.
 - The selected 9Router model identifier is `LLM-Model`. Confirm actual instance endpoint compatibility without exposing credentials before live integration.
 - Verify GitHub App permissions and invitation behavior against repository ownership and organization policy.
-- Finalize hosting plan and budget before production deployment.
-- Confirm final logo asset and typography license/availability. The user supplied the visual reference in conversation.
+- Decide on the move from Vercel and Neon to the VM, and confirm the hosting budget.
