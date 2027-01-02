@@ -131,7 +131,7 @@ func (s *MergeService) reconcile(ctx context.Context, b *subject) error {
 				return err
 			}
 		}
-		o = outcome{status: "succeeded"}
+		o = outcome{status: "succeeded", pushed: head != action.ExpectedSha.String}
 		if !restored {
 			o = outcome{status: "failed", code: "restore_unconfirmed"}
 		}

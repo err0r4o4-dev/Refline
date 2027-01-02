@@ -36,6 +36,8 @@ A task that is moved back repeatedly against a person's decision, or without new
 | Another branch of the task is merged meanwhile | Stays in In progress until all branches are merged |
 | A branch is pushed again after GitHub deleted it on merge | Counts as new commits **(proposed)**. Repositories that delete merged branches automatically need this |
 | Branch recorded as deleted in Refline | Ignored, because its name can belong to another branch |
+| A branch with known new commits is deleted on GitHub | Recorded as deleted by an open page. Does not move the task, but no longer holds it back (added on 2027-01-02) |
+| A deleted branch is restored at its merged commit | Counts as merged again, and the next push counts as new commits (added on 2027-01-02) |
 
 ## Approaches
 
@@ -53,7 +55,7 @@ For Done, the user chose to move the task back. Leaving Done alone would make th
 
 Migration `00028`, additive only:
 
-- `pull_requests.new_work_at timestamptz`, allowed only for merged rows: when Refline first learned of commits after this merge. It is set once. The next merge is another row, so each merge can move the task back once.
+- `pull_requests.new_work_at timestamptz`, allowed only for merged rows: when Refline first learned of commits after this merge. It is set once. The next merge is another row, so each merge can move the task back once. Only a restore at the merged commit clears it, because the earlier commits are then gone.
 - `branches.reopen_pending boolean NOT NULL DEFAULT false`: the move has not been applied yet. It has the same purpose as `merge_move_pending`.
 
 A branch counts as merged for its task only if its current merged pull request has no `new_work_at`. A deleted branch still counts, so lost commits do not hold back the task. A branch that was merged without a pull request keeps using `merged_at`, which new commits already clear.
@@ -73,7 +75,7 @@ The signed event itself is enough, so the server needs no GitHub request, no new
 
 ### Fallback
 
-`POST /workspaces/{id}/merge-checks` also compares merged branches, with the caller's token and push access. It reuses `pushedSince`, which ignores the old commits of a squash or rebase. A merged branch is read every 15 minutes, for 14 days after its merge **(proposed)**. Once new commits are known, the reads go on without a time limit, only to find the pull request that merges them (changed after the review). They share the limit of five branches per request. Branches that are not merged go first, so finding first commits does not become slower. A branch that is gone or unreadable changes nothing.
+`POST /workspaces/{id}/merge-checks` also compares merged branches, with the caller's token and push access. It reuses `pushedSince`, which ignores the old commits of a squash or rebase. A merged branch is read every 15 minutes, for 14 days after its merge **(proposed)**. Once new commits are known, the reads go on without a time limit, only to find the pull request that merges them (changed after the review) or the deletion of the branch (changed after a bug report on 2027-01-02). They share the limit of five branches per request. Branches that are not merged go first, so finding first commits does not become slower. A branch that is gone before new commits are known, or that is unreadable, changes nothing.
 
 The result is stored only if the pull request that was compared is still the newest merge of the branch.
 

@@ -2585,6 +2585,7 @@ export interface operations {
                 status?: "todo" | "in_progress" | "merged" | "done";
                 priority?: "urgent" | "high" | "medium" | "low";
                 assignee_id?: string;
+                /** @description Matches part of the title or of the name of a created branch, in any letter case, or the complete task ID. Names of deleted branches match too. Branches in a repository that the user cannot read never match, and with repository_id only branches in that repository do. */
                 q?: string;
                 assigned_to_me?: boolean;
                 /** @description Lists archived tasks instead of active ones. */

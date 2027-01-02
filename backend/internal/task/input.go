@@ -2,11 +2,13 @@ package task
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/workspace"
 )
@@ -24,6 +26,16 @@ type CreateInput struct {
 
 func validText(value string, max int) bool {
 	return utf8.ValidString(value) && utf8.RuneCountInString(value) <= max && !strings.ContainsRune(value, 0)
+}
+
+// searchedNumber returns the task number when the search is a complete task ID, such as REF-024 or ref-24.
+func searchedNumber(search, prefix string) pgtype.Int8 {
+	name, digits, _ := strings.Cut(strings.TrimSpace(search), "-")
+	number, err := strconv.ParseUint(digits, 10, 63)
+	if err != nil || number == 0 || !strings.EqualFold(name, prefix) {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: int64(number), Valid: true}
 }
 
 func validIDs(ids []uuid.UUID) bool {

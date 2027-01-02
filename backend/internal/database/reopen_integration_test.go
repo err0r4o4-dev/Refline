@@ -670,6 +670,93 @@ func TestReopenDisposable(t *testing.T) {
 		}
 	})
 
+	// reopened returns a task that new commits moved back, whose branch is due for another look.
+	reopened := func(t *testing.T) uuid.UUID {
+		t.Helper()
+		id := lost(t)
+		look(t)
+		f.status(t, id, "in_progress")
+		// GitHub can be slow to show a branch, so a deletion counts only for one that did not change lately.
+		f.exec("UPDATE branches SET commits_checked_at=now()-interval '16 minutes', updated_at=now()-interval '2 minutes' WHERE id=$1", id)
+		return id
+	}
+
+	t.Run("a deletion on GitHub ends new commits", func(t *testing.T) {
+		id := reopened(t)
+		onGitHub(id, "")
+		if !look(t) {
+			t.Fatal("the page does not read the branch again")
+		}
+		if f.count("SELECT count(*) FROM branches WHERE id=$1 AND deleted_at IS NOT NULL AND deleted_sha IS NULL", id) != 1 || f.events(id, "branch.deleted_on_github") != 1 {
+			t.Fatal("the deletion was not recorded")
+		}
+		// A deletion never moves a task, but it no longer holds it back.
+		f.status(t, id, "in_progress")
+		f.merged(t, f.sibling(t, id))
+		f.moves(t)
+		f.status(t, id, "merged")
+	})
+
+	t.Run("a deletion after a missed second merge is not recorded", func(t *testing.T) {
+		id := reopened(t)
+		number := pull(id, true)
+		onGitHub(id, "")
+		look(t)
+		recorded(t, id, number)
+		f.status(t, id, "merged")
+		if f.count("SELECT count(*) FROM branches WHERE id=$1 AND deleted_at IS NULL", id) != 1 {
+			t.Fatal("a merged branch was recorded as deleted")
+		}
+	})
+
+	// removed returns a branch whose new commits were lost: it was deleted on GitHub and then in Refline.
+	removed := func(t *testing.T) uuid.UUID {
+		t.Helper()
+		id := finished(t)
+		mark(t, id)
+		f.moves(t)
+		f.status(t, id, "in_progress")
+		onGitHub(id, "")
+		if result, _, err := f.service.Delete(f.ctx, f.member.id, id, uuid.New(), headSHA, ""); err != nil || result.Action.Status != "succeeded" {
+			t.Fatalf("delete = %+v, %v", result, err)
+		}
+		return id
+	}
+
+	t.Run("a branch restored at its merge has no new commits", func(t *testing.T) {
+		id := removed(t)
+		result, _, err := f.service.Restore(f.ctx, f.member.id, id, uuid.New(), headSHA)
+		if err != nil || result.Action.Status != "succeeded" || result.Branch.HasNewCommits {
+			t.Fatalf("restore = %+v, %v", result, err)
+		}
+		f.status(t, id, "in_progress")
+		f.merged(t, f.sibling(t, id))
+		f.moves(t)
+		f.status(t, id, "merged")
+		// The next push is news again.
+		if mark(t, id) != 1 {
+			t.Fatal("the push after the restore was not recorded")
+		}
+		f.moves(t)
+		f.status(t, id, "in_progress")
+	})
+
+	t.Run("a push before a restore is confirmed stays new", func(t *testing.T) {
+		id, key := removed(t), uuid.New()
+		refs := f.pulls.fixtureBranchRefs
+		refs.loseResponse = true
+		defer func() { refs.loseResponse, refs.contained = false, nil }()
+		if result, _, err := f.service.Restore(f.ctx, f.member.id, id, key, headSHA); err != nil || result.Action.Status != "unknown" {
+			t.Fatalf("restore = %+v, %v", result, err)
+		}
+		onGitHub(id, refSHA)
+		refs.contained = func() (bool, error) { return true, nil }
+		result, _, err := f.service.Restore(f.ctx, f.member.id, id, key, headSHA)
+		if err != nil || result.Action.Status != "succeeded" || !result.Branch.HasNewCommits {
+			t.Fatalf("restore = %+v, %v", result, err)
+		}
+	})
+
 	t.Run("reads a merged branch every 15 minutes for 14 days", func(t *testing.T) {
 		id := lost(t)
 		onGitHub(id, headSHA)

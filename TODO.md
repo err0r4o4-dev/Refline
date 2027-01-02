@@ -354,6 +354,8 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
   - [x] A sign-out during a token refresh no longer blocks foreign-key checks on the user, such as recording a merge (`LockSessionUser` uses `FOR NO KEY UPDATE`)
   - [x] Independent review of the lock fixes (2027-01-02, reading only): no critical or important finding. A first commit that was merged during the check is stored again. That last fix was not reviewed again
   - [x] Known limit, older than this change: a sign-out during a token refresh can still delay a workspace by up to 5 seconds when a member sync updates the same user, and the sign-out itself can then end with 503 and must be repeated. Kept, because a sign-out that does not wait could leave the encrypted token stored (decided by the user on 2027-01-02)
+  - [x] Fix three defects with regression tests (2027-01-02): the card did not offer a new pull request while the details stayed open, a restore at the merged commit kept the label New commits, and a branch with new commits that was deleted on GitHub held back its task
+  - [ ] Independent review of these three fixes
   - [ ] Left from the review: ask less often when only merged branches wait, and tests for one repository in two workspaces and for a real deletion and restore
   - [ ] Release in the order migration 00028, API, frontend
   - [ ] Subscribe the GitHub App to `Push` events

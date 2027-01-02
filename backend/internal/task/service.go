@@ -668,7 +668,7 @@ func (filter ListFilter) rows(ctx context.Context, q *sqlc.Queries) ([]sqlc.Task
 	}
 	return q.ListArchivedTasks(ctx, sqlc.ListArchivedTasksParams{
 		WorkspaceID: filter.WorkspaceID, ReadableRepositoryIds: filter.ReadableRepositoryIds, AfterID: filter.AfterID, AfterArchived: filter.AfterArchived,
-		RepositoryID: filter.RepositoryID, Status: filter.Status, Priority: filter.Priority, Search: filter.Search, AssigneeID: filter.AssigneeID, PageLimit: filter.PageLimit,
+		RepositoryID: filter.RepositoryID, Status: filter.Status, Priority: filter.Priority, Search: filter.Search, SearchNumber: filter.SearchNumber, AssigneeID: filter.AssigneeID, PageLimit: filter.PageLimit,
 	})
 }
 
@@ -709,6 +709,7 @@ func (s *Service) List(ctx context.Context, actor uuid.UUID, filter ListFilter) 
 	if err != nil {
 		return page, err
 	}
+	filter.SearchNumber = searchedNumber(filter.Search.String, space.TaskPrefix)
 	limit := filter.PageLimit
 	filter.PageLimit++
 	rows, err := filter.rows(ctx, q)

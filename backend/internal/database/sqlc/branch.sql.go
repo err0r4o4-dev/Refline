@@ -97,6 +97,24 @@ func (q *Queries) ClaimBranchRestore(ctx context.Context, arg ClaimBranchRestore
 	return err
 }
 
+const clearNewWork = `-- name: ClearNewWork :exec
+UPDATE pull_requests p SET new_work_at = NULL
+WHERE p.workspace_id = $1 AND p.branch_id = $2 AND p.head_sha = $3::text AND p.new_work_at IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM pull_requests n WHERE n.branch_id = p.branch_id AND n.state = 'merged' AND (n.merged_at, n.number) > (p.merged_at, p.number))
+`
+
+type ClearNewWorkParams struct {
+	WorkspaceID uuid.UUID
+	BranchID    uuid.UUID
+	HeadSha     string
+}
+
+// The branch is at the commit of its newest merge again, so nothing was pushed after it. The next push counts as the first.
+func (q *Queries) ClearNewWork(ctx context.Context, arg ClearNewWorkParams) error {
+	_, err := q.db.Exec(ctx, clearNewWork, arg.WorkspaceID, arg.BranchID, arg.HeadSha)
+	return err
+}
+
 const findMemberBranch = `-- name: FindMemberBranch :one
 SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at, b.deleted_sha, b.restoring, b.has_commits, b.commits_checked_at, b.merged_at, b.work_sha, b.reopen_pending FROM branches b JOIN workspace_members m ON m.workspace_id = b.workspace_id
 JOIN workspaces w ON w.id = b.workspace_id

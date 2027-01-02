@@ -253,9 +253,11 @@ AND ($3::uuid IS NULL OR (t.archived_at, t.id) < ($4::timestamptz, $3::uuid))
 AND ($5::uuid IS NULL OR t.repository_id = $5::uuid)
 AND ($6::text IS NULL OR t.status = $6::text)
 AND ($7::text IS NULL OR t.priority = $7::text)
-AND ($8::text IS NULL OR strpos(lower(t.title), lower($8::text)) > 0)
-AND ($9::uuid IS NULL OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.workspace_id = t.workspace_id AND a.task_id = t.id AND a.user_id = $9::uuid))
-ORDER BY t.archived_at DESC, t.id DESC LIMIT $10
+AND ($8::text IS NULL OR strpos(lower(t.title), lower($8::text)) > 0 OR t.task_number = $9::bigint
+    OR EXISTS (SELECT 1 FROM branches b WHERE b.workspace_id = t.workspace_id AND b.task_id = t.id AND b.status = 'created'
+        AND b.repository_id = ANY($2::uuid[]) AND strpos(lower(b.branch_name), lower($8::text)) > 0))
+AND ($10::uuid IS NULL OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.workspace_id = t.workspace_id AND a.task_id = t.id AND a.user_id = $10::uuid))
+ORDER BY t.archived_at DESC, t.id DESC LIMIT $11
 `
 
 type ListArchivedTasksParams struct {
@@ -267,6 +269,7 @@ type ListArchivedTasksParams struct {
 	Status                pgtype.Text
 	Priority              pgtype.Text
 	Search                pgtype.Text
+	SearchNumber          pgtype.Int8
 	AssigneeID            pgtype.UUID
 	PageLimit             int32
 }
@@ -282,6 +285,7 @@ func (q *Queries) ListArchivedTasks(ctx context.Context, arg ListArchivedTasksPa
 		arg.Status,
 		arg.Priority,
 		arg.Search,
+		arg.SearchNumber,
 		arg.AssigneeID,
 		arg.PageLimit,
 	)
@@ -427,9 +431,11 @@ AND ($3::uuid IS NULL OR t.id < $3::uuid)
 AND ($4::uuid IS NULL OR t.repository_id = $4::uuid)
 AND ($5::text IS NULL OR t.status = $5::text)
 AND ($6::text IS NULL OR t.priority = $6::text)
-AND ($7::text IS NULL OR strpos(lower(t.title), lower($7::text)) > 0)
-AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.workspace_id = t.workspace_id AND a.task_id = t.id AND a.user_id = $8::uuid))
-ORDER BY t.id DESC LIMIT $9
+AND ($7::text IS NULL OR strpos(lower(t.title), lower($7::text)) > 0 OR t.task_number = $8::bigint
+    OR EXISTS (SELECT 1 FROM branches b WHERE b.workspace_id = t.workspace_id AND b.task_id = t.id AND b.status = 'created'
+        AND b.repository_id = ANY($2::uuid[]) AND strpos(lower(b.branch_name), lower($7::text)) > 0))
+AND ($9::uuid IS NULL OR EXISTS (SELECT 1 FROM task_assignees a WHERE a.workspace_id = t.workspace_id AND a.task_id = t.id AND a.user_id = $9::uuid))
+ORDER BY t.id DESC LIMIT $10
 `
 
 type ListTasksParams struct {
@@ -440,11 +446,13 @@ type ListTasksParams struct {
 	Status                pgtype.Text
 	Priority              pgtype.Text
 	Search                pgtype.Text
+	SearchNumber          pgtype.Int8
 	AssigneeID            pgtype.UUID
 	PageLimit             int32
 }
 
-// Newest first: UUID v7 identifiers follow creation time.
+// Newest first: UUID v7 identifiers follow creation time. A search also matches the names of created branches, deleted ones
+// included, but only in repositories that the actor can read.
 func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, error) {
 	rows, err := q.db.Query(ctx, listTasks,
 		arg.WorkspaceID,
@@ -454,6 +462,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 		arg.Status,
 		arg.Priority,
 		arg.Search,
+		arg.SearchNumber,
 		arg.AssigneeID,
 		arg.PageLimit,
 	)

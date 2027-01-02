@@ -104,7 +104,7 @@ Use explicit check constraints or PostgreSQL enum types consistently. Invalid va
 | branches | repository_id, branch_name unique while not deleted or while being restored; task_id, created_at; workspace_id, status, updated_at |
 | activity_logs | workspace_id, created_at DESC, id DESC |
 
-Measure search before adding text search indexes. Start with bounded, parameterized title search appropriate to the MVP. Cursors must be deterministic and scoped to filters.
+Measure search before adding text search indexes. The task search is a bounded, parameterized substring match on the title and on the names of the task's created branches, which `branches(workspace_id, task_id, id)` finds, or an exact match on the task number. It only reads branches in repositories that the actor can read. Cursors must be deterministic and scoped to filters.
 
 ## Migration plan
 
@@ -143,7 +143,7 @@ The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md)
 | 00025 | `branches`, `branch_suggestions`, `workspaces` | Names accept capital letters and dots, which the API allows only in a task ID. The default template becomes `{type}/{task_id}-{slug}`, also for workspaces that used `{type}/{slug}`. |
 | 00026 | `workspace_members.role_customized` | Marks non-owner roles set explicitly in Refline or through an accepted invitation so GitHub synchronization keeps them while repository access remains. Cleared on removal and when a legacy workspace opts into GitHub management. |
 | 00027 | `repository_branch_settings`, `branch_rules`, `branch_rule_people` | Who can use a branch as a base, merge into it and delete it. |
-| 00028 | `pull_requests.new_work_at`, `branches.reopen_pending` | When Refline first learned of commits after a merge, and a marker that the task has not been moved back yet. Only merged rows can have `new_work_at`. |
+| 00028 | `pull_requests.new_work_at`, `branches.reopen_pending` | When Refline first learned of commits after a merge, and a marker that the task has not been moved back yet. Only merged rows can have `new_work_at`. Restoring the branch at the merged commit clears it. |
 | 00020 | `branch_actions` | Also accepts `restore`, which needs `expected_sha`. |
 
 Migrations 00012 and 00015 only add objects. Rolling one back deletes the history stored in its tables. Migration 00016 changes no existing data. Rolling it back turns `merged` tasks into `in_progress` and deletes the stored CI states.

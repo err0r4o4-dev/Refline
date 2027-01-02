@@ -47,37 +47,42 @@ func ApplyPush(ctx context.Context, q *sqlc.Queries, installation, repositoryID 
 
 // NewWork reports whether a branch has the first commits that were pushed after the merge with this number. It is false
 // when they are already known or when GitHub knows a newer merge, which it records. Without an answer about pull requests it is an error, because the commits of a
-// missed squash would look new.
-func (s *MergeService) NewWork(ctx context.Context, actor, id uuid.UUID, number int64) (bool, error) {
+// missed squash would look new. gone reports that a branch with known new commits no longer exists, which it records too,
+// because such a branch would hold back its task for good.
+func (s *MergeService) NewWork(ctx context.Context, actor, id uuid.UUID, number int64) (found, gone bool, err error) {
 	b, err := s.load(ctx, actor, id)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if b.ready() != nil {
-		return false, nil
+		return false, false, nil
 	}
 	key := sqlc.NewestMergeParams{WorkspaceID: b.row.WorkspaceID, BranchID: b.row.ID}
 	merge, err := s.q.NewestMerge(ctx, key)
 	if err != nil {
-		return false, notFound(err)
+		return false, false, notFound(err)
 	}
-	found, err := s.latest(ctx, b)
-	if _, err := s.adopt(ctx, b, &merge, found, err); err != nil {
-		return false, err
+	latest, err := s.latest(ctx, b)
+	if _, err := s.adopt(ctx, b, &merge, latest, err); err != nil {
+		return false, false, err
 	}
-	if found.Number > merge.Number && b.state(found) == "closed" {
+	if latest.Number > merge.Number && b.state(latest) == "closed" {
 		// A later pull request without a merge can hide the merge.
 		if _, err := s.missedMerge(ctx, b); err != nil && !errors.Is(err, errInUse) {
-			return false, err
+			return false, false, err
 		}
 	}
-	if merge, err = s.q.NewestMerge(ctx, key); err != nil || merge.Number != number || merge.NewWorkAt.Valid {
-		return false, err
+	if merge, err = s.q.NewestMerge(ctx, key); err != nil || merge.Number != number {
+		return false, false, err
+	}
+	if merge.NewWorkAt.Valid {
+		gone, err = s.RecordGone(ctx, actor, id)
+		return false, gone, err
 	}
 	changes, err := s.pushedSince(ctx, b, merge.HeadSha)
 	if errors.Is(err, apperr.ProviderNotFound) {
 		// The branch or its base is gone.
-		return false, nil
+		return false, false, nil
 	}
-	return changes != nil, err
+	return changes != nil, false, err
 }

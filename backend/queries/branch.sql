@@ -42,6 +42,12 @@ UPDATE branches SET restoring = false, updated_at = now(),
     deleted_sha = CASE WHEN sqlc.arg(restored)::bool THEN NULL ELSE deleted_sha END
 WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) RETURNING *;
 
+-- name: ClearNewWork :exec
+-- The branch is at the commit of its newest merge again, so nothing was pushed after it. The next push counts as the first.
+UPDATE pull_requests p SET new_work_at = NULL
+WHERE p.workspace_id = sqlc.arg(workspace_id) AND p.branch_id = sqlc.arg(branch_id) AND p.head_sha = sqlc.arg(head_sha)::text AND p.new_work_at IS NOT NULL
+AND NOT EXISTS (SELECT 1 FROM pull_requests n WHERE n.branch_id = p.branch_id AND n.state = 'merged' AND (n.merged_at, n.number) > (p.merged_at, p.number));
+
 -- name: ObserveBranch :one
 UPDATE branches SET status = 'unknown', error_code = sqlc.arg(error_code), updated_at = now()
 WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id)

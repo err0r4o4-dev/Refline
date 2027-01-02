@@ -453,6 +453,7 @@ type outcome struct {
 	// deletedSHA is set only by the request that deleted the branch. A deletion confirmed later can have missed a push.
 	deletedSHA string
 	landed     bool // Set when a deletion after a merge without a pull request lost no commits.
+	pushed     bool // Set when a restored branch already has newer commits.
 }
 
 // record stores the pull request, the action's result and their activity in one transaction.
@@ -515,6 +516,11 @@ func (s *MergeService) record(ctx context.Context, b *subject, action *sqlc.Bran
 		name, result, restored := "branch.restore_failed", "failure", finished.Status == "succeeded"
 		if restored {
 			name, result = "branch.restored", "success"
+		}
+		if restored && !o.pushed {
+			if err := q.ClearNewWork(ctx, sqlc.ClearNewWorkParams{WorkspaceID: b.row.WorkspaceID, BranchID: b.row.ID, HeadSha: action.ExpectedSha.String}); err != nil {
+				return nil, nil, err
+			}
 		}
 		if b.row, err = q.FinishBranchRestore(ctx, sqlc.FinishBranchRestoreParams{WorkspaceID: b.row.WorkspaceID, ID: b.row.ID, Restored: restored}); err == nil {
 			err = b.recordActivity(ctx, q, finished.RequestedBy, name, result, 0)

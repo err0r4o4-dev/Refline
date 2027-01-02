@@ -188,3 +188,18 @@ it('shows new commits when the merge commit is unknown',async()=>{
   expect(screen.getByText('1 new commit has not been merged.')).toBeTruthy();
   expect(screen.queryByText('CI on develop after the merge')).toBeNull();
 });
+
+it('reads the commits again when the branch gets new ones',async()=>{
+  replies=[ci('passed')];
+  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+  const card=(shown:BranchOperation)=><QueryClientProvider client={client}><BranchOperationCard branch={shown} userId="user" canWrite onMerge={vi.fn()}/></QueryClientProvider>;
+  const {rerender}=render(card(branch));
+  await pass(50);
+  expect(screen.getByText('CI passed.')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Open new pull request'})).toBeNull();
+  unmerged=newCommits(2);
+  rerender(card({...branch,has_new_commits:true}));
+  await pass(50);
+  expect(screen.getByText('2 new commits have not been merged.')).toBeTruthy();
+  expect(screen.getByRole('button',{name:'Open new pull request'})).toBeTruthy();
+});

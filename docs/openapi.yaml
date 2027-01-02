@@ -1722,7 +1722,8 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 160
-            }
+            },
+            "description": "Matches part of the title or of the name of a created branch, in any letter case, or the complete task ID. Names of deleted branches match too. Branches in a repository that the user cannot read never match, and with repository_id only branches in that repository do."
           },
           {
             "name": "assigned_to_me",

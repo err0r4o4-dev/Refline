@@ -126,3 +126,17 @@ func TestValidStatus(t *testing.T) {
 		}
 	}
 }
+
+// Only a complete ID counts, so that a word such as "ref" does not match every task.
+func TestSearchedNumber(t *testing.T) {
+	for search, want := range map[string]int64{"REF-024": 24, "ref-24": 24, " Ref-1000 ": 1000, "REF-9007199254740991": 9007199254740991} {
+		if got := searchedNumber(search, "REF"); !got.Valid || got.Int64 != want {
+			t.Errorf("%q = %+v, want %d", search, got, want)
+		}
+	}
+	for _, search := range []string{"", "ref", "REF-", "REF-0", "REF--1", "REF-+1", "REF-1a", "REF-024 login", "024", "APP-024", "feature/REF-024", "REF-99999999999999999999"} {
+		if got := searchedNumber(search, "REF"); got.Valid {
+			t.Errorf("%q = %d, want no number", search, got.Int64)
+		}
+	}
+}

@@ -204,7 +204,7 @@ it('has a place to announce a page load in the sidebar and in the menu',async()=
 
 it('focuses the task search with the shortcut except while a dialog is open',async()=>{
   mount();
-  const search=screen.getByRole('searchbox',{name:'Search tasks'});
+  const search=screen.getByRole('searchbox',{name:'Search tasks or branches'});
   await screen.findByText('First task');
   fireEvent.keyDown(document,{key:'k',ctrlKey:true});
   expect(document.activeElement).toBe(search);
@@ -366,7 +366,7 @@ it('loads the largest task page and sends one search request after typing',async
   await screen.findByRole('button',{name:'Open REF-001 First task'});
   expect(taskQueries).toHaveLength(1);
   expect(new URLSearchParams(taskQueries[0]).get('limit')).toBe('100');
-  const search=screen.getByRole('searchbox',{name:'Search tasks'});
+  const search=screen.getByRole('searchbox',{name:'Search tasks or branches'});
   for(const value of ['f','fi','fir'])fireEvent.change(search,{target:{value}});
   await waitFor(()=>expect(taskQueries.at(-1)).toContain('q=fir'));
   expect(taskQueries).toHaveLength(2);
@@ -525,7 +525,7 @@ it('hides invitations from members without the manager role',async()=>{
 
 const lastQuery=()=>new URLSearchParams(taskQueries.at(-1));
 const currentURL=()=>Object.fromEntries(new URLSearchParams(window.location.search));
-const searchBox=()=>screen.getByRole<HTMLInputElement>('searchbox',{name:'Search tasks'});
+const searchBox=()=>screen.getByRole<HTMLInputElement>('searchbox',{name:'Search tasks or branches'});
 const filter=(name:string)=>screen.getByRole<HTMLSelectElement>('combobox',{name});
 const settle=(ms:number)=>act(()=>new Promise(resolve=>setTimeout(resolve,ms)));
 async function openFilters(){

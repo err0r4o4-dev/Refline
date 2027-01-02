@@ -41,8 +41,9 @@ type Branches interface {
 	FindMerge(ctx context.Context, actor, branch uuid.UUID) (bool, error)
 	RecordGone(ctx context.Context, actor, branch uuid.UUID) (bool, error)
 	// NewWork reports whether a branch has the first commits that were pushed after the merge with this number. It is
-	// false when they are already known or when GitHub knows a newer merge, which it records.
-	NewWork(ctx context.Context, actor, branch uuid.UUID, number int64) (bool, error)
+	// false when they are already known or when GitHub knows a newer merge, which it records. gone reports that it
+	// recorded the deletion of a branch with known new commits.
+	NewWork(ctx context.Context, actor, branch uuid.UUID, number int64) (found, gone bool, err error)
 }
 
 // WithCommits lets an open page look for commits, merges and deletions of branches. Without it, branches never show them.
@@ -260,15 +261,16 @@ func (s *Service) merge(ctx context.Context, workspace uuid.UUID, row sqlc.Claim
 }
 
 // recheck looks for commits that were pushed after the merge of a pull request and moves the task back once. Afterwards it
-// looks for their merge.
+// looks for their merge or the deletion of the branch.
 func (s *Service) recheck(ctx, reading context.Context, actor, workspace uuid.UUID, row sqlc.ClaimDueBranchesRow) (bool, error) {
-	found, err := s.branches.NewWork(reading, actor, row.ID, row.MergedNumber)
+	found, gone, err := s.branches.NewWork(reading, actor, row.ID, row.MergedNumber)
 	if err != nil {
 		return false, s.unanswered(reading, row.ID, err)
 	}
 	if !found {
 		// The search can have stored a newer merge. Without one, the task stays where a person put it.
-		return s.moves(ctx, pgtype.UUID{Bytes: workspace, Valid: true})
+		moved, err := s.moves(ctx, pgtype.UUID{Bytes: workspace, Valid: true})
+		return gone || moved, err
 	}
 	return s.evaluate(ctx, workspace, row.TaskID, func(q *sqlc.Queries) (step, error) {
 		marked, err := q.MarkNewWork(ctx, sqlc.MarkNewWorkParams{WorkspaceID: workspace, BranchID: row.ID, Number: row.MergedNumber})

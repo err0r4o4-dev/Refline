@@ -24,7 +24,8 @@ export function MergedChecks({branch,userId,canWrite=false,step=false,onMerge}:{
   const client=useQueryClient();
   const mergedAt=branch.pull_request?.merged_at,number=branch.pull_request?.number;
   const query=useQuery({
-    queryKey:['merged-checks',userId,branch.id,number],
+    // A result from before the new commits does not list them.
+    queryKey:['merged-checks',userId,branch.id,number,branch.has_new_commits],
     queryFn:async()=>{
       const {branch:{pull_request:pull},checks,changes}=await api<components['schemas']['MergeView']>(`branches/${branch.id}/merge`);
       // Reading can discover a newer pull request, and then the result belongs to that one.
