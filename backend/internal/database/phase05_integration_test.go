@@ -257,9 +257,10 @@ func TestTaskManagementDisposable(t *testing.T) {
 	testTaskLocks(f, owner, member, space.ID, repo.ID, destination.ID)
 	testListProofs(f, owner, space.ID, repo.ID)
 	testHiddenSearch(f, owner, member, space.ID, destination.ID)
-	// These two suites use their own request counters, because the ones above come close to the limit of a minute.
+	// These suites use their own request counters, because the ones above come close to the limit of a minute.
 	counted := health.NewRouter(pool, logger)
 	task.NewService(pool, repositories, logger).Register(counted, handler.Require)
+	activity.NewService(pool, repositories, logger).Register(counted, handler.Require)
 	fresh := func(c client) client { c.router = counted; return c }
 	testArchivedTasks(f, fresh(owner), fresh(viewer), fresh(member), space.ID, repo.ID, destination.ID)
 	testRestore(f, fresh(owner), fresh(viewer), fresh(member), fresh(outside), space.ID, repo.ID, destination.ID)

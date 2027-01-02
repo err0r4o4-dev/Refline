@@ -30,7 +30,7 @@
 
 **Interfaces:** Produces `activity.Item.TaskID *uuid.UUID` as `task_id`, and `Activity.task_id: string | null`.
 
-- [x] Test `assertActivityTasks`: events of an active, an archived and a deleted task and of their branches, and of a task that moved to a hidden repository. Expect the task ID, the task ID, null and null. It needs Docker, so it has not run yet.
+- [x] Test `assertActivityTasks`: events of an active, an archived and a deleted task and of their branches, and of a task that moved to a hidden repository. Expect the task ID, the task ID, null and null. It fails when the access check or the deleted check is removed.
 - [x] `BranchActivityRepositories` also returns `task_id` and `task_deleted`. New `ActivityTasks :many` returns `id, repository_id` of tasks that are not deleted.
 - [x] `List` adds the current repositories of the tasks to the access check and sets `TaskID` only on allowed rows.
 - [x] Add the property to the contract, generate the types, run `go test ./...` and `go vet ./...`.
@@ -55,4 +55,4 @@
 
 ### Task 4: Documents and verification
 
-- [ ] Update `docs/DESIGN_SYSTEM.md` and `TODO.md`. Check the feed in a browser at 360, 390 and 1280 pixels, in both themes and with reduced motion. Run foundation smoke and domain E2E if Docker is available.
+- [x] Update `docs/DESIGN_SYSTEM.md` and `TODO.md`. Check the feed in a browser at 360, 390 and 1280 pixels, in both themes and with reduced motion. Run foundation smoke and domain E2E if Docker is available.
