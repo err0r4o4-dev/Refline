@@ -172,9 +172,11 @@ func (q *Queries) LockGitHubToken(ctx context.Context, userID uuid.UUID) (Github
 
 const lockSessionUser = `-- name: LockSessionUser :one
 SELECT users.id FROM users JOIN sessions ON sessions.user_id = users.id
-WHERE sessions.token_hash = $1 FOR UPDATE OF users
+WHERE sessions.token_hash = $1 FOR NO KEY UPDATE OF users
 `
 
+// The lock excludes a sign-in, which updates the user, but not foreign-key checks: a sign-out can wait for a token renewal,
+// and nobody who records what the user did may wait with it.
 func (q *Queries) LockSessionUser(ctx context.Context, tokenHash []byte) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, lockSessionUser, tokenHash)
 	var id uuid.UUID

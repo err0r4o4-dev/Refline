@@ -404,6 +404,24 @@ func TestBranchCommitsDisposable(t *testing.T) {
 		}
 	})
 
+	t.Run("a first commit that is merged during the check still starts the task", func(t *testing.T) {
+		id := fresh(t)
+		other := f.branch(t)
+		// The other branch is not due, so that the merge is stored during the read of this one.
+		f.exec("UPDATE branches SET task_id=$2, commits_checked_at=now() WHERE id=$1", other, f.taskOf(id))
+		push(id)
+		commits.set(func() {
+			commits.hook = func() {
+				f.merged(t, id)
+				f.moves(t)
+			}
+		})
+		if !refresh(t, f.member, 200) || !shown(t, id) {
+			t.Fatal("the first commit was not stored")
+		}
+		f.status(t, id, "in_progress")
+	})
+
 	t.Run("a task waits for its other branches", func(t *testing.T) {
 		id := working(t)
 		other := f.branch(t)
@@ -473,20 +491,30 @@ func TestBranchCommitsDisposable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback(f.ctx)
+		locked, released := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		lock := func() { once.Do(func() { close(locked) }) }
+		// Only this goroutine ends the transaction. The lock ends while an overtaking deletion would wait for it.
+		go func() {
+			defer close(released)
+			<-locked
+			time.Sleep(time.Second)
+			tx.Rollback(f.ctx)
+		}()
+		defer func() { lock(); <-released }()
 		commits.set(func() {
 			commits.hook = func() {
 				if _, err := tx.Exec(f.ctx, "SELECT 1 FROM branches WHERE id=$1 FOR UPDATE", id); err != nil {
 					t.Error(err)
 				}
-				// The lock ends while an overtaking deletion would wait for it.
-				time.AfterFunc(time.Second, func() { tx.Rollback(f.ctx) })
+				lock()
 			}
 		})
 		if look(t) || deleted(id) {
 			t.Fatal("the deletion overtook the merge")
 		}
-		time.Sleep(1200 * time.Millisecond)
+		lock()
+		<-released
 		due(id, "301 seconds")
 		if !look(t) || !deleted(id) || f.count("SELECT count(*) FROM branches WHERE id=$1 AND merged_at IS NOT NULL", id) != 1 {
 			t.Fatal("the next check did not record both")

@@ -263,13 +263,15 @@ func TestPullRequestWebhookDisposable(t *testing.T) {
 	t.Run("simultaneous events", func(t *testing.T) {
 		id := f.branch(t)
 		e := event(nil)
+		// send sets the test of the fixture, which the goroutines share.
+		f.t = t
 		var group sync.WaitGroup
 		for i := range 6 {
 			item := e
 			if i%2 == 0 {
 				item = merge(e, 2)
 			}
-			group.Go(func() { send(t, item) })
+			group.Go(func() { f.deliver("pull_request", uuid.NewString(), item.body(), f.secret, 202) })
 		}
 		group.Wait()
 		want(t, id, e.number, "merged")

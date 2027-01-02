@@ -388,8 +388,8 @@ func (q *Queries) LockTaskBranches(ctx context.Context, arg LockTaskBranchesPara
 const markBranchCommits = `-- name: MarkBranchCommits :execrows
 UPDATE branches b SET has_commits = true, merged_at = NULL, work_sha = $1::text FROM (
     SELECT o.id FROM branches o WHERE o.workspace_id = $2 AND o.id = $3
-    AND o.deleted_at IS NULL AND (NOT o.has_commits OR o.merged_at IS NOT NULL)
-    AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = o.workspace_id AND p.branch_id = o.id AND p.state = 'merged')
+    AND o.deleted_at IS NULL AND (NOT o.has_commits OR (o.merged_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = o.workspace_id AND p.branch_id = o.id AND p.state = 'merged')))
     FOR UPDATE SKIP LOCKED
 ) free WHERE b.id = free.id
 `
@@ -400,8 +400,8 @@ type MarkBranchCommitsParams struct {
 	ID          uuid.UUID
 }
 
-// New commits also end an earlier merge without a pull request. After the merge of a pull request, MarkNewWork decides:
-// it can have been stored while GitHub was read, and the same commits would then undo it.
+// New commits also end an earlier merge without a pull request, unless a pull request was merged since. That merge can
+// have been stored while GitHub was read, and the same commits would then undo it. MarkNewWork finds later commits.
 // Skips a locked branch, so that the caller does not hold the workspace while it waits. A later request repeats it.
 func (q *Queries) MarkBranchCommits(ctx context.Context, arg MarkBranchCommitsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markBranchCommits, arg.WorkSha, arg.WorkspaceID, arg.ID)

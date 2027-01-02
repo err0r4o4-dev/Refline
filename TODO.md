@@ -351,7 +351,9 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
   - [x] Migration 00028, API and frontend in English and Thai, with the local gates, foundation smoke and domain E2E (2027-01-02)
   - [x] Independent review (2027-01-02): no critical finding. Two important and the minor findings were fixed, except those below
   - [x] Independent review of the lock order in `internal/settle` (2027-01-02): the order is sound. A merge that was stored while an open page read the branch could be undone, and a repository event could deadlock with a move. Both are fixed
-  - [ ] Left from that review, older than this change: a sign-out during a token refresh can delay a merge by some seconds, because `LockSessionUser` uses `FOR UPDATE`
+  - [x] A sign-out during a token refresh no longer blocks foreign-key checks on the user, such as recording a merge (`LockSessionUser` uses `FOR NO KEY UPDATE`)
+  - [x] Independent review of the lock fixes (2027-01-02, reading only): no critical or important finding. A first commit that was merged during the check is stored again. That last fix was not reviewed again
+  - [x] Known limit, older than this change: a sign-out during a token refresh can still delay a workspace by up to 5 seconds when a member sync updates the same user, and the sign-out itself can then end with 503 and must be repeated. Kept, because a sign-out that does not wait could leave the encrypted token stored (decided by the user on 2027-01-02)
   - [ ] Left from the review: ask less often when only merged branches wait, and tests for one repository in two workspaces and for a real deletion and restore
   - [ ] Release in the order migration 00028, API, frontend
   - [ ] Subscribe the GitHub App to `Push` events

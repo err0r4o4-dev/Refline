@@ -4,10 +4,12 @@ package database
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -17,6 +19,7 @@ import (
 	"refline/backend/internal/activity"
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/auth"
+	"refline/backend/internal/database/sqlc"
 	"refline/backend/internal/health"
 	"refline/backend/internal/member"
 	"refline/backend/internal/repository"
@@ -635,4 +638,81 @@ func TestTokenRefreshUsesOneConnectionDisposable(t *testing.T) {
 	if held > 1 || len(entered) != 0 {
 		t.Fatalf("one renewal must hold one connection: %d held, %d further renewals", held, len(entered))
 	}
+}
+
+// A sign-out waits for a renewal of the token. Meanwhile it must not stop others from recording what the user did, but
+// a sign-in must wait for it.
+func TestSignOutLocksDisposable(t *testing.T) {
+	o := newObservedFixture(t, "REFLINE_GITHUB_SIGN_OUT_TEST_DATABASE_URL", time.Hour)
+	waits := func(t *testing.T) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); o.f.count("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'") == 0; {
+			if time.Now().After(deadline) {
+				t.Fatal("the request does not wait")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	tokens := func(id uuid.UUID) int {
+		return o.f.count("SELECT count(*) FROM github_user_tokens WHERE user_id=$1", id)
+	}
+
+	t.Run("a sign-out during a renewal does not block a reference to the user", func(t *testing.T) {
+		dev := o.f.login("dev")
+		renewal, err := o.f.pool.Begin(o.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer renewal.Rollback(o.ctx)
+		if _, err := sqlc.New(renewal).LockGitHubToken(o.ctx, dev.id); err != nil {
+			t.Fatal(err)
+		}
+		signedOut := make(chan error, 1)
+		go func() { signedOut <- o.f.auth.Logout(o.ctx, dev.session) }()
+		waits(t)
+		// A foreign key to the user takes this lock, for example when a merge is recorded.
+		_, blocked := o.f.pool.Exec(o.ctx, "SELECT 1 FROM users WHERE id=$1 FOR KEY SHARE NOWAIT", dev.id)
+		if err := renewal.Commit(o.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-signedOut; err != nil || tokens(dev.id) != 0 {
+			t.Fatalf("sign-out: %v, %d tokens left", err, tokens(dev.id))
+		}
+		if blocked != nil {
+			t.Fatalf("the sign-out blocks a reference to the user: %v", blocked)
+		}
+	})
+
+	t.Run("a sign-in waits for a sign-out and keeps its new token", func(t *testing.T) {
+		dev := o.f.login("dev")
+		location, browser, err := o.f.auth.Begin(o.ctx, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := url.Parse(location)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signOut, err := o.f.pool.Begin(o.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer signOut.Rollback(o.ctx)
+		q, hash := sqlc.New(signOut), sha256.Sum256([]byte(dev.session))
+		if _, err := q.LockSessionUser(o.ctx, hash[:]); err != nil {
+			t.Fatal(err)
+		}
+		signedIn := make(chan error, 1)
+		go func() {
+			_, _, err := o.f.auth.Complete(o.ctx, parsed.Query().Get("state"), browser, "dev", "")
+			signedIn <- err
+		}()
+		waits(t)
+		if err := errors.Join(q.RevokeSession(o.ctx, hash[:]), q.DeleteUnusedGitHubToken(o.ctx, dev.id), signOut.Commit(o.ctx)); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-signedIn; err != nil || tokens(dev.id) != 1 {
+			t.Fatalf("sign-in: %v, %d tokens, want 1", err, tokens(dev.id))
+		}
+	})
 }

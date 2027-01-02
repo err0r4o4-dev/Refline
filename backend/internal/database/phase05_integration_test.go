@@ -262,6 +262,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 	task.NewService(pool, repositories, logger).Register(counted, handler.Require)
 	activity.NewService(pool, repositories, logger).Register(counted, handler.Require)
 	fresh := func(c client) client { c.router = counted; return c }
+	testBranchSearch(f, fresh(owner), fresh(member), space.ID, repo.ID, destination.ID)
 	testArchivedTasks(f, fresh(owner), fresh(viewer), fresh(member), space.ID, repo.ID, destination.ID)
 	testRestore(f, fresh(owner), fresh(viewer), fresh(member), fresh(outside), space.ID, repo.ID, destination.ID)
 	testDelete(f, fresh(owner), fresh(viewer), fresh(member), fresh(outside), space.ID, repo.ID, destination.ID)
@@ -640,6 +641,61 @@ func testHiddenSearch(f fixture04, owner, member client, space, hidden uuid.UUID
 			f.t.Fatalf("filter reveals a hidden task: %s, want %s", match, none)
 		}
 	}
+}
+
+// testBranchSearch checks that the task search also finds a task by the name of its branch and by its ID.
+func testBranchSearch(f fixture04, owner, member client, space, repo, hidden uuid.UUID) {
+	f.t.Helper()
+	base := "workspaces/" + space.String() + "/tasks"
+	create := func(title string) task.Task {
+		f.t.Helper()
+		return decode[task.Task](f.t, owner.call("POST", base, fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"%s"}`, repo, title), 201))
+	}
+	link := func(item task.Task, repository uuid.UUID, name, status string, deleted bool) {
+		f.t.Helper()
+		f.exec(`INSERT INTO branches(id,workspace_id,task_id,repository_id,created_by,base_branch,base_sha,branch_name,status,remote_sha,error_code,idempotency_key,request_fingerprint,deleted_at)
+VALUES(uuidv7(),$1,$2,$3,$4,'main',repeat('a',40),$5,$6::text,CASE WHEN $6::text='created' THEN repeat('a',40) END,CASE WHEN $6::text='failed' THEN 'fixture' END,uuidv7(),decode(repeat('00',32),'hex'),CASE WHEN $7::bool THEN now() END)`,
+			space, item.ID, repository, owner.id, name, status, deleted)
+	}
+	check := func(reader client, query string, want ...task.Task) {
+		f.t.Helper()
+		got := []string{}
+		for _, item := range decode[repository.Page[task.Task]](f.t, reader.call("GET", base+"?"+query, "", 200)).Items {
+			got = append(got, item.Title)
+		}
+		titles := []string{}
+		for _, item := range want {
+			titles = append(titles, item.Title)
+		}
+		if !slices.Equal(got, titles) {
+			f.t.Errorf("search %q = %v, want %v", query, got, titles)
+		}
+	}
+	linked, removed, failed, foreign, archived := create("Case linked"), create("Case removed"), create("Case failed"), create("Case foreign"), create("Case archived")
+	link(linked, repo, "feature/Quokka-login", "created", false)
+	link(linked, repo, "feature/quokka-login.2", "created", false)
+	link(removed, repo, "fix/wombat", "created", true)
+	link(failed, repo, "fix/numbat", "failed", false)
+	link(foreign, hidden, "fix/bilby", "created", false)
+	link(archived, repo, "fix/potoroo", "created", true)
+	owner.call("DELETE", fmt.Sprintf("tasks/%s?version=%d", archived.ID, archived.Version), "", 204)
+
+	// Two matching branches list their task once, whatever the letter case.
+	check(member, "q=qUOKKA", linked)
+	check(member, "q=wombat", removed)
+	// A branch that was never created is not found.
+	check(member, "q=numbat")
+	check(member, "q=potoroo")
+	check(member, "archived=true&q=potoroo", archived)
+	// The task is readable, but the repository of its branch is not.
+	check(owner, "q=bilby", foreign)
+	check(member, "q=bilby")
+	// The other filters still apply.
+	check(member, "q=quokka&status=done")
+
+	check(member, "q="+strings.ToLower(linked.DisplayID), linked)
+	check(member, fmt.Sprintf("q=REF-%d", linked.TaskNumber), linked)
+	check(member, "archived=true&q="+archived.DisplayID, archived)
 }
 
 // testArchivedTasks checks the archived list: its order, its pages and the repositories that stay hidden.
