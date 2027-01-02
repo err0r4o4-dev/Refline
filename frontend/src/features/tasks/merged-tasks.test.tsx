@@ -185,7 +185,7 @@ it('looks for the first commit of a branch and shows it with the moved task',asy
   // The branch can still be merged or deleted on GitHub.
   await wait(30_000);
   expect(checks()).toBe(4);
-  tasks=[task({status:'merged',merge_checks:null,version:5})];branches=[{...branch,has_commits:true,deleted_at:'2026-12-28T00:00:00Z'}];
+  tasks=[task({status:'merged',merge_checks:null,version:5})];branches=[{...branch,has_commits:true,has_new_commits:false,deleted_at:'2026-12-28T00:00:00Z'}];
   await wait(30_000);
   const after=checks();
   await wait(90_000);
@@ -208,7 +208,7 @@ it('looks for the first commit from Overview, but not for a viewer',async()=>{
   branches=[{...branch,has_commits:true}];
   await wait(31_000);
   expect(screen.getByText('In development')).toBeTruthy();
-  branches=[{...branch,has_commits:true,deleted_at:'2026-12-28T00:00:00Z'}];
+  branches=[{...branch,has_commits:true,has_new_commits:false,deleted_at:'2026-12-28T00:00:00Z'}];
   await wait(31_000);
   expect(screen.queryByText('In development')).toBeNull();
   const after=checks();
@@ -221,7 +221,7 @@ it('shows a new pull request on Overview without a reload',async()=>{
   render(<QueryClientProvider client={new QueryClient()}><OverviewPanel {...props} role="viewer"/></QueryClientProvider>);
   await wait(0);await wait(0);
   expect(screen.getByText('In development')).toBeTruthy();
-  branches=[{...branch,has_commits:true,pull_request:{number:7,state:'open',merged_at:null}}];
+  branches=[{...branch,has_commits:true,has_new_commits:false,pull_request:{number:7,state:'open',merged_at:null}}];
   tasks=[task({status:'merged',merge_checks:null})];
   await wait(31_000);
   expect(screen.getByText('PR #7 open')).toBeTruthy();

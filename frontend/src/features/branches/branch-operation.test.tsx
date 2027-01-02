@@ -4,7 +4,7 @@ import { afterEach,expect,it,vi } from 'vitest';
 import { BranchOperationCard,switchCommand,type BranchOperation } from './branch-operation';
 
 afterEach(cleanup);
-const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',has_commits:true,merged_at:null,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null,restorable_sha:null,task_archived:false};
+const branch:BranchOperation={id:'branch',workspace_id:'space',task_id:'task',repository_id:'repo',base_branch:'main',base_sha:'sha',branch_name:'fix/024-login',status:'created',remote_sha:'sha',has_commits:true,has_new_commits:false,merged_at:null,html_url:'https://github.com/acme/api/tree/fix/024-login',error_code:null,created_by:'user',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z',pull_request:null,deleted_at:null,restorable_sha:null,task_archived:false};
 
 it('shows repository context and checkout guidance for a confirmed creation',()=>{
   render(<BranchOperationCard branch={branch}/>);
@@ -42,6 +42,9 @@ it('links the pull request and opens the merge dialog until the branch is merged
   expect(screen.queryByRole('button',{name:'Copy switch command'})).toBeNull();
   expect(screen.queryByText(/git switch/)).toBeNull();
   expect(screen.getByRole('link',{name:'Open on GitHub'})).toBeTruthy();
+  rerender(<BranchOperationCard branch={{...branch,has_new_commits:true,pull_request:{...pull,state:'merged'}}} canWrite onMerge={onMerge}/>);
+  expect(screen.getByRole('button',{name:'Copy switch command'})).toBeTruthy();
+  expect(screen.getByText(/git switch/)).toBeTruthy();
   rerender(<BranchOperationCard branch={{...branch,status:'failed'}} canWrite onMerge={onMerge}/>);
   expect(screen.queryByRole('button',{name:'Merge'})).toBeNull();
 });

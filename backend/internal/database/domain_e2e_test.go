@@ -4,7 +4,11 @@ package database
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -131,7 +135,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 		t.Fatal("domain E2E requires a fixture frontend port, Node and Chrome executables")
 	}
 	origin := "http://127.0.0.1:" + frontendPort
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
@@ -193,7 +197,7 @@ func TestFullStackDomainDisposable(t *testing.T) {
 	settler.Register(router, membership)
 	merges.WithSettler(settler).Register(router, membership)
 	activity.NewService(pool, repositories, logger).Register(router, membership)
-	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).WithNotifications(notifications).Register(router)
+	webhook.NewHandler(pool, []byte(strings.Repeat("w", 32)), logger).WithNotifications(notifications).WithSettler(settler).Register(router)
 	server := httptest.NewServer(router)
 	defer server.Close()
 	// Loopback-only fixture hook. A workspace can no longer be created without GitHub, so this restores the
@@ -222,6 +226,21 @@ func TestFullStackDomainDisposable(t *testing.T) {
 			refs.mu.Lock()
 			refs.refs["acme/api/"+r.URL.Query().Get("branch")] = mergeSHA
 			refs.mu.Unlock()
+			// GitHub reports the push with a signed event. Its time has whole seconds, so this one is after every merge.
+			body := fmt.Sprintf(`{"ref":"refs/heads/%s","after":"%s","deleted":false,"commits":[{"distinct":true}],"installation":{"id":11},"repository":{"id":101,"pushed_at":%d}}`,
+				r.URL.Query().Get("branch"), mergeSHA, time.Now().Add(time.Second).Unix())
+			mac := hmac.New(sha256.New, []byte(strings.Repeat("w", 32)))
+			mac.Write([]byte(body))
+			event := httptest.NewRequest(http.MethodPost, "/api/v1/webhooks/github", strings.NewReader(body))
+			event.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+			event.Header.Set("X-GitHub-Event", "push")
+			event.Header.Set("X-GitHub-Delivery", uuid.NewString())
+			answer := httptest.NewRecorder()
+			router.ServeHTTP(answer, event)
+			if answer.Code != http.StatusAccepted {
+				http.Error(w, "fixture failed", http.StatusInternalServerError)
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}

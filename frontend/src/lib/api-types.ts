@@ -388,7 +388,7 @@ export interface paths {
         put?: never;
         /**
          * Check CI of merged tasks and first commits of branches
-         * @description Reads due CI results of merge commits with the caller's GitHub access and moves the tasks that are finished. Reads at most five commits per request, and each commit at most every 25 seconds. Also looks for the first commit of at most five branches, each at most every 25 seconds, or every 5 minutes once the branch is older than a day, and then moves their tasks from To do to In progress. Needs a role that can change tasks. Repositories without push access are skipped.
+         * @description Reads due CI results of merge commits with the caller's GitHub access and moves the tasks that are finished. Reads at most five commits per request, and each commit at most every 25 seconds. Also looks for the first commit of at most five branches, each at most every 25 seconds, or every 5 minutes once the branch is older than a day, and then moves their tasks from To do to In progress. Within the same limit, it looks for new commits of a branch whose pull request was merged in the last 14 days, and for the merge of new commits that are already known, each at most every 15 minutes. New commits move the task from Merged or Completed back to In progress once per merge. Needs a role that can change tasks. Repositories without push access are skipped.
          */
         post: operations["checkMergedTasks"];
         delete?: never;
@@ -1216,6 +1216,8 @@ export interface components {
             remote_sha: string | null;
             /** @description Whether GitHub reported a commit that the base branch does not have. An open page looks for the first one, so false can mean that nobody has looked yet. It stays true afterwards. */
             has_commits: boolean;
+            /** @description Whether commits were pushed after the pull request in pull_request was merged. It stays true until another pull request is open or merged or the branch is deleted, also if the commits were removed or reached the base without a pull request. */
+            has_new_commits: boolean;
             /** @description When Refline found that the base branch has all commits of the branch without a merged pull request. Null otherwise, and again after new commits. An open pull request takes precedence. */
             merged_at: string | null;
             html_url: string | null;

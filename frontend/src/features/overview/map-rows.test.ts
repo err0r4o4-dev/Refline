@@ -88,6 +88,11 @@ it('ends the line of a merge without a pull request and leaves it out of Open on
   expect(map([{...direct,pull_request:pull('open')}],'open').rows).toMatchObject([{end:null}]);
 });
 
+it('continues the line of a merged branch with new commits and keeps it in Open only',()=>{
+  const reopened=branch({pull_request:pull('merged','2026-12-10T12:00:00Z'),has_new_commits:true});
+  for(const scope of ['recent','open'] as const)expect(map([reopened],scope).rows).toMatchObject([{end:null,state:{tone:'open',key:'branchState.newCommits'}}]);
+});
+
 it('does not count finished branches toward the limit of Open only',()=>{
   const finished=Array.from({length:12},(_,index)=>branch({id:`finished-${index}`,task_archived:true,created_at:'2026-12-24T12:00:00Z'}));
   expect(map([...finished,branch()],'open')).toMatchObject({more:0,rows:[{branch:{id:'branch'}}]});

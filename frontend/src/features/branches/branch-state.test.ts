@@ -1,5 +1,5 @@
 import { describe,expect,it } from 'vitest';
-import { awaitsGitHub,branchGroup,branchState,branchSteps,isLive,joinBranches,mainBranch } from './branch-state';
+import { awaitsGitHub,branchGroup,branchState,branchStateForTask,branchSteps,hasLanded,isLive,isMerged,isUnfinished,joinBranches,mainBranch } from './branch-state';
 import type { Repository } from '../auth/api';
 import type { BranchOperation } from './branch-operation';
 
@@ -45,7 +45,28 @@ it('treats a merge without a pull request as merged, unless a pull request is op
 
 it('keeps asking GitHub about every branch that can still change there',()=>{
   for(const change of [{},{has_commits:true},{pull_request:pull('open')},{has_commits:true,merged_at:day(21)}] as const)expect(awaitsGitHub(branch(change),{items:[],complete:false})).toBe(true);
-  for(const change of [{task_archived:true},{deleted_at:day(21)},{status:'unknown'},{pull_request:pull('merged')}] as const)expect(awaitsGitHub(branch(change),{items:[],complete:false})).toBe(false);
+  for(const change of [{task_archived:true},{deleted_at:day(21)},{status:'unknown'}] as const)expect(awaitsGitHub(branch(change),{items:[],complete:false})).toBe(false);
+});
+
+it('asks about a merged branch for 14 days, and about its new commits until they are merged',()=>{
+  const all={items:[],complete:false},merged=branch({pull_request:pull('merged')}),now=Date.parse(day(21));
+  expect(awaitsGitHub(merged,all,now)).toBe(true);
+  expect(awaitsGitHub(merged,all,now+14*86_400_000)).toBe(false);
+  expect(awaitsGitHub({...merged,has_new_commits:true},all,now+14*86_400_000)).toBe(true);
+  expect(awaitsGitHub({...merged,deleted_at:day(21)},all,now)).toBe(false);
+});
+
+it('shows new commits after a merge as open work',()=>{
+  const reopened=branch({pull_request:pull('merged'),has_new_commits:true}),expected={tone:'open',key:'branchState.newCommits'};
+  for(const checks of [undefined,'failed','waiting'] as const)expect(branchState(reopened,checks)).toEqual(expected);
+  expect(branchGroup(reopened)).toBe('open');
+  expect(hasLanded(reopened)).toBe(false);
+  expect(isUnfinished(reopened)).toBe(true);
+  // The merge dialog and the rules for a deletion still see the merge.
+  expect(isMerged(reopened)).toBe(true);
+  const selection=joinBranches([reopened,branch({pull_request:pull('merged'),created_at:'2026-12-19T00:00:00Z'})]).get('task');
+  expect(selection?.checked).toBe(reopened.id);
+  expect(branchStateForTask(reopened,selection,{repository_id:'repo',merge_checks:'failed'},true)).toEqual(expected);
 });
 
 it('stops asking about branches of a repository that Refline cannot read',()=>{

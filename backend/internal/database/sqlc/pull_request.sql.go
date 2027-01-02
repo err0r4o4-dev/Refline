@@ -38,9 +38,9 @@ func (q *Queries) CloseSupersededPullRequests(ctx context.Context, arg CloseSupe
 }
 
 const currentPullRequests = `-- name: CurrentPullRequests :many
-SELECT DISTINCT ON (branch_id) id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending FROM pull_requests
+SELECT DISTINCT ON (branch_id) id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending, new_work_at FROM pull_requests
 WHERE workspace_id = $1 AND branch_id = ANY($2::uuid[])
-ORDER BY branch_id, (state = 'open') DESC, (state = 'merged') DESC, number DESC
+ORDER BY branch_id, (state = 'open') DESC, merged_at DESC NULLS LAST, number DESC
 `
 
 type CurrentPullRequestsParams struct {
@@ -48,7 +48,7 @@ type CurrentPullRequestsParams struct {
 	BranchIds   []uuid.UUID
 }
 
-// An open one, else a merged one, else the newest. A later pull request that was closed does not undo a merge.
+// An open one, else the last merged one, else the newest. A later pull request that was closed does not undo a merge.
 func (q *Queries) CurrentPullRequests(ctx context.Context, arg CurrentPullRequestsParams) ([]PullRequest, error) {
 	rows, err := q.db.Query(ctx, currentPullRequests, arg.WorkspaceID, arg.BranchIds)
 	if err != nil {
@@ -75,6 +75,7 @@ func (q *Queries) CurrentPullRequests(ctx context.Context, arg CurrentPullReques
 			&i.MergeChecks,
 			&i.MergeChecksAt,
 			&i.MergeMovePending,
+			&i.NewWorkAt,
 		); err != nil {
 			return nil, err
 		}
@@ -178,7 +179,7 @@ func (q *Queries) GetBranchActionByKey(ctx context.Context, arg GetBranchActionB
 }
 
 const getPullRequest = `-- name: GetPullRequest :one
-SELECT id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending FROM pull_requests WHERE workspace_id = $1 AND id = $2
+SELECT id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending, new_work_at FROM pull_requests WHERE workspace_id = $1 AND id = $2
 `
 
 type GetPullRequestParams struct {
@@ -206,12 +207,13 @@ func (q *Queries) GetPullRequest(ctx context.Context, arg GetPullRequestParams) 
 		&i.MergeChecks,
 		&i.MergeChecksAt,
 		&i.MergeMovePending,
+		&i.NewWorkAt,
 	)
 	return i, err
 }
 
 const getPullRequestByNumber = `-- name: GetPullRequestByNumber :one
-SELECT id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND number = $3
+SELECT id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending, new_work_at FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND number = $3
 `
 
 type GetPullRequestByNumberParams struct {
@@ -240,6 +242,7 @@ func (q *Queries) GetPullRequestByNumber(ctx context.Context, arg GetPullRequest
 		&i.MergeChecks,
 		&i.MergeChecksAt,
 		&i.MergeMovePending,
+		&i.NewWorkAt,
 	)
 	return i, err
 }
@@ -293,7 +296,7 @@ func (q *Queries) LatestBranchAction(ctx context.Context, arg LatestBranchAction
 }
 
 const lockBranchesForPullRequest = `-- name: LockBranchesForPullRequest :many
-SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at, b.deleted_sha, b.restoring, b.has_commits, b.commits_checked_at, b.merged_at, b.work_sha FROM branches b
+SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at, b.deleted_sha, b.restoring, b.has_commits, b.commits_checked_at, b.merged_at, b.work_sha, b.reopen_pending FROM branches b
 JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id
 JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
 WHERE i.github_installation_id = $1 AND r.github_repo_id = $2
@@ -348,6 +351,7 @@ func (q *Queries) LockBranchesForPullRequest(ctx context.Context, arg LockBranch
 			&i.CommitsCheckedAt,
 			&i.MergedAt,
 			&i.WorkSha,
+			&i.ReopenPending,
 		); err != nil {
 			return nil, err
 		}
@@ -357,6 +361,103 @@ func (q *Queries) LockBranchesForPullRequest(ctx context.Context, arg LockBranch
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockBranchesForPush = `-- name: LockBranchesForPush :many
+SELECT b.id, b.workspace_id, b.task_id, b.repository_id, b.base_branch, b.base_sha, b.branch_name, b.idempotency_key, b.request_fingerprint, b.status, b.created_by, b.attempted_at, b.remote_sha, b.error_code, b.created_at, b.updated_at, b.deleted_at, b.deleted_sha, b.restoring, b.has_commits, b.commits_checked_at, b.merged_at, b.work_sha, b.reopen_pending FROM branches b
+JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id AND t.archived_at IS NULL
+JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id
+JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
+WHERE i.github_installation_id = $1 AND r.github_repo_id = $2
+AND i.state = 'active' AND r.state = 'active' AND b.branch_name = $3 AND b.status = 'created' AND b.deleted_at IS NULL
+ORDER BY b.id FOR UPDATE OF b
+`
+
+type LockBranchesForPushParams struct {
+	GithubInstallationID int64
+	GithubRepoID         int64
+	BranchName           string
+}
+
+// An archived task is left out, so that the check of an open page decides after its restore.
+func (q *Queries) LockBranchesForPush(ctx context.Context, arg LockBranchesForPushParams) ([]Branch, error) {
+	rows, err := q.db.Query(ctx, lockBranchesForPush, arg.GithubInstallationID, arg.GithubRepoID, arg.BranchName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Branch
+	for rows.Next() {
+		var i Branch
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.TaskID,
+			&i.RepositoryID,
+			&i.BaseBranch,
+			&i.BaseSha,
+			&i.BranchName,
+			&i.IdempotencyKey,
+			&i.RequestFingerprint,
+			&i.Status,
+			&i.CreatedBy,
+			&i.AttemptedAt,
+			&i.RemoteSha,
+			&i.ErrorCode,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.DeletedSha,
+			&i.Restoring,
+			&i.HasCommits,
+			&i.CommitsCheckedAt,
+			&i.MergedAt,
+			&i.WorkSha,
+			&i.ReopenPending,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const newestMerge = `-- name: NewestMerge :one
+SELECT id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending, new_work_at FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND state = 'merged'
+ORDER BY merged_at DESC, number DESC LIMIT 1
+`
+
+type NewestMergeParams struct {
+	WorkspaceID uuid.UUID
+	BranchID    uuid.UUID
+}
+
+func (q *Queries) NewestMerge(ctx context.Context, arg NewestMergeParams) (PullRequest, error) {
+	row := q.db.QueryRow(ctx, newestMerge, arg.WorkspaceID, arg.BranchID)
+	var i PullRequest
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.BranchID,
+		&i.RepositoryID,
+		&i.Number,
+		&i.State,
+		&i.HeadSha,
+		&i.MergeSha,
+		&i.MergedAt,
+		&i.MergedBy,
+		&i.ProviderUpdatedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MergeChecks,
+		&i.MergeChecksAt,
+		&i.MergeMovePending,
+		&i.NewWorkAt,
+	)
+	return i, err
 }
 
 const reserveBranchAction = `-- name: ReserveBranchAction :one
@@ -487,7 +588,7 @@ ON CONFLICT (repository_id, number) DO UPDATE SET state = excluded.state, head_s
     merge_checks = excluded.merge_checks, merge_move_pending = excluded.merge_move_pending, updated_at = now()
 WHERE pull_requests.branch_id = excluded.branch_id AND pull_requests.state <> 'merged'
 AND (excluded.state = 'merged' OR excluded.provider_updated_at >= pull_requests.provider_updated_at)
-RETURNING id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending
+RETURNING id, workspace_id, branch_id, repository_id, number, state, head_sha, merge_sha, merged_at, merged_by, provider_updated_at, created_at, updated_at, merge_checks, merge_checks_at, merge_move_pending, new_work_at
 `
 
 type UpsertPullRequestParams struct {
@@ -538,6 +639,7 @@ func (q *Queries) UpsertPullRequest(ctx context.Context, arg UpsertPullRequestPa
 		&i.MergeChecks,
 		&i.MergeChecksAt,
 		&i.MergeMovePending,
+		&i.NewWorkAt,
 	)
 	return i, err
 }

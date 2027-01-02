@@ -370,16 +370,29 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     await login('browserdev');
     await navigate(`${workspace}/board`);await openTask(title);
   }
-  // Commits that were pushed after the merge get their own pull request.
+  // Commits that were pushed after the merge move the task back and get their own pull request.
   async function mergeAgain(title) {
     const response=await fetch(`${fixtureOrigin}/push?branch=fix/REF-002.2-browser`,{method:'POST',signal:AbortSignal.timeout(5000)});
     assert.equal(response.status,204);
     const notice="document.querySelector('.unmerged-commits')";
     for(const [name,width,height,mobile] of layouts)for(const locale of ['en','th']) {
       await size(width,height,mobile);await setLocale(locale);
+      const state=locale==='en'?'New commits':'มี commit ใหม่';
+      for(const [page,text] of [['branches',state],['overview',state],['activity',locale==='en'?'back to In progress after new commits':'กลับไปยังกำลังดำเนินการหลังมี commit ใหม่']]) {
+        await navigate(`${workspace}/${page}`);
+        await waitFor(`document.querySelector('main')?.innerText.includes(${JSON.stringify(text)})`);
+        for(const theme of ['light','dark']) {
+          await setTheme(theme);await delay(250);
+          assert.ok(await evaluate(fits),`${name} ${locale} ${theme}: ${page} with new commits overflows`);
+          await shot(`reopened-${page}-${name}-${locale}-${theme}`);
+        }
+      }
       await navigate(`${workspace}/board`);
-      if(mobile)await evaluate("[...document.querySelectorAll('.status-tabs button')].at(-1).click();true");
+      if(mobile)await evaluate("[...document.querySelectorAll('.status-tabs button')][1].click();true");
+      await waitFor(`${titleButton(title)}?.closest('.task-card')?.querySelector('.branch-state')?.innerText===${JSON.stringify(state)}`);
+      await delay(250);await shot(`reopened-board-${name}-${locale}`);
       await openTask(title);
+      await waitFor(`document.querySelector('[aria-label="${locale==='en'?'Task status':'สถานะงาน'}"]')?.value==='in_progress'`);
       await waitFor(`!!${notice}?.innerText.includes(${JSON.stringify(locale==='en'?'1 new commit has not been merged.':'มี commit ใหม่ 1 รายการที่ยังไม่ได้ merge')})`);
       for(const theme of ['light','dark']) {
         await setTheme(theme);await evaluate(`(${notice}.scrollIntoView({block:'center'}),true)`);await delay(250);
@@ -411,6 +424,12 @@ export async function runDomainBrowser({origin,profile,workspaceId,repositoryId,
     assert.equal(pullPosts.length,posts+2);
     await press('Escape',27);
     await waitFor(`!${openDialog}&&!${notice}`);
+    // The second merge finishes the task like the first one.
+    await waitFor(`${detailStatus}==='merged'`);
+    await ci('passed');
+    for(let i=0;i<45&&await evaluate(detailStatus)!=='done';i++)await delay(1000);
+    assert.equal(await evaluate(detailStatus),'done','CI of the second merge must finish the task again');
+    await ci('running');
   }
   // The merged branch is deleted from its card, after every refusal to do so by accident.
   async function deleteBranch(title) {

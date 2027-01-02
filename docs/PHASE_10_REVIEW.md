@@ -331,7 +331,7 @@ Two older assertions changed on purpose. They expected no commits in the view of
 - The card reads new commits when it loads and while it follows CI. A push after that shows after a reload.
 - The merge view of a merged branch needs one more GitHub request, and two more when the branch has moved.
 - After a squash or rebase, GitHub also lists the old commits in the new pull request, and they can cause conflicts.
-- A push alone does not move the task. A task in Merged can still move to Done until the new pull request is open, and a task in Done stays there.
+- Ended on 2027-01-02: a push alone did not move the task. It now moves back to In progress, see the [design](superpowers/specs/2027-01-02-reopen-after-merge-design.md).
 - Not checked on the real GitHub, and not reviewed independently.
 
 ## Step 5: Discord and Slack notifications (2026-12-24)

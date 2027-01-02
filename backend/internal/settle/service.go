@@ -1,5 +1,5 @@
 // Package settle moves tasks to In progress after the first commit of a branch, to Merged after a merge and to Done
-// after CI of the merge commit has passed.
+// after CI of the merge commit has passed. New commits after the merge move them back to In progress.
 package settle
 
 import (
@@ -52,7 +52,7 @@ func (s *Service) WithAppTokens(tokens TokenSource) *Service {
 	return s
 }
 
-// Moves applies merges that are stored but not yet applied to their task. One failure does not stop the others.
+// Moves applies merges, and new commits after them, that are stored but not yet applied to their task. One failure does not stop the others.
 func (s *Service) Moves(ctx context.Context) error {
 	_, err := s.moves(ctx, pgtype.UUID{})
 	return err
@@ -78,7 +78,7 @@ type step struct{ changed, merged bool }
 
 // evaluate moves the task as far as its stored merges allow and reports whether anything changed. Callers may repeat it.
 // The optional first step runs in the same transaction, so a stored result is never left without its move.
-// Other writers lock a branch before its pull requests, so this must not run in their transaction.
+// Writers of a pull request hold the lock of its branch and never wait for the workspace, so this must not run in their transaction.
 func (s *Service) evaluate(ctx context.Context, workspace, id uuid.UUID, first func(*sqlc.Queries) (step, error)) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -97,8 +97,20 @@ func (s *Service) evaluate(ctx context.Context, workspace, id uuid.UUID, first f
 			return false, err
 		}
 	}
-	// Clear first: a merge that is stored after this statement keeps its mark and is applied by the next run.
+	// The first step skips a locked branch. From here on, nobody can store a merge until the move is done.
+	key := sqlc.LockTaskBranchesParams{WorkspaceID: workspace, TaskID: id}
+	if err := q.LockTaskBranches(ctx, key); err != nil {
+		return false, err
+	}
+	unseen, err := q.HasUnseenWork(ctx, sqlc.HasUnseenWorkParams(key))
+	if err != nil {
+		return false, err
+	}
 	marked, err := q.ClearMergeMoves(ctx, sqlc.ClearMergeMovesParams{WorkspaceID: workspace, TaskID: id})
+	if err != nil {
+		return false, err
+	}
+	reopened, err := q.ClearReopen(ctx, sqlc.ClearReopenParams{WorkspaceID: workspace, TaskID: id})
 	if err != nil {
 		return false, err
 	}
@@ -115,10 +127,24 @@ func (s *Service) evaluate(ctx context.Context, workspace, id uuid.UUID, first f
 		finished = finished && (!merge.MergeChecks.Valid || merge.MergeChecks.String == "passed")
 	}
 	moved := false
-	if (marked > 0 || done.merged) && merged {
-		if moved, err = task.MoveBySystem(ctx, q, workspace, id, []string{"todo", "in_progress"}, "merged"); err != nil {
+	// A merge that followed the new commits at once still takes the task through Merged, so that it waits for its own CI.
+	var from []string
+	if reopened > 0 && (!merged || marked > 0) {
+		from = []string{"merged", "done"}
+	} else if unseen {
+		from = []string{"done"}
+	}
+	if len(from) > 0 {
+		if moved, err = task.MoveBySystem(ctx, q, workspace, id, from, "in_progress"); err != nil {
 			return false, err
 		}
+	}
+	if (marked > 0 || done.merged) && merged {
+		landed, err := task.MoveBySystem(ctx, q, workspace, id, []string{"todo", "in_progress"}, "merged")
+		if err != nil {
+			return false, err
+		}
+		moved = moved || landed
 	}
 	if merged && finished && passed {
 		completed, err := task.MoveBySystem(ctx, q, workspace, id, []string{"merged"}, "done")

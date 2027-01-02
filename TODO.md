@@ -346,6 +346,15 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
 - [ ] Merge a branch again after new commits (extends R13). See the [evidence](docs/PHASE_10_REVIEW.md#merging-a-branch-again-2026-12-26)
   - [x] The card shows commits pushed after a merge, and the dialog opens and merges another pull request
   - [ ] Merge one branch twice live
+- [ ] New commits after a merge move the task back to In progress (extends R13, R15 and R18). See the [design](docs/superpowers/specs/2027-01-02-reopen-after-merge-design.md) and the [plan](docs/superpowers/plans/2027-01-02-reopen-after-merge.md)
+  - [x] Approve the design, including its proposed items (approved by the user on 2027-01-02)
+  - [x] Migration 00028, API and frontend in English and Thai, with the local gates, foundation smoke and domain E2E (2027-01-02)
+  - [x] Independent review (2027-01-02): no critical finding. Two important and the minor findings were fixed, except those below
+  - [ ] Independent review of the lock order in `internal/settle`, which changed after that review
+  - [ ] Left from the review: ask less often when only merged branches wait, and tests for one repository in two workspaces and for a real deletion and restore
+  - [ ] Release in the order migration 00028, API, frontend
+  - [ ] Subscribe the GitHub App to `Push` events
+  - [ ] Push to a merged branch on GitHub and see the change live
 - [ ] Support Markdown and checklists in the task description, with sanitized output to prevent XSS (extends R05)
 - [ ] Import GitHub Issues as tasks, limited to a one-way, one-time import of the issues a member selects. Link each task to its issue and prevent duplicates. Two-way sync is out of scope. Needs the GitHub App permission Issues read, approved by every installation owner
 

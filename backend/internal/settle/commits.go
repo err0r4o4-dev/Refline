@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"refline/backend/internal/activity"
 	"refline/backend/internal/apperr"
 	"refline/backend/internal/auth"
@@ -39,6 +40,9 @@ type CommitsProvider interface {
 type Branches interface {
 	FindMerge(ctx context.Context, actor, branch uuid.UUID) (bool, error)
 	RecordGone(ctx context.Context, actor, branch uuid.UUID) (bool, error)
+	// NewWork reports whether a branch has the first commits that were pushed after the merge with this number. It is
+	// false when they are already known or when GitHub knows a newer merge, which it records.
+	NewWork(ctx context.Context, actor, branch uuid.UUID, number int64) (bool, error)
 }
 
 // WithCommits lets an open page look for commits, merges and deletions of branches. Without it, branches never show them.
@@ -97,7 +101,7 @@ func unread(ctx context.Context, err error) bool {
 }
 
 // observe compares the branches that are due with their base, with the actor's own token. It finds the first commit, a
-// merge without a pull request and a deletion on GitHub.
+// merge without a pull request and a deletion on GitHub. Of a merged branch, it finds only new commits and their merge.
 func (s *Service) observe(ctx context.Context, actor, workspace uuid.UUID) (bool, error) {
 	if s.commits == nil {
 		return false, nil
@@ -144,6 +148,10 @@ func (s *Service) observe(ctx context.Context, actor, workspace uuid.UUID) (bool
 		var group sync.WaitGroup
 		for i, row := range claimed {
 			group.Go(func() {
+				if row.MergedNumber > 0 {
+					stored[i], failures[i] = s.recheck(ctx, reading, actor, workspace, row)
+					return
+				}
 				stored[i], failures[i] = s.apply(ctx, reading, actor, workspace, target, row, s.compare(reading, target, row))
 			})
 		}
@@ -160,7 +168,11 @@ func (s *Service) apply(ctx, reading context.Context, actor, workspace uuid.UUID
 	}
 	if result.ahead {
 		if !row.HasCommits || row.MergedAt.Valid {
-			return s.start(ctx, workspace, row.TaskID, row.ID, result.head)
+			from := []string{"todo"}
+			if row.MergedAt.Valid {
+				from = []string{"merged", "done"}
+			}
+			return s.start(ctx, workspace, row.TaskID, row.ID, result.head, from)
 		}
 		if result.head == row.WorkSha.String {
 			return false, nil
@@ -247,9 +259,26 @@ func (s *Service) merge(ctx context.Context, workspace uuid.UUID, row sqlc.Claim
 	return changed, recorded && err == nil, err
 }
 
-// start records the first commit of a branch, or new commits after a merge without a pull request, and moves its task out
-// of To do. Because this happens once, a person who moves the task back is not overruled.
-func (s *Service) start(ctx context.Context, workspace, taskID, branch uuid.UUID, work string) (bool, error) {
+// recheck looks for commits that were pushed after the merge of a pull request and moves the task back once. Afterwards it
+// looks for their merge.
+func (s *Service) recheck(ctx, reading context.Context, actor, workspace uuid.UUID, row sqlc.ClaimDueBranchesRow) (bool, error) {
+	found, err := s.branches.NewWork(reading, actor, row.ID, row.MergedNumber)
+	if err != nil {
+		return false, s.unanswered(reading, row.ID, err)
+	}
+	if !found {
+		// The search can have stored a newer merge. Without one, the task stays where a person put it.
+		return s.moves(ctx, pgtype.UUID{Bytes: workspace, Valid: true})
+	}
+	return s.evaluate(ctx, workspace, row.TaskID, func(q *sqlc.Queries) (step, error) {
+		marked, err := q.MarkNewWork(ctx, sqlc.MarkNewWorkParams{WorkspaceID: workspace, BranchID: row.ID, Number: row.MergedNumber})
+		return step{changed: marked > 0}, err
+	})
+}
+
+// start records the first commit of a branch, or new commits after a merge without a pull request, and moves its task to
+// In progress if it has one of the given statuses. Because this happens once, a person who moves the task back is not overruled.
+func (s *Service) start(ctx context.Context, workspace, taskID, branch uuid.UUID, work string, from []string) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -265,7 +294,7 @@ func (s *Service) start(ctx context.Context, workspace, taskID, branch uuid.UUID
 	if err != nil || marked == 0 {
 		return false, err
 	}
-	if _, err := task.MoveBySystem(ctx, q, workspace, taskID, []string{"todo"}, "in_progress"); err != nil {
+	if _, err := task.MoveBySystem(ctx, q, workspace, taskID, from, "in_progress"); err != nil {
 		return false, err
 	}
 	return true, tx.Commit(ctx)

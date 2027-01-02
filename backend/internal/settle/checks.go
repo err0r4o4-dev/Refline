@@ -34,6 +34,10 @@ func storedState(state string, age time.Duration) string {
 func (s *Service) store(ctx context.Context, item merge, state string) (bool, error) {
 	params := sqlc.StoreMergeChecksParams{ID: item.id, ReadAt: item.readAt, MergeChecks: storedState(state, item.readAt.Sub(item.mergedAt))}
 	return s.evaluate(ctx, item.workspace, item.task, func(q *sqlc.Queries) (step, error) {
+		// Like every writer of a pull request, this locks the branch first.
+		if err := q.LockTaskBranches(ctx, sqlc.LockTaskBranchesParams{WorkspaceID: item.workspace, TaskID: item.task}); err != nil {
+			return step{}, err
+		}
 		changed, err := q.StoreMergeChecks(ctx, params)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return step{}, nil

@@ -318,10 +318,14 @@ func MoveBySystem(ctx context.Context, q *sqlc.Queries, workspace, id uuid.UUID,
 	if err != nil {
 		return false, err
 	}
+	action := systemMoves[to]
+	if to == "in_progress" && row.Status != "todo" {
+		action = "task.reopened"
+	}
 	if row, err = q.MoveTaskStatus(ctx, sqlc.MoveTaskStatusParams{WorkspaceID: workspace, ID: id, Status: to, Position: pos}); err != nil {
 		return false, err
 	}
-	return true, record(ctx, q, uuid.Nil, row, systemMoves[to])
+	return true, record(ctx, q, uuid.Nil, row, action)
 }
 
 func (s *Service) Create(ctx context.Context, actor, workspace uuid.UUID, input CreateInput) (Task, error) {

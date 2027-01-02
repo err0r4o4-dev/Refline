@@ -13,7 +13,7 @@ import { usePages } from '@/lib/use-pages';
 import { api,type Member,type Repository } from '../auth/api';
 import { formatTimestamp } from '../tasks/task-model';
 import { isSafeName } from './branch-name';
-import { branchGroup,branchState,branchSteps,byNewest,isMerged,mergedAt,type BranchStep } from './branch-state';
+import { branchGroup,branchState,branchSteps,byNewest,hasLanded,isMerged,isUnfinished,mergedAt,type BranchStep } from './branch-state';
 import { BranchGlyph } from './branch-drawing';
 import { githubURL } from './github-url';
 import { MergedChecks } from './merged-checks';
@@ -46,8 +46,8 @@ export function BranchMainActions({branch,canWrite,onMerge,compact=false}:{branc
   const [notice,setNotice]=useState('');
   const [copyFailed,setCopyFailed]=useState(false);
   const link=githubLink(branch);
-  // A merged branch is finished, so there is nothing left to check out.
-  const command=isMerged(branch)?null:switchCommand(branch);
+  // A merged branch without new commits is finished, so there is nothing left to check out.
+  const command=hasLanded(branch)?null:switchCommand(branch);
   async function copy(){
     if(!command)return;
     try{await navigator.clipboard.writeText(command);setCopyFailed(false);setNotice(t('branchOp.switchCopied'));}
@@ -74,11 +74,10 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
   const canRestore=!!onRestore&&canWrite&&restorable(branch);
   const context=repository??link?.pathname.split('/').slice(1,3).join('/')??t('repo.unavailable');
   const pull=branch.pull_request;
-  const merged=isMerged(branch);
   // CI and new commits after a merge are known only through its pull request.
   const showChecks=pull?.state==='merged'&&!!userId;
-  // A merged branch is finished, so there is nothing left to check out.
-  const command=merged?null:switchCommand(branch);
+  // A merged branch without new commits is finished, so there is nothing left to check out.
+  const command=hasLanded(branch)?null:switchCommand(branch);
   const pullLink=githubURL(pull?.html_url);
   const pullLabel=pull&&`#${pull.number} ${t(pullKeys[pull.state])}`;
   const pullTone=pull?.state==='merged'?'merged':pull?.state==='open'?'open':undefined;
@@ -111,7 +110,7 @@ export function BranchOperationCard({branch,repository,creator,userId,canWrite=f
   </div>;
   return <article className="branch-operation" data-list-row={taskHref?true:undefined} aria-label={steps.length?branch.branch_name:undefined}>
     {taskHref&&<>
-      <BranchGlyph tone={glyphTone} shape={merged&&!branch.deleted_at?'back':branch.status==='created'&&!branch.deleted_at?'out':'gone'}/>
+      <BranchGlyph tone={glyphTone} shape={hasLanded(branch)&&!branch.deleted_at?'back':branch.status==='created'&&!branch.deleted_at?'out':'gone'}/>
       <code className="branch-row-name" title={t('branchOp.meta',{context,base:branch.base_branch})}>{branch.branch_name}</code>
       <Link className="branch-row-task" href={taskHref}>{t('branchOp.openTask')}</Link>
       <span className="branch-row-state" data-tone={glyphTone}>{branch.status==='created'&&!branch.deleted_at
@@ -152,7 +151,7 @@ export function BranchOperations({path,taskHref,queryKey,workspaceId,userId,repo
       mergedBy={members.items.find(item=>item.user.id===branch.pull_request?.merged_by)?.user.username}
       taskHref={taskHref?.(branch.task_id)} userId={taskHref?undefined:userId} repository={repo?`${repo.owner_name}/${repo.repo_name}`:undefined}
       creator={creator} canWrite={canWrite} isProtected={protectedNames?.includes(branch.branch_name)}
-      onMerge={onMerge&&(()=>onMerge(branch,list.items.filter(item=>item.id!==branch.id&&mergeable(item)).length))}
+      onMerge={onMerge&&(()=>onMerge(branch,list.items.filter(item=>item.id!==branch.id&&isUnfinished(item)).length))}
       onDelete={onDelete&&(()=>onDelete(branch,branch.created_by===userId?undefined:member??(members.isSuccess&&!members.hasNextPage?creator:undefined)))}
       onRestore={onRestore&&(()=>onRestore(branch))}
       onRefresh={async()=>{await api<BranchOperation>(`branches/${branch.id}`);await list.refetch();}}/>;

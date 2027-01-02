@@ -6,27 +6,71 @@ SELECT p.task_id, p.merge_checks::text AS merge_checks FROM (
     JOIN branches b ON b.workspace_id = t.workspace_id AND b.task_id = t.id AND b.repository_id = t.repository_id
     JOIN pull_requests r ON r.workspace_id = b.workspace_id AND r.branch_id = b.id
     WHERE t.workspace_id = sqlc.arg(workspace_id) AND t.id = ANY(sqlc.arg(task_ids)::uuid[])
-    ORDER BY b.id, (r.state = 'open') DESC, (r.state = 'merged') DESC, r.number DESC
+    ORDER BY b.id, (r.state = 'open') DESC, r.merged_at DESC NULLS LAST, r.number DESC
 ) p WHERE p.merge_checks IS NOT NULL;
 
 -- name: PendingMergeMoves :many
-SELECT DISTINCT p.workspace_id, b.task_id FROM pull_requests p
+-- Tasks with a merge, or with new commits after one, that is stored but not yet applied.
+SELECT p.workspace_id, b.task_id FROM pull_requests p
 JOIN branches b ON b.workspace_id = p.workspace_id AND b.id = p.branch_id
 JOIN workspaces w ON w.id = p.workspace_id AND w.archived_at IS NULL
-WHERE p.merge_move_pending AND (sqlc.narg(workspace_id)::uuid IS NULL OR p.workspace_id = sqlc.narg(workspace_id)::uuid) LIMIT 8;
+WHERE p.merge_move_pending AND (sqlc.narg(workspace_id)::uuid IS NULL OR p.workspace_id = sqlc.narg(workspace_id)::uuid)
+UNION
+SELECT b.workspace_id, b.task_id FROM branches b
+JOIN workspaces w ON w.id = b.workspace_id AND w.archived_at IS NULL
+WHERE b.reopen_pending AND (sqlc.narg(workspace_id)::uuid IS NULL OR b.workspace_id = sqlc.narg(workspace_id)::uuid)
+LIMIT 8;
+
+-- name: LockTaskBranches :exec
+-- Every writer of a pull request locks its branch first. With this lock, the next statements see the same merges.
+SELECT id FROM branches WHERE workspace_id = sqlc.arg(workspace_id) AND task_id = sqlc.arg(task_id) ORDER BY id FOR UPDATE;
+
+-- name: HasUnseenWork :one
+-- Reports whether a merge that is not yet applied followed another merge of its branch whose new commits nobody reported.
+SELECT EXISTS (
+    SELECT 1 FROM branches b JOIN LATERAL (
+        SELECT p.number, p.merged_at, p.new_work_at FROM pull_requests p WHERE p.workspace_id = b.workspace_id AND p.branch_id = b.id
+        AND p.state = 'merged' AND NOT p.merge_move_pending ORDER BY p.merged_at DESC, p.number DESC LIMIT 1
+    ) m ON m.new_work_at IS NULL
+    JOIN pull_requests n ON n.workspace_id = b.workspace_id AND n.branch_id = b.id AND n.merge_move_pending AND (n.merged_at, n.number) > (m.merged_at, m.number)
+    WHERE b.workspace_id = sqlc.arg(workspace_id) AND b.task_id = sqlc.arg(task_id)
+);
 
 -- name: ClearMergeMoves :execrows
 UPDATE pull_requests p SET merge_move_pending = false FROM branches b
 WHERE b.workspace_id = p.workspace_id AND b.id = p.branch_id AND p.merge_move_pending
 AND b.workspace_id = sqlc.arg(workspace_id) AND b.task_id = sqlc.arg(task_id);
 
+-- name: ClearReopen :execrows
+UPDATE branches SET reopen_pending = false
+WHERE workspace_id = sqlc.arg(workspace_id) AND task_id = sqlc.arg(task_id) AND reopen_pending;
+
+-- name: MarkNewWork :execrows
+-- Records the first commits after the newest merge of a branch. Skips a locked branch like MarkBranchCommits.
+-- merged_at is cleared, because the branch would otherwise still count as merged without a pull request.
+WITH free AS (
+    SELECT b.id FROM branches b WHERE b.workspace_id = sqlc.arg(workspace_id) AND b.id = sqlc.arg(branch_id)
+    AND b.deleted_at IS NULL FOR UPDATE SKIP LOCKED
+), marked AS (
+    UPDATE pull_requests p SET new_work_at = now() FROM free
+    WHERE p.branch_id = free.id AND p.number = sqlc.arg(number) AND p.state = 'merged' AND p.new_work_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM pull_requests n WHERE n.branch_id = p.branch_id AND n.state = 'merged' AND (n.merged_at, n.number) > (p.merged_at, p.number))
+    RETURNING p.branch_id
+)
+UPDATE branches b SET reopen_pending = true, merged_at = NULL FROM marked WHERE b.id = marked.branch_id;
+
+-- name: ReopenMergedBranch :execrows
+-- Records new commits after a merge without a pull request. The caller holds the branch lock.
+UPDATE branches SET merged_at = NULL, has_commits = true, work_sha = sqlc.arg(work_sha)::text, reopen_pending = true
+WHERE workspace_id = sqlc.arg(workspace_id) AND id = sqlc.arg(id) AND merged_at IS NOT NULL AND deleted_at IS NULL;
+
 -- name: ListTaskMerges :many
 -- The current pull request of every branch that counts for the task: an open one, else a merged one, else the newest. A deleted branch counts only if it was merged.
--- A branch can also be merged without a pull request, unless one is open.
-SELECT b.id, (p.state IS NOT DISTINCT FROM 'merged' OR (b.merged_at IS NOT NULL AND p.state IS DISTINCT FROM 'open'))::boolean AS merged, p.merge_checks FROM branches b
+-- A branch can also be merged without a pull request, unless one is open. New commits end a merge, unless they were deleted.
+SELECT b.id, ((p.state IS NOT DISTINCT FROM 'merged' AND (p.new_work_at IS NULL OR b.deleted_at IS NOT NULL)) OR (b.merged_at IS NOT NULL AND p.state IS DISTINCT FROM 'open'))::boolean AS merged, p.merge_checks FROM branches b
 LEFT JOIN LATERAL (
-    SELECT r.state, r.merge_checks FROM pull_requests r WHERE r.workspace_id = b.workspace_id AND r.branch_id = b.id
-    ORDER BY (r.state = 'open') DESC, (r.state = 'merged') DESC, r.number DESC LIMIT 1
+    SELECT r.state, r.merge_checks, r.new_work_at FROM pull_requests r WHERE r.workspace_id = b.workspace_id AND r.branch_id = b.id
+    ORDER BY (r.state = 'open') DESC, r.merged_at DESC NULLS LAST, r.number DESC LIMIT 1
 ) p ON true
 WHERE b.workspace_id = sqlc.arg(workspace_id) AND b.task_id = sqlc.arg(task_id) AND b.status = 'created'
 AND (b.deleted_at IS NULL OR p.state = 'merged' OR b.merged_at IS NOT NULL);
@@ -73,28 +117,42 @@ UPDATE pull_requests p SET merge_checks_at = now() FROM (
 RETURNING p.id, due.task_id, p.merge_sha::text AS merge_sha, p.merged_at, p.merge_checks_at::timestamptz AS read_at;
 
 -- name: DueCommitRepositories :many
--- Repositories with a branch that is due for another comparison with its base, the longest wait first. The conditions match ClaimDueBranches.
+-- Repositories with a branch that is due for another comparison with its base, the longest wait first. A merged branch is
+-- due less often, to find new commits and then their merge when the event was lost. Only the search for new commits ends
+-- after 14 days. The conditions match ClaimDueBranches.
 SELECT b.repository_id FROM branches b
 JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id AND t.archived_at IS NULL
 JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id AND r.state = 'active'
+LEFT JOIN LATERAL (
+    SELECT p.number, p.merged_at, p.new_work_at FROM pull_requests p WHERE p.workspace_id = b.workspace_id AND p.branch_id = b.id
+    AND p.state = 'merged' ORDER BY p.merged_at DESC, p.number DESC LIMIT 1
+) m ON true
 WHERE b.workspace_id = sqlc.arg(workspace_id) AND b.status = 'created' AND b.deleted_at IS NULL
-AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = b.workspace_id AND p.branch_id = b.id AND p.state = 'merged')
-AND (b.commits_checked_at IS NULL OR b.commits_checked_at <= now() - CASE WHEN NOT b.has_commits AND b.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END)
+AND CASE WHEN m.number IS NULL
+    THEN b.commits_checked_at IS NULL OR b.commits_checked_at <= now() - CASE WHEN NOT b.has_commits AND b.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END
+    ELSE (m.new_work_at IS NOT NULL OR m.merged_at > now() - interval '14 days') AND (b.commits_checked_at IS NULL OR b.commits_checked_at <= now() - interval '15 minutes')
+END
 GROUP BY b.repository_id
-ORDER BY min(COALESCE(b.commits_checked_at, '-infinity')), b.repository_id;
+ORDER BY min(COALESCE(b.commits_checked_at, '-infinity')) FILTER (WHERE m.number IS NULL) NULLS LAST, min(COALESCE(b.commits_checked_at, '-infinity')), b.repository_id;
 
 -- name: ClaimDueBranches :many
--- The new time keeps other boards from reading the same branch.
+-- The new time keeps other boards from reading the same branch. merged_number is the newest merged pull request, or 0.
 UPDATE branches b SET commits_checked_at = now() FROM (
-    SELECT o.id FROM branches o
+    SELECT o.id, m.number FROM branches o
     JOIN tasks t ON t.workspace_id = o.workspace_id AND t.id = o.task_id AND t.archived_at IS NULL
+    LEFT JOIN LATERAL (
+        SELECT p.number, p.merged_at, p.new_work_at FROM pull_requests p WHERE p.workspace_id = o.workspace_id AND p.branch_id = o.id
+        AND p.state = 'merged' ORDER BY p.merged_at DESC, p.number DESC LIMIT 1
+    ) m ON true
     WHERE o.workspace_id = sqlc.arg(workspace_id) AND o.repository_id = sqlc.arg(repository_id)
     AND o.status = 'created' AND o.deleted_at IS NULL
-    AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = o.workspace_id AND p.branch_id = o.id AND p.state = 'merged')
-    AND (o.commits_checked_at IS NULL OR o.commits_checked_at <= now() - CASE WHEN NOT o.has_commits AND o.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END)
-    ORDER BY o.commits_checked_at NULLS FIRST, o.id LIMIT sqlc.arg(claim_limit) FOR UPDATE OF o SKIP LOCKED
+    AND CASE WHEN m.number IS NULL
+        THEN o.commits_checked_at IS NULL OR o.commits_checked_at <= now() - CASE WHEN NOT o.has_commits AND o.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END
+        ELSE (m.new_work_at IS NOT NULL OR m.merged_at > now() - interval '14 days') AND (o.commits_checked_at IS NULL OR o.commits_checked_at <= now() - interval '15 minutes')
+    END
+    ORDER BY (m.number IS NOT NULL), o.commits_checked_at NULLS FIRST, o.id LIMIT sqlc.arg(claim_limit) FOR UPDATE OF o SKIP LOCKED
 ) due WHERE b.id = due.id
-RETURNING b.id, b.task_id, b.base_branch, b.base_sha, b.branch_name, b.has_commits, b.merged_at, b.work_sha;
+RETURNING b.id, b.task_id, b.base_branch, b.base_sha, b.branch_name, b.has_commits, b.merged_at, b.work_sha, COALESCE(due.number, 0)::bigint AS merged_number;
 
 -- name: MarkBranchCommits :execrows
 -- New commits also end an earlier merge without a pull request.

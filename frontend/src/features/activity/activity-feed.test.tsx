@@ -16,7 +16,7 @@ it.each([
   ['branch.restore_failed','failure','failed'],['branch.unknown','failure','failed'],
   ['branch.pr_opened','success',null],['branch.restored','success',null],
   ['branch.deleted','success',null],['branch.pending','pending',null],
-  ['branch.unknown','pending',null],['task.merged','success',null],
+  ['branch.unknown','pending',null],['task.merged','success',null],['task.reopened','success',null],
 ] as const)('marks %s with outcome %s as %s',(action,outcome,node)=>{
   expect(activityNode({...item(action),outcome})).toBe(node);
 });

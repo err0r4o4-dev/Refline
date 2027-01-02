@@ -74,6 +74,8 @@ A merged task moves to Done without an open board only if the backend can read C
 2. In the GitHub App, generate a private key. Store it as `GITHUB_APP_PRIVATE_KEY` in the backend project only, marked as sensitive, together with `GITHUB_APP_ID`. Never paste the key in chat, a file in the repository or a command line. Delete the downloaded file afterwards.
 3. Redeploy the backend. The start log says if CI after a merge is read by webhook or only by an open board.
 
+Also subscribe to `Push`, which moves a finished task back when its merged branch gets new commits. It needs no key. Without it, only an open page finds such commits. Release migration 00028 before the backend, and the backend before the frontend.
+
 Both variables are optional. Without the key, Refline uses only the open board. To replace the key, generate a second one, update the variable, redeploy, confirm the start log and then delete the old key in GitHub. If a key may have leaked, delete it in GitHub first.
 
 Release migration 00016 first, then the backend and the frontend directly after each other. An older frontend has no Merged column and hides such tasks. To undo, turn `merged` tasks into `in_progress` before the older frontend returns. This changes data and needs approval.

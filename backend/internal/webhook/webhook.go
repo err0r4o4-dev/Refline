@@ -12,6 +12,8 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -164,6 +166,8 @@ type remoteRepository struct {
 	Owner         struct {
 		Login string `json:"login"`
 	} `json:"owner"`
+	// PushedAt is a number in push events and a text in others.
+	PushedAt json.RawMessage `json:"pushed_at"`
 }
 
 type payload struct {
@@ -185,6 +189,16 @@ type payload struct {
 	// SHA and State belong to a commit status.
 	SHA   string `json:"sha"`
 	State string `json:"state"`
+	// The rest belongs to a push.
+	Ref     string         `json:"ref"`
+	After   string         `json:"after"`
+	Deleted bool           `json:"deleted"`
+	Commits []pushedCommit `json:"commits"`
+}
+
+type pushedCommit struct {
+	// Distinct means that no earlier push to the repository had the commit.
+	Distinct bool `json:"distinct"`
 }
 
 // commit is a commit for which a check suite or a commit status has just finished.
@@ -207,8 +221,42 @@ func finishedCommit(event string, data payload) commit {
 
 type change func(context.Context, *sqlc.Queries) error
 
+// pushTime reads the time of a push, which GitHub sends as Unix seconds or as a text.
+func pushTime(raw json.RawMessage) (time.Time, bool) {
+	if seconds, err := strconv.ParseInt(string(raw), 10, 64); err == nil {
+		return time.Unix(seconds, 0).UTC(), seconds > 0
+	}
+	var text string
+	if json.Unmarshal(raw, &text) != nil {
+		return time.Time{}, false
+	}
+	at, err := time.Parse(time.RFC3339, text)
+	return at.UTC(), err == nil
+}
+
+// planPush uses only pushes that bring new commits to a branch. Following the base or an older commit is no new work.
+func planPush(data payload) (change, error) {
+	name, found := strings.CutPrefix(data.Ref, "refs/heads/")
+	if !found || data.Deleted || !slices.ContainsFunc(data.Commits, func(c pushedCommit) bool { return c.Distinct }) {
+		return nil, nil
+	}
+	if data.Installation.ID <= 0 || data.Repository.ID <= 0 || !headPattern.MatchString(data.After) || !between(name, 1, 255) {
+		return nil, errors.New("invalid push")
+	}
+	at, known := pushTime(data.Repository.PushedAt)
+	if !known {
+		return nil, nil
+	}
+	return func(ctx context.Context, q *sqlc.Queries) error {
+		return branch.ApplyPush(ctx, q, data.Installation.ID, data.Repository.ID, branch.Push{Branch: name, Head: data.After, At: at})
+	}, nil
+}
+
 // plan returns nil for events and actions that Refline does not use.
 func plan(event string, data payload) (change, error) {
+	if event == "push" {
+		return planPush(data)
+	}
 	switch event {
 	case "installation", "installation_repositories", "repository", "member", "pull_request", "check_suite", "status":
 		if data.Installation.ID <= 0 {

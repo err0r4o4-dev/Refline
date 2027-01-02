@@ -1,6 +1,6 @@
 # New commits after a merge move the task back
 
-Status: approved by the user on 2027-01-02, including the proposed items. Nothing is implemented.
+Status: approved by the user on 2027-01-02, including the proposed items. Implemented and verified locally on 2027-01-02. Not released, and not tried on GitHub.
 
 Items marked **(proposed)** were decided by the author and approved by the user.
 
@@ -65,7 +65,7 @@ Tasks are not moved by the migration. The fallback can move a task whose branch 
 1. `plan` accepts `push` for `refs/heads/*` if the event does not delete the branch and at least one commit is `distinct`, which means new to the repository. Everything else is ignored without a database write. A branch that only fast-forwards to its base has no such commit.
 2. In the delivery transaction, lock the matching branches by installation, repository and name, as pull request events do. Continue only if the branch is merged, `after` is not its merged head, and `repository.pushed_at` is later than the merge. The time check stops a late delivery of an old push from moving the task.
 3. Store `new_work_at`, or clear `merged_at` and set `work_sha` for a merge without a pull request. Set `reopen_pending`.
-4. After the commit, the existing settle step takes the workspace lock, clears the marker and moves the task if its branches are still not all merged. If the next merge arrived in between, the task moves to Merged and waits for its CI, so it does not stay in Done. An interrupted move is finished by a later request.
+4. After the commit, the existing settle step takes the workspace lock, clears the marker and moves the task if its branches are still not all merged. If the next merge arrived in between, the task moves to Merged and waits for its CI, so it does not stay in Done. The same happens when a second merge is stored before any report of the new commits. An interrupted move is finished by a later request.
 
 `pushed_at` can be a number, a text or empty. Without a usable time, the event changes nothing and the fallback decides.
 
@@ -73,7 +73,7 @@ The signed event itself is enough, so the server needs no GitHub request, no new
 
 ### Fallback
 
-`POST /workspaces/{id}/merge-checks` also compares merged branches, with the caller's token and push access. It reuses `pushedSince`, which ignores the old commits of a squash or rebase. A merged branch is read every 15 minutes, for 14 days after its merge **(proposed)**, and shares the limit of five branches per request. Branches that are not merged go first, so finding first commits does not become slower. A branch that is gone or unreadable changes nothing.
+`POST /workspaces/{id}/merge-checks` also compares merged branches, with the caller's token and push access. It reuses `pushedSince`, which ignores the old commits of a squash or rebase. A merged branch is read every 15 minutes, for 14 days after its merge **(proposed)**. Once new commits are known, the reads go on without a time limit, only to find the pull request that merges them (changed after the review). They share the limit of five branches per request. Branches that are not merged go first, so finding first commits does not become slower. A branch that is gone or unreadable changes nothing.
 
 The result is stored only if the pull request that was compared is still the newest merge of the branch.
 
@@ -92,7 +92,7 @@ Update R13, R15 and R18 in `docs/PRD.md`, and `ARCHITECTURE.md`, `DATABASE.md`, 
 ## Known limits
 
 - Merging the base into the branch after a squash creates a merge commit. It counts as a new commit, so the task moves back although no work was added. The branch card counts it the same way today.
-- If the new commits are removed again, or reach the base without a pull request, the task stays in In progress until a person moves it.
+- If the new commits are removed again, or reach the base without a pull request, the task stays in In progress until a person moves it. The branch keeps the label New commits and counts as unmerged until another pull request of it is merged or the branch is deleted.
 - A push in the same second as the merge, a payload over 5 MB and a lost event are left to the fallback.
 - The fallback does not see a push later than 14 days after the merge. The event has no such limit.
 

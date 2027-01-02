@@ -15,15 +15,21 @@ import (
 
 const claimDueBranches = `-- name: ClaimDueBranches :many
 UPDATE branches b SET commits_checked_at = now() FROM (
-    SELECT o.id FROM branches o
+    SELECT o.id, m.number FROM branches o
     JOIN tasks t ON t.workspace_id = o.workspace_id AND t.id = o.task_id AND t.archived_at IS NULL
+    LEFT JOIN LATERAL (
+        SELECT p.number, p.merged_at, p.new_work_at FROM pull_requests p WHERE p.workspace_id = o.workspace_id AND p.branch_id = o.id
+        AND p.state = 'merged' ORDER BY p.merged_at DESC, p.number DESC LIMIT 1
+    ) m ON true
     WHERE o.workspace_id = $1 AND o.repository_id = $2
     AND o.status = 'created' AND o.deleted_at IS NULL
-    AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = o.workspace_id AND p.branch_id = o.id AND p.state = 'merged')
-    AND (o.commits_checked_at IS NULL OR o.commits_checked_at <= now() - CASE WHEN NOT o.has_commits AND o.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END)
-    ORDER BY o.commits_checked_at NULLS FIRST, o.id LIMIT $3 FOR UPDATE OF o SKIP LOCKED
+    AND CASE WHEN m.number IS NULL
+        THEN o.commits_checked_at IS NULL OR o.commits_checked_at <= now() - CASE WHEN NOT o.has_commits AND o.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END
+        ELSE (m.new_work_at IS NOT NULL OR m.merged_at > now() - interval '14 days') AND (o.commits_checked_at IS NULL OR o.commits_checked_at <= now() - interval '15 minutes')
+    END
+    ORDER BY (m.number IS NOT NULL), o.commits_checked_at NULLS FIRST, o.id LIMIT $3 FOR UPDATE OF o SKIP LOCKED
 ) due WHERE b.id = due.id
-RETURNING b.id, b.task_id, b.base_branch, b.base_sha, b.branch_name, b.has_commits, b.merged_at, b.work_sha
+RETURNING b.id, b.task_id, b.base_branch, b.base_sha, b.branch_name, b.has_commits, b.merged_at, b.work_sha, COALESCE(due.number, 0)::bigint AS merged_number
 `
 
 type ClaimDueBranchesParams struct {
@@ -33,17 +39,18 @@ type ClaimDueBranchesParams struct {
 }
 
 type ClaimDueBranchesRow struct {
-	ID         uuid.UUID
-	TaskID     uuid.UUID
-	BaseBranch string
-	BaseSha    string
-	BranchName string
-	HasCommits bool
-	MergedAt   pgtype.Timestamptz
-	WorkSha    pgtype.Text
+	ID           uuid.UUID
+	TaskID       uuid.UUID
+	BaseBranch   string
+	BaseSha      string
+	BranchName   string
+	HasCommits   bool
+	MergedAt     pgtype.Timestamptz
+	WorkSha      pgtype.Text
+	MergedNumber int64
 }
 
-// The new time keeps other boards from reading the same branch.
+// The new time keeps other boards from reading the same branch. merged_number is the newest merged pull request, or 0.
 func (q *Queries) ClaimDueBranches(ctx context.Context, arg ClaimDueBranchesParams) ([]ClaimDueBranchesRow, error) {
 	rows, err := q.db.Query(ctx, claimDueBranches, arg.WorkspaceID, arg.RepositoryID, arg.ClaimLimit)
 	if err != nil {
@@ -62,6 +69,7 @@ func (q *Queries) ClaimDueBranches(ctx context.Context, arg ClaimDueBranchesPara
 			&i.HasCommits,
 			&i.MergedAt,
 			&i.WorkSha,
+			&i.MergedNumber,
 		); err != nil {
 			return nil, err
 		}
@@ -164,18 +172,44 @@ func (q *Queries) ClearMergeMoves(ctx context.Context, arg ClearMergeMovesParams
 	return result.RowsAffected(), nil
 }
 
+const clearReopen = `-- name: ClearReopen :execrows
+UPDATE branches SET reopen_pending = false
+WHERE workspace_id = $1 AND task_id = $2 AND reopen_pending
+`
+
+type ClearReopenParams struct {
+	WorkspaceID uuid.UUID
+	TaskID      uuid.UUID
+}
+
+func (q *Queries) ClearReopen(ctx context.Context, arg ClearReopenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, clearReopen, arg.WorkspaceID, arg.TaskID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const dueCommitRepositories = `-- name: DueCommitRepositories :many
 SELECT b.repository_id FROM branches b
 JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id AND t.archived_at IS NULL
 JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id AND r.state = 'active'
+LEFT JOIN LATERAL (
+    SELECT p.number, p.merged_at, p.new_work_at FROM pull_requests p WHERE p.workspace_id = b.workspace_id AND p.branch_id = b.id
+    AND p.state = 'merged' ORDER BY p.merged_at DESC, p.number DESC LIMIT 1
+) m ON true
 WHERE b.workspace_id = $1 AND b.status = 'created' AND b.deleted_at IS NULL
-AND NOT EXISTS (SELECT 1 FROM pull_requests p WHERE p.workspace_id = b.workspace_id AND p.branch_id = b.id AND p.state = 'merged')
-AND (b.commits_checked_at IS NULL OR b.commits_checked_at <= now() - CASE WHEN NOT b.has_commits AND b.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END)
+AND CASE WHEN m.number IS NULL
+    THEN b.commits_checked_at IS NULL OR b.commits_checked_at <= now() - CASE WHEN NOT b.has_commits AND b.created_at > now() - interval '1 day' THEN interval '25 seconds' ELSE interval '5 minutes' END
+    ELSE (m.new_work_at IS NOT NULL OR m.merged_at > now() - interval '14 days') AND (b.commits_checked_at IS NULL OR b.commits_checked_at <= now() - interval '15 minutes')
+END
 GROUP BY b.repository_id
-ORDER BY min(COALESCE(b.commits_checked_at, '-infinity')), b.repository_id
+ORDER BY min(COALESCE(b.commits_checked_at, '-infinity')) FILTER (WHERE m.number IS NULL) NULLS LAST, min(COALESCE(b.commits_checked_at, '-infinity')), b.repository_id
 `
 
-// Repositories with a branch that is due for another comparison with its base, the longest wait first. The conditions match ClaimDueBranches.
+// Repositories with a branch that is due for another comparison with its base, the longest wait first. A merged branch is
+// due less often, to find new commits and then their merge when the event was lost. Only the search for new commits ends
+// after 14 days. The conditions match ClaimDueBranches.
 func (q *Queries) DueCommitRepositories(ctx context.Context, workspaceID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, dueCommitRepositories, workspaceID)
 	if err != nil {
@@ -227,13 +261,37 @@ func (q *Queries) DueMergeRepositories(ctx context.Context, workspaceID uuid.UUI
 	return items, nil
 }
 
+const hasUnseenWork = `-- name: HasUnseenWork :one
+SELECT EXISTS (
+    SELECT 1 FROM branches b JOIN LATERAL (
+        SELECT p.number, p.merged_at, p.new_work_at FROM pull_requests p WHERE p.workspace_id = b.workspace_id AND p.branch_id = b.id
+        AND p.state = 'merged' AND NOT p.merge_move_pending ORDER BY p.merged_at DESC, p.number DESC LIMIT 1
+    ) m ON m.new_work_at IS NULL
+    JOIN pull_requests n ON n.workspace_id = b.workspace_id AND n.branch_id = b.id AND n.merge_move_pending AND (n.merged_at, n.number) > (m.merged_at, m.number)
+    WHERE b.workspace_id = $1 AND b.task_id = $2
+)
+`
+
+type HasUnseenWorkParams struct {
+	WorkspaceID uuid.UUID
+	TaskID      uuid.UUID
+}
+
+// Reports whether a merge that is not yet applied followed another merge of its branch whose new commits nobody reported.
+func (q *Queries) HasUnseenWork(ctx context.Context, arg HasUnseenWorkParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUnseenWork, arg.WorkspaceID, arg.TaskID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listMergeChecksOfTasks = `-- name: ListMergeChecksOfTasks :many
 SELECT p.task_id, p.merge_checks::text AS merge_checks FROM (
     SELECT DISTINCT ON (b.id) b.task_id, r.merge_checks FROM tasks t
     JOIN branches b ON b.workspace_id = t.workspace_id AND b.task_id = t.id AND b.repository_id = t.repository_id
     JOIN pull_requests r ON r.workspace_id = b.workspace_id AND r.branch_id = b.id
     WHERE t.workspace_id = $1 AND t.id = ANY($2::uuid[])
-    ORDER BY b.id, (r.state = 'open') DESC, (r.state = 'merged') DESC, r.number DESC
+    ORDER BY b.id, (r.state = 'open') DESC, r.merged_at DESC NULLS LAST, r.number DESC
 ) p WHERE p.merge_checks IS NOT NULL
 `
 
@@ -270,10 +328,10 @@ func (q *Queries) ListMergeChecksOfTasks(ctx context.Context, arg ListMergeCheck
 }
 
 const listTaskMerges = `-- name: ListTaskMerges :many
-SELECT b.id, (p.state IS NOT DISTINCT FROM 'merged' OR (b.merged_at IS NOT NULL AND p.state IS DISTINCT FROM 'open'))::boolean AS merged, p.merge_checks FROM branches b
+SELECT b.id, ((p.state IS NOT DISTINCT FROM 'merged' AND (p.new_work_at IS NULL OR b.deleted_at IS NOT NULL)) OR (b.merged_at IS NOT NULL AND p.state IS DISTINCT FROM 'open'))::boolean AS merged, p.merge_checks FROM branches b
 LEFT JOIN LATERAL (
-    SELECT r.state, r.merge_checks FROM pull_requests r WHERE r.workspace_id = b.workspace_id AND r.branch_id = b.id
-    ORDER BY (r.state = 'open') DESC, (r.state = 'merged') DESC, r.number DESC LIMIT 1
+    SELECT r.state, r.merge_checks, r.new_work_at FROM pull_requests r WHERE r.workspace_id = b.workspace_id AND r.branch_id = b.id
+    ORDER BY (r.state = 'open') DESC, r.merged_at DESC NULLS LAST, r.number DESC LIMIT 1
 ) p ON true
 WHERE b.workspace_id = $1 AND b.task_id = $2 AND b.status = 'created'
 AND (b.deleted_at IS NULL OR p.state = 'merged' OR b.merged_at IS NOT NULL)
@@ -291,7 +349,7 @@ type ListTaskMergesRow struct {
 }
 
 // The current pull request of every branch that counts for the task: an open one, else a merged one, else the newest. A deleted branch counts only if it was merged.
-// A branch can also be merged without a pull request, unless one is open.
+// A branch can also be merged without a pull request, unless one is open. New commits end a merge, unless they were deleted.
 func (q *Queries) ListTaskMerges(ctx context.Context, arg ListTaskMergesParams) ([]ListTaskMergesRow, error) {
 	rows, err := q.db.Query(ctx, listTaskMerges, arg.WorkspaceID, arg.TaskID)
 	if err != nil {
@@ -310,6 +368,21 @@ func (q *Queries) ListTaskMerges(ctx context.Context, arg ListTaskMergesParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockTaskBranches = `-- name: LockTaskBranches :exec
+SELECT id FROM branches WHERE workspace_id = $1 AND task_id = $2 ORDER BY id FOR UPDATE
+`
+
+type LockTaskBranchesParams struct {
+	WorkspaceID uuid.UUID
+	TaskID      uuid.UUID
+}
+
+// Every writer of a pull request locks its branch first. With this lock, the next statements see the same merges.
+func (q *Queries) LockTaskBranches(ctx context.Context, arg LockTaskBranchesParams) error {
+	_, err := q.db.Exec(ctx, lockTaskBranches, arg.WorkspaceID, arg.TaskID)
+	return err
 }
 
 const markBranchCommits = `-- name: MarkBranchCommits :execrows
@@ -378,11 +451,45 @@ func (q *Queries) MarkBranchMerged(ctx context.Context, arg MarkBranchMergedPara
 	return items, nil
 }
 
+const markNewWork = `-- name: MarkNewWork :execrows
+WITH free AS (
+    SELECT b.id FROM branches b WHERE b.workspace_id = $1 AND b.id = $2
+    AND b.deleted_at IS NULL FOR UPDATE SKIP LOCKED
+), marked AS (
+    UPDATE pull_requests p SET new_work_at = now() FROM free
+    WHERE p.branch_id = free.id AND p.number = $3 AND p.state = 'merged' AND p.new_work_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM pull_requests n WHERE n.branch_id = p.branch_id AND n.state = 'merged' AND (n.merged_at, n.number) > (p.merged_at, p.number))
+    RETURNING p.branch_id
+)
+UPDATE branches b SET reopen_pending = true, merged_at = NULL FROM marked WHERE b.id = marked.branch_id
+`
+
+type MarkNewWorkParams struct {
+	WorkspaceID uuid.UUID
+	BranchID    uuid.UUID
+	Number      int64
+}
+
+// Records the first commits after the newest merge of a branch. Skips a locked branch like MarkBranchCommits.
+// merged_at is cleared, because the branch would otherwise still count as merged without a pull request.
+func (q *Queries) MarkNewWork(ctx context.Context, arg MarkNewWorkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markNewWork, arg.WorkspaceID, arg.BranchID, arg.Number)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const pendingMergeMoves = `-- name: PendingMergeMoves :many
-SELECT DISTINCT p.workspace_id, b.task_id FROM pull_requests p
+SELECT p.workspace_id, b.task_id FROM pull_requests p
 JOIN branches b ON b.workspace_id = p.workspace_id AND b.id = p.branch_id
 JOIN workspaces w ON w.id = p.workspace_id AND w.archived_at IS NULL
-WHERE p.merge_move_pending AND ($1::uuid IS NULL OR p.workspace_id = $1::uuid) LIMIT 8
+WHERE p.merge_move_pending AND ($1::uuid IS NULL OR p.workspace_id = $1::uuid)
+UNION
+SELECT b.workspace_id, b.task_id FROM branches b
+JOIN workspaces w ON w.id = b.workspace_id AND w.archived_at IS NULL
+WHERE b.reopen_pending AND ($1::uuid IS NULL OR b.workspace_id = $1::uuid)
+LIMIT 8
 `
 
 type PendingMergeMovesRow struct {
@@ -390,6 +497,7 @@ type PendingMergeMovesRow struct {
 	TaskID      uuid.UUID
 }
 
+// Tasks with a merge, or with new commits after one, that is stored but not yet applied.
 func (q *Queries) PendingMergeMoves(ctx context.Context, workspaceID pgtype.UUID) ([]PendingMergeMovesRow, error) {
 	rows, err := q.db.Query(ctx, pendingMergeMoves, workspaceID)
 	if err != nil {
@@ -408,6 +516,26 @@ func (q *Queries) PendingMergeMoves(ctx context.Context, workspaceID pgtype.UUID
 		return nil, err
 	}
 	return items, nil
+}
+
+const reopenMergedBranch = `-- name: ReopenMergedBranch :execrows
+UPDATE branches SET merged_at = NULL, has_commits = true, work_sha = $1::text, reopen_pending = true
+WHERE workspace_id = $2 AND id = $3 AND merged_at IS NOT NULL AND deleted_at IS NULL
+`
+
+type ReopenMergedBranchParams struct {
+	WorkSha     string
+	WorkspaceID uuid.UUID
+	ID          uuid.UUID
+}
+
+// Records new commits after a merge without a pull request. The caller holds the branch lock.
+func (q *Queries) ReopenMergedBranch(ctx context.Context, arg ReopenMergedBranchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reopenMergedBranch, arg.WorkSha, arg.WorkspaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setBranchWork = `-- name: SetBranchWork :exec

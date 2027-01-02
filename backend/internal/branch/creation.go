@@ -80,6 +80,8 @@ type Operation struct {
 	Status       string    `json:"status"`
 	RemoteSHA    *string   `json:"remote_sha"`
 	HasCommits   bool      `json:"has_commits"`
+	// HasNewCommits means that commits were pushed after the merge of PullRequest.
+	HasNewCommits bool `json:"has_new_commits"`
 	// MergedAt is the time at which Refline found a merge without a pull request.
 	MergedAt  *time.Time `json:"merged_at"`
 	HTMLURL   *string    `json:"html_url"`
@@ -115,6 +117,7 @@ func branchView(row sqlc.Branch, archived bool, owner, repo string, pulls map[uu
 	}
 	if pull, ok := pulls[row.ID]; ok {
 		item.PullRequest = pullRequestView(pull, owner, repo)
+		item.HasNewCommits = pull.NewWorkAt.Valid && !row.DeletedAt.Valid
 	}
 	if row.MergedAt.Valid {
 		at := row.MergedAt.Time.UTC()

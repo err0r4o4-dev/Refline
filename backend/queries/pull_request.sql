@@ -53,6 +53,20 @@ AND i.state = 'active' AND r.state = 'active' AND b.branch_name = sqlc.arg(branc
 AND b.created_at <= sqlc.arg(pull_created_at)
 ORDER BY b.id FOR UPDATE OF b;
 
+-- name: LockBranchesForPush :many
+-- An archived task is left out, so that the check of an open page decides after its restore.
+SELECT b.* FROM branches b
+JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id AND t.archived_at IS NULL
+JOIN repositories r ON r.workspace_id = b.workspace_id AND r.id = b.repository_id
+JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
+WHERE i.github_installation_id = sqlc.arg(github_installation_id) AND r.github_repo_id = sqlc.arg(github_repo_id)
+AND i.state = 'active' AND r.state = 'active' AND b.branch_name = sqlc.arg(branch_name) AND b.status = 'created' AND b.deleted_at IS NULL
+ORDER BY b.id FOR UPDATE OF b;
+
+-- name: NewestMerge :one
+SELECT * FROM pull_requests WHERE workspace_id = sqlc.arg(workspace_id) AND branch_id = sqlc.arg(branch_id) AND state = 'merged'
+ORDER BY merged_at DESC, number DESC LIMIT 1;
+
 -- name: RestoreAfterPullRequest :one
 -- The restore that followed when the branch was deleted while the pull request was created. No row means that the branch existed.
 SELECT a.attempted_at, a.expected_sha FROM branch_actions a
@@ -65,10 +79,10 @@ AND NOT EXISTS (SELECT 1 FROM branch_actions d WHERE d.workspace_id = a.workspac
 SELECT * FROM pull_requests WHERE workspace_id = $1 AND branch_id = $2 AND number = $3;
 
 -- name: CurrentPullRequests :many
--- An open one, else a merged one, else the newest. A later pull request that was closed does not undo a merge.
+-- An open one, else the last merged one, else the newest. A later pull request that was closed does not undo a merge.
 SELECT DISTINCT ON (branch_id) * FROM pull_requests
 WHERE workspace_id = sqlc.arg(workspace_id) AND branch_id = ANY(sqlc.arg(branch_ids)::uuid[])
-ORDER BY branch_id, (state = 'open') DESC, (state = 'merged') DESC, number DESC;
+ORDER BY branch_id, (state = 'open') DESC, merged_at DESC NULLS LAST, number DESC;
 
 -- name: FindMemberIDByGitHubID :one
 SELECT u.id FROM users u JOIN workspace_members m ON m.user_id = u.id

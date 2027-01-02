@@ -61,6 +61,7 @@ type Branch struct {
 	CommitsCheckedAt   pgtype.Timestamptz
 	MergedAt           pgtype.Timestamptz
 	WorkSha            pgtype.Text
+	ReopenPending      bool
 }
 
 type BranchAction struct {
@@ -220,6 +221,7 @@ type PullRequest struct {
 	MergeChecks       pgtype.Text
 	MergeChecksAt     pgtype.Timestamptz
 	MergeMovePending  bool
+	NewWorkAt         pgtype.Timestamptz
 }
 
 type Repository struct {

@@ -1,6 +1,6 @@
 import type { Repository } from '../auth/api';
 import type { BranchOperation } from '../branches/branch-operation';
-import { branchGroup,branchStateForTask,byNewest,isLive,isMerged,joinBranches,mergedAt,type BranchState } from '../branches/branch-state';
+import { branchGroup,branchStateForTask,byNewest,hasLanded,isLive,isMerged,joinBranches,mergedAt,type BranchState } from '../branches/branch-state';
 import type { Task } from '../tasks/task-model';
 
 export const dayMs=86_400_000;
@@ -15,7 +15,7 @@ export type BranchMapData={groups:MapGroup[];more:number};
 // Work on the branch is not finished. A branch can outlive its task, for example after a squash merge without a pull
 // request, which Refline cannot see. An open pull request still needs a decision, whatever the state of the task.
 export function isOpenBranch(branch:BranchOperation,task:Task|undefined):boolean {
-  if(!isLive(branch)||isMerged(branch))return false;
+  if(!isLive(branch)||hasLanded(branch))return false;
   return branch.pull_request?.state==='open'||!branch.task_archived&&!task?.archived_at&&task?.status!=='merged'&&task?.status!=='done';
 }
 
@@ -37,7 +37,7 @@ export function mapRows({branches,tasks,repositories,scope,now,complete=true}:{b
     const task=byTask.get(branch.task_id);
     if(scope==='open'&&!isOpenBranch(branch,task))continue;
     const created=Date.parse(branch.created_at);
-    const merged=isMerged(branch)?Date.parse(mergedAt(branch)??''):null;
+    const merged=hasLanded(branch)?Date.parse(mergedAt(branch)??''):null;
     if(!Number.isFinite(created)||merged!==null&&(!Number.isFinite(merged)||merged<first))continue;
     if(++count>limit)continue;
     const baseName=branch.base_branch;

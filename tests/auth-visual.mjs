@@ -96,7 +96,7 @@ const fixture=createServer(async (req,res)=>{
     const key=req.headers['idempotency-key'];assert(key);assert.equal(input.repository_id,repositories[0].id);assert.equal(input.base_branch,'main');
     if(branchKeys.has(key))return reply(202,branchKeys.get(key));
     const created=operations.length>0;
-    const item={...input,id:`019abc00-0000-7000-8000-00000000002${operations.length}`,workspace_id:items[0].id,task_id:tasks[0].id,base_sha:'0123456789abcdef0123456789abcdef01234567',status:created?'created':'unknown',remote_sha:created?'0123456789abcdef0123456789abcdef01234567':null,has_commits:false,html_url:created?`https://github.com/refline-fixture/example/tree/${input.branch_name}`:null,error_code:created?null:'github_outcome_unknown',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z'};
+    const item={...input,id:`019abc00-0000-7000-8000-00000000002${operations.length}`,workspace_id:items[0].id,task_id:tasks[0].id,base_sha:'0123456789abcdef0123456789abcdef01234567',status:created?'created':'unknown',remote_sha:created?'0123456789abcdef0123456789abcdef01234567':null,has_commits:false,has_new_commits:false,html_url:created?`https://github.com/refline-fixture/example/tree/${input.branch_name}`:null,error_code:created?null:'github_outcome_unknown',created_at:'2026-12-20T00:00:00Z',updated_at:'2026-12-20T00:00:00Z'};
     operations.push(item);branchKeys.set(key,item);await new Promise(resolve=>setTimeout(resolve,350));return reply(created?201:202,item);
   }
   if(req.method==='PATCH'&&path===`/api/v1/tasks/${tasks[0]?.id}`){

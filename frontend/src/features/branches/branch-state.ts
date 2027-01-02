@@ -12,6 +12,9 @@ export function isMerged({pull_request:pull,merged_at}:BranchOperation):boolean 
   return pull?.state==='merged'||!!merged_at&&pull?.state!=='open';
 }
 
+// Merged, and nobody has pushed new commits since.
+export function hasLanded(branch:BranchOperation):boolean {return isMerged(branch)&&!branch.has_new_commits;}
+
 export function mergedAt(branch:BranchOperation):string|null {
   if(!isMerged(branch))return null;
   return (branch.pull_request?.state==='merged'?branch.pull_request.merged_at:branch.merged_at)??null;
@@ -20,11 +23,14 @@ export function mergedAt(branch:BranchOperation):string|null {
 export function branchGroup(branch:BranchOperation):BranchGroup {
   if(branch.status!=='created')return 'check';
   if(branch.deleted_at)return 'deleted';
-  return isMerged(branch)?'merged':'open';
+  return hasLanded(branch)?'merged':'open';
 }
 
 // Created and not deleted, so GitHub has confirmed that it exists.
 export function isLive(branch:BranchOperation):boolean {return branch.status==='created'&&!branch.deleted_at;}
+
+// Live work that its base does not have yet, also after an earlier merge.
+export function isUnfinished(branch:BranchOperation):boolean {return isLive(branch)&&!hasLanded(branch);}
 
 // The list leaves out disconnected repositories, so only a complete one shows that a repository is gone.
 export type KnownRepositories={items:Pick<Repository,'id'|'state'>[];complete:boolean};
@@ -32,16 +38,22 @@ export type KnownRepositories={items:Pick<Repository,'id'|'state'>[];complete:bo
 // An open page reads its repositories again at this pace, so that it notices when one returns.
 export const repositoryPace=120_000;
 
+// The server looks for the first new commits this long after a merge.
+const mergedWatch=14*86_400_000;
+
 // Someone can push to, merge or delete the branch on GitHub. The server skips the other branches too.
-export function awaitsGitHub(branch:BranchOperation,repositories:KnownRepositories):boolean {
+export function awaitsGitHub(branch:BranchOperation,repositories:KnownRepositories,now=Date.now()):boolean {
   const repository=repositories.items.find(item=>item.id===branch.repository_id);
   const readable=repository?repository.state==='active':!repositories.complete;
-  return readable&&isLive(branch)&&!branch.task_archived&&branch.pull_request?.state!=='merged';
+  const pull=branch.pull_request;
+  const changeable=pull?.state!=='merged'||branch.has_new_commits||!!pull.merged_at&&now-Date.parse(pull.merged_at)<mergedWatch;
+  return readable&&isLive(branch)&&!branch.task_archived&&changeable;
 }
 
 // The API reports CI per task, so only the caller knows whether the checks belong to this branch.
 export function branchState(branch:BranchOperation,checks?:Task['merge_checks']):BranchState {
   const pull=branch.pull_request;
+  if(branch.has_new_commits)return {tone:'open',key:'branchState.newCommits'};
   if(pull?.state!=='merged'&&isMerged(branch))return {tone:'merged',key:'branchState.merged'};
   if(!pull)return branch.has_commits?{tone:'open',key:'branchState.commits'}:{tone:'branch',key:'branchState.none'};
   if(pull.state==='open')return {tone:'open',key:'branchState.open',number:pull.number};
@@ -86,7 +98,8 @@ export function joinBranches(branches:BranchOperation[]):Map<string,TaskBranches
 
 // The task endpoint aggregates checks in its primary repository and does not identify the source PR.
 export function branchStateForTask(branch:BranchOperation,selection:TaskBranches|undefined,task:Pick<Task,'repository_id'|'merge_checks'>|undefined,complete:boolean):BranchState {
-  if(selection?.checked!==branch.id||task?.repository_id!==branch.repository_id)return branchState(branch);
+  // CI of the earlier merge says nothing about new commits.
+  if(branch.has_new_commits||selection?.checked!==branch.id||task?.repository_id!==branch.repository_id)return branchState(branch);
   if(complete&&selection.mergedCount===1)return branchState(branch,task?.merge_checks);
   if(task?.merge_checks==='failed')return {tone:'merged',key:'branchState.taskFailed'};
   if(task?.merge_checks==='waiting')return {tone:'merged',key:'branchState.taskWaiting'};

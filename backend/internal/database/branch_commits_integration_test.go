@@ -377,7 +377,10 @@ func TestBranchCommitsDisposable(t *testing.T) {
 		if !look(t) || mergedAt(t, id) != nil || !shown(t, id) {
 			t.Fatal("the branch still counts as merged")
 		}
-		f.status(t, id, "merged")
+		f.status(t, id, "in_progress")
+		if f.count("SELECT count(*) FROM activity_logs WHERE resource_id=$1 AND action='task.reopened' AND actor_id IS NULL", f.taskOf(id)) != 1 {
+			t.Fatal("the move back must be recorded once")
+		}
 	})
 
 	t.Run("a task waits for its other branches", func(t *testing.T) {
