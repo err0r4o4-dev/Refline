@@ -17,6 +17,7 @@ import { answerLost } from './app-approval';
 import { BranchArt,type ArtState } from './branch-drawing';
 import { BranchOperationCard,type BranchCreate,type BranchOperation } from './branch-operation';
 import { isSafeName,typedName } from './branch-name';
+import { denial,useBranchRules } from './branch-rules';
 import { branchGroup } from './branch-state';
 import { useBranchNameStart } from './use-branch-name-start';
 
@@ -64,8 +65,11 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
   // The task details behind this dialog read the same query. Without an answer there is no warning, because creation does not depend on it.
   const own=usePages<BranchOperation>(['branch-operations',userId,task.workspace_id,task.id],`tasks/${task.id}/branches`);
   const unmerged=own.items.filter(branch=>branchGroup(branch)==='open');
-  const base=baseChoice??selected?.default_branch??'';
-  const baseAvailable=!!selected&&!branches.isPending&&!branches.error&&branches.items.some(branch=>branch.name===base);
+  const rules=useBranchRules(userId,selected?.id);
+  const defaultDenied=selected?.default_branch?denial(t,rules.data,selected.default_branch,'base'):undefined;
+  const base=baseChoice??(defaultDenied?'':selected?.default_branch)??'';
+  const baseDenied=baseChoice?denial(t,rules.data,baseChoice,'base'):defaultDenied;
+  const baseAvailable=!!selected&&!baseDenied&&!branches.isPending&&!branches.error&&branches.items.some(branch=>branch.name===base);
   const valid=isSafeName(name);
   const nameTaken=taken?.repository===repository&&taken.name===name?taken.message:null;
   async function generate(){
@@ -94,7 +98,7 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
       if(result.status==='conflict')reject('branchDlg.nameExists');
       else setOperation(result);
     }
-    catch(err){if(err instanceof APIError&&err.code==='branch_reserved')reject('branchDlg.nameReserved');else setCreationError(err instanceof Error?err:new Error('branchDlg.confirmFailed'));}
+    catch(err){if(err instanceof APIError&&err.code==='branch_reserved')reject('branchDlg.nameReserved');else{if(err instanceof APIError&&err.code==='branch_rule_denied')void rules.refetch();setCreationError(err instanceof Error?err:new Error('branchDlg.confirmFailed'));}}
     finally{pending.current=false;setCreating(false);}
   }
   function changeName(event:ChangeEvent<HTMLInputElement>){
@@ -134,11 +138,12 @@ export function BranchNameDialog({task,repositories,userId,busy,error,onDismiss,
       {repositories.isPending&&<LoadingState inline label={t('workspace.loadingRepositories')}/>}
       <RequestError error={repositories.error} onRetry={repositories.refetch}/><LoadMore query={repositories}/></>}
       <label htmlFor="branch-base">{t('branchDlg.base')}</label>
-      <select id="branch-base" value={baseAvailable?base:''} disabled={!selected||branches.isPending||!!branches.error} aria-describedby={single?'branch-base-help':undefined} onChange={event=>{setBaseChoice(event.target.value);setNotice('');}}>
+      <select id="branch-base" value={baseAvailable?base:''} disabled={!selected||branches.isPending||!!branches.error} aria-describedby={[single&&'branch-base-help',baseDenied&&'branch-base-denied'].filter(Boolean).join(' ')||undefined} onChange={event=>{setBaseChoice(event.target.value);setNotice('');}}>
         <option value="">{t('branchDlg.selectBase')}</option>
-        {selected&&branches.items.map(branch=><option key={branch.name} value={branch.name}>{branch.name}</option>)}
+        {selected&&branches.items.map(branch=><option key={branch.name} value={branch.name} disabled={!!denial(t,rules.data,branch.name,'base')}>{branch.name}</option>)}
       </select>
       {single&&<p id="branch-base-help" className="field-help">{t('branchDlg.repository')}: {selected.owner_name}/{selected.repo_name}</p>}
+      {baseDenied&&<p id="branch-base-denied" className="detail-note">{baseDenied}</p>}
       {selected&&branches.isPending&&<LoadingState inline label={t('branchDlg.loadingBase')}/>}
       {selected&&!branches.isPending&&!branches.error&&!branches.items.length&&!branches.hasNextPage&&<p role="status">{t('branchDlg.noBase')}</p>}
       {selected&&<><RequestError error={branches.error} onRetry={branches.refetch}/><LoadMore query={branches}/></>}

@@ -6,10 +6,12 @@ import { APIError,type Repository } from '../auth/api';
 import type { Task } from '../tasks/task-model';
 import { usePages } from '@/lib/use-pages';
 import { useBranchNameStart } from './use-branch-name-start';
+import { useBranchRules,type BranchRules } from './branch-rules';
 import type { components } from '@/lib/api-types';
 
 vi.mock('@/lib/use-pages',()=>({usePages:vi.fn()}));
 vi.mock('./use-branch-name-start',()=>({useBranchNameStart:vi.fn()}));
+vi.mock('./branch-rules',async original=>({...await original<typeof import('./branch-rules')>(),useBranchRules:vi.fn()}));
 
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
 afterEach(cleanup);
@@ -17,7 +19,8 @@ const task={id:'task',display_id:'REF-024',task_number:24,repository_id:'repo'} 
 const repo={id:'repo',state:'active',owner_name:'acme',repo_name:'api',default_branch:'main'} as Repository;
 const options={items:[repo],isPending:false,error:null,refetch:vi.fn(),hasNextPage:false,isFetchingNextPage:false,fetchNextPage:vi.fn()};
 const remoteOptions={...options,items:[{name:'main',sha:'abc',protected:true},{name:'develop',sha:'def',protected:false}]};
-beforeEach(()=>{vi.mocked(useBranchNameStart).mockReturnValue(undefined);vi.mocked(usePages).mockReturnValue(remoteOptions as unknown as ReturnType<typeof usePages>);});
+const answer=(data?:BranchRules)=>vi.mocked(useBranchRules).mockReturnValue({data,refetch:vi.fn()} as unknown as ReturnType<typeof useBranchRules>);
+beforeEach(()=>{answer();vi.mocked(useBranchNameStart).mockReturnValue(undefined);vi.mocked(usePages).mockReturnValue(remoteOptions as unknown as ReturnType<typeof usePages>);});
 
 it('allows manual input when the provider fails and accepts any git-safe name, not only the workspace template',()=>{
   render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={new Error('AI unavailable')} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
@@ -261,4 +264,43 @@ it('sends valid draft, cleared suggestions, and rejected names in exclude_names 
   fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/024-manual'}});
   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Generate name'}));});
   expect(onGenerate).toHaveBeenNthCalledWith(3,{repository_id:'repo',base_branch:'main',type:'fix',exclude_names:['fix/024-login','fix/024-auth-flow','fix/024-manual']});
+});
+
+const right=(allowed:boolean)=>({role:'owner' as const,people:[],allowed});
+const rights=(allowed:boolean)=>({base:right(allowed),merge:right(true),delete:right(true)});
+const onlyOther:BranchRules={version:1,editable:false,default:rights(true),branches:[{name:'main',github:null,...rights(false)}]};
+const ruled=(onCreate=vi.fn())=>render(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={onCreate} onRefresh={vi.fn()}/>);
+
+it('does not preselect or offer a base branch that a rule forbids, and says who can use it',async()=>{
+  answer(onlyOther);
+  const onCreate=vi.fn(async()=>{throw new Error('offline');});
+  ruled(onCreate);
+  const base=screen.getByLabelText<HTMLSelectElement>('Base branch');
+  expect(base.value).toBe('');
+  expect([...base.options].map(option=>[option.value,option.disabled])).toEqual([['',false],['main',true],['develop',false]]);
+  const reason='You cannot create a branch from main. Allowed: Owner.';
+  expect(screen.getByText(reason)).toBeTruthy();
+  expect(base.getAttribute('aria-describedby')?.split(' ').map(id=>document.getElementById(id)?.textContent)).toContain(reason);
+  fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/024-login'}});
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(true);
+  fireEvent.change(base,{target:{value:'develop'}});
+  expect(screen.queryByText(reason)).toBeNull();
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Create branch'}));});
+  expect(onCreate).toHaveBeenCalledWith({repository_id:'repo',base_branch:'develop',branch_name:'fix/024-login'},expect.any(String));
+});
+
+it('stops a base branch that a rule forbids after it was chosen',()=>{
+  const {rerender}=ruled();
+  fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/024-login'}});
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(false);
+  answer(onlyOther);
+  rerender(<BranchNameDialog task={task} repositories={options} userId="user" busy={false} error={null} onDismiss={vi.fn()} onGenerate={vi.fn()} onCreate={vi.fn()} onRefresh={vi.fn()}/>);
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'Create branch'}).disabled).toBe(true);
+});
+
+it('explains a branch that a rule refused after the dialog was opened',async()=>{
+  ruled(vi.fn(async()=>{throw new APIError(403,'A branch rule does not allow this','branch_rule_denied');}));
+  fireEvent.change(screen.getByLabelText('Branch name'),{target:{value:'fix/024-login'}});
+  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Create branch'}));});
+  expect(screen.getByRole('alert').textContent).toContain('A branch rule does not allow this');
 });

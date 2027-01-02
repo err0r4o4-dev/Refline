@@ -17,9 +17,11 @@ const fetcher=vi.fn<typeof fetch>();
 const requests=(part:string)=>fetcher.mock.calls.filter(([url])=>String(url).includes(part)).length;
 
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.open=true;};HTMLDialogElement.prototype.close=function(){this.open=false;};});
-afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.clearAllMocks();});
+afterEach(()=>{cleanup();forbidden=false;vi.unstubAllGlobals();vi.clearAllMocks();});
 
 const posted:string[]=[];
+let forbidden=false;
+const rights=(allowed:boolean)=>{const right={role:'owner',people:[],allowed};return {base:right,merge:right,delete:right};};
 async function openRefline(role:Workspace['role'],protection=()=>Response.json({items:[{name:'release/2',sha:head,protected:true,author:null}],next_cursor:null}),pageOverride?:{items:BranchOperation[];next_cursor:string|null}) {
   deleted=false;posted.length=0;
   const page=(items:unknown[])=>Response.json({items,next_cursor:null});
@@ -30,6 +32,7 @@ async function openRefline(role:Workspace['role'],protection=()=>Response.json({
     if(url==='workspaces/space/repositories')return page([repository]);
     if(url.startsWith('workspaces/space/branches'))return pageOverride?Response.json(pageOverride):page([deleted?{...base,deleted_at:'2026-12-22T00:00:00Z',restorable_sha:head}:base,locked]);
     if(url.startsWith('repositories/repo/remote-branches?protected=true'))return protection();
+    if(url==='repositories/repo/branch-rules')return Response.json({version:1,editable:false,default:rights(true),branches:forbidden?[{name:'fix/024-login',github:null,...rights(false)}]:[]});
     return page([]);
   });
   vi.stubGlobal('fetch',fetcher);
@@ -105,4 +108,16 @@ it('looks for the first commit of a shown branch, but not for a viewer',async()=
   cleanup();fetcher.mockClear();
   await openRefline('viewer',undefined,waiting);
   expect(requests('merge-checks')).toBe(0);
+});
+
+it('reads the branch rules for a deletion and explains a refusal before anything is sent',async()=>{
+  forbidden=true;
+  await openRefline('member');
+  const reads=()=>fetcher.mock.calls.filter(([url])=>String(url).endsWith('/branch-rules')).length;
+  expect(reads()).toBe(0);
+  fireEvent.click(button('fix/024-login'));
+  const dialog=within(await screen.findByRole('dialog',{hidden:true}));
+  expect(await dialog.findByText('You cannot delete fix/024-login. Allowed: Owner.')).toBeTruthy();
+  expect(dialog.getByRole<HTMLButtonElement>('button',{name:'Delete branch',hidden:true}).disabled).toBe(true);
+  expect(reads()).toBe(1);
 });

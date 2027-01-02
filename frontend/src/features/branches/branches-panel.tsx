@@ -15,6 +15,7 @@ import { usePages } from '@/lib/use-pages';
 import type { PanelProps,Repository } from '../auth/api';
 import { BranchOperations,type BranchOperation } from './branch-operation';
 import { BranchGlyph } from './branch-drawing';
+import { denial,useBranchRules } from './branch-rules';
 import { DeleteBranchDialog } from './delete-branch-dialog';
 import { RestoreBranchDialog } from './restore-branch-dialog';
 import { useFirstCommits } from './use-first-commits';
@@ -46,6 +47,7 @@ function ReflineBranches({workspaceId,profile,onProfile,role,repository}:PanelPr
   const [deleting,setDeleting]=useState<{branch:BranchOperation;creator?:string}|null>(null);
   const [restoring,setRestoring]=useState<BranchOperation|null>(null);
   const user=profile.user.id,writable=role!=='viewer';
+  const rules=useBranchRules(user,deleting?repository.id:undefined);
   // A hint only: without an answer, or beyond this page, GitHub itself refuses and the dialog explains it.
   const guarded=usePages<RemoteBranch>(['remote-branches',user,repository.id,{protected:true}],`repositories/${repository.id}/remote-branches?protected=true&limit=100`,writable);
   // The same request as the list below, so it is sent once.
@@ -57,7 +59,7 @@ function ReflineBranches({workspaceId,profile,onProfile,role,repository}:PanelPr
   }
   return <>
     <BranchOperations path={path} queryKey={queryKey} workspaceId={workspaceId} userId={user} repositories={[repository]} emptyMessage={t('branches.refline.none')} taskHref={task=>`/workspaces/${workspaceId}/board?task=${encodeURIComponent(task)}`} canWrite={writable} protectedNames={guarded.items.map(item=>item.name)} onDelete={(branch,creator)=>setDeleting({branch,creator})} onRestore={setRestoring}/>
-    {deleting&&<DeleteBranchDialog branch={deleting.branch} creator={deleting.creator} profile={profile} onProfile={onProfile} onChanged={refresh} onDismiss={()=>setDeleting(null)}/>}
+    {deleting&&<DeleteBranchDialog branch={deleting.branch} creator={deleting.creator} denied={denial(t,rules.data,deleting.branch.branch_name,'delete')} profile={profile} onProfile={onProfile} onChanged={refresh} onDismiss={()=>setDeleting(null)}/>}
     {restoring&&<RestoreBranchDialog branch={restoring} profile={profile} onProfile={onProfile} onChanged={refresh} onDismiss={()=>setRestoring(null)}/>}
   </>;
 }

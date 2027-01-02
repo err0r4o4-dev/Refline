@@ -353,6 +353,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repositories/{repository_id}/branch-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read who can use the branches of a repository
+         * @description Every member with access to the repository can read the rules. Refline applies them only to what is done through Refline.
+         */
+        get: operations["getBranchRules"];
+        /**
+         * Replace the branch rules of a repository
+         * @description Owner only. Answers 409 version_conflict when the rules changed in the meantime, and 409 branch_rule_person when a named person is not a member of the workspace. All actions together can name people 150 times.
+         */
+        put: operations["saveBranchRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workspaces/{workspace_id}/merge-checks": {
         parameters: {
             query?: never;
@@ -1391,6 +1415,73 @@ export interface components {
         };
         /** @enum {string} */
         NotificationProvider: "discord" | "slack";
+        BranchRulePerson: {
+            /** Format: uuid */
+            id: string;
+            username: string;
+            avatar_url: string | null;
+            /**
+             * @description A Viewer has no right, also when named.
+             * @enum {string}
+             */
+            role: "owner" | "admin" | "member" | "viewer";
+        };
+        BranchRight: {
+            /**
+             * @description The lowest workspace role that has the right. With none, only the named people have it.
+             * @enum {string}
+             */
+            role: "owner" | "admin" | "member" | "none";
+            people: components["schemas"]["BranchRulePerson"][];
+            /** @description Whether the caller has the right. */
+            allowed: boolean;
+        };
+        /** @description base: start a new branch from it. merge: merge into it. delete: delete it. */
+        BranchRights: {
+            base: components["schemas"]["BranchRight"];
+            merge: components["schemas"]["BranchRight"];
+            delete: components["schemas"]["BranchRight"];
+        };
+        BranchRule: {
+            name: string;
+            /** @description Whether a GitHub branch protection or ruleset covers the branch. missing means that the branch does not exist, and null that the request did not ask. */
+            github: ("none" | "present" | "missing" | "unknown") | null;
+            base: components["schemas"]["BranchRight"];
+            merge: components["schemas"]["BranchRight"];
+            delete: components["schemas"]["BranchRight"];
+        };
+        BranchRules: {
+            /** @description 0 while nothing is saved. */
+            version: number;
+            editable: boolean;
+            default: components["schemas"]["BranchRights"];
+            branches: components["schemas"]["BranchRule"][];
+        };
+        BranchRightSave: {
+            /**
+             * @description The lowest workspace role that has the right. With none, only the named people have it.
+             * @enum {string}
+             */
+            role: "owner" | "admin" | "member" | "none";
+            people: string[];
+        };
+        BranchRightsSave: {
+            base: components["schemas"]["BranchRightSave"];
+            merge: components["schemas"]["BranchRightSave"];
+            delete: components["schemas"]["BranchRightSave"];
+        };
+        BranchRuleSave: {
+            name: string;
+            base: components["schemas"]["BranchRightSave"];
+            merge: components["schemas"]["BranchRightSave"];
+            delete: components["schemas"]["BranchRightSave"];
+        };
+        BranchRulesUpdate: {
+            /** @description The version that the change is based on. */
+            version: number;
+            default: components["schemas"]["BranchRightsSave"];
+            branches: components["schemas"]["BranchRuleSave"][];
+        };
         /** @enum {string} */
         NotificationEvent: "merged" | "conflict" | "ci_failed";
         NotificationChannel: {
@@ -1459,6 +1550,15 @@ export interface components {
         };
         /** @description Upstream provider failure */
         ProviderFailure: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Permission denied, CSRF validation failed, or branch_rule_denied when a branch rule does not allow the action */
+        BranchForbidden: {
             headers: {
                 [name: string]: unknown;
             };
@@ -2370,6 +2470,76 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    getBranchRules: {
+        parameters: {
+            query?: {
+                /** @description Also read whether GitHub protects the named branches. */
+                github?: "true";
+            };
+            header?: never;
+            path: {
+                repository_id: components["parameters"]["RepositoryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchRules"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    saveBranchRules: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Session-bound CSRF token returned by GET /me. */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path: {
+                repository_id: components["parameters"]["RepositoryId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchRulesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchRules"];
+                };
+            };
+            400: components["responses"]["InvalidInput"];
+            401: components["responses"]["AuthenticationRequired"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["RateLimited"];
+            502: components["responses"]["ProviderFailure"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     checkMergedTasks: {
         parameters: {
             query?: never;
@@ -2802,7 +2972,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["AuthenticationRequired"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["BranchForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["RateLimited"];
@@ -2913,7 +3083,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["AuthenticationRequired"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["BranchForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["RateLimited"];
@@ -3018,7 +3188,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidInput"];
             401: components["responses"]["AuthenticationRequired"];
-            403: components["responses"]["Forbidden"];
+            403: components["responses"]["BranchForbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             429: components["responses"]["RateLimited"];

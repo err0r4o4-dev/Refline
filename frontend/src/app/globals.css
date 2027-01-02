@@ -725,6 +725,46 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 .profile-summary > div { display: grid; min-width: 0; }
 .profile-summary .avatar { width: 44px; height: 44px; font-size: 1.07rem; }
 
+/* Branch rules */
+.rules-limits { margin-top: 0; }
+.rules-limits .icon { flex: none; margin-top: .2em; }
+.rules-add { align-items: center; }
+.rules-add label { font-weight: 550; }
+.rules-add .load-more { margin-top: 0; }
+.rules-add select { transition: background-color 150ms, border-color 150ms; }
+.rules-add select:hover:not(:disabled) { border-color: var(--text-muted); }
+.rules-add select:active:not(:disabled) { background-color: var(--surface-muted); }
+.branch-rules table { width: 100%; border-collapse: collapse; text-align: start; }
+.branch-rules :is(th, td) { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; font-weight: 400; }
+.branch-rules thead th { padding-top: 0; font-size: .88rem; color: var(--text-muted); }
+.branch-rules tbody th { width: 30%; min-width: 130px; }
+.branch-rules tbody th > :first-child { display: block; font-weight: 550; overflow-wrap: anywhere; }
+.branch-rules tbody th small { display: block; margin-top: 3px; font-size: .86rem; color: var(--text-muted); }
+.branch-rules tbody th .chip { margin-top: 4px; }
+.branch-rules tr { transition: opacity 160ms var(--ease-out); }
+@starting-style { .branch-rules tbody tr { opacity: 0; } }
+.branch-rules .rule-right { text-align: start; }
+.branch-rules .rule-right > span:first-child, .branch-rules span.rule-right { display: inline-block; }
+.branch-rules .rule-right > span:first-child::first-letter, .branch-rules span.rule-right::first-letter { text-transform: uppercase; }
+.branch-rules .rule-remove { padding-right: 0; text-align: end; }
+.rule-label { display: none; }
+.rule-people { max-height: 240px; overflow-y: auto; margin-top: 8px; }
+.workspace-dialog .rule-people label:has(:disabled) { color: var(--text-muted); cursor: not-allowed; }
+.workspace-dialog .rule-people input:only-of-type { grid-row: auto; }
+.rule-nobody { margin: 14px 0 0; transition: opacity 160ms var(--ease-out); }
+@starting-style { .rule-nobody { opacity: 0; } }
+@media (max-width: 1023px) {
+  .branch-rules thead { display: none; }
+  .branch-rules :is(table, tbody, tr, th, td) { display: block; }
+  .branch-rules tbody tr { position: relative; margin-bottom: var(--gap); padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  .branch-rules tbody :is(th, td) { width: auto; padding: 6px 0; border: 0; }
+  .branch-rules tbody th { padding-top: 0; padding-right: 44px; }
+  .branch-rules td:not(.rule-remove) { display: grid; grid-template-columns: minmax(96px, 34%) minmax(0, 1fr); align-items: center; justify-items: start; gap: 8px; }
+  .rule-label { display: block; font-size: .88rem; color: var(--text-muted); }
+  .branch-rules .rule-remove { position: absolute; inset: 6px 8px auto auto; padding: 0; }
+  .branch-rules .rule-remove:empty { display: none; }
+}
+
 /* Task rows and the full task view */
 .tasks-main { container-type: inline-size; }
 .back-link { display: inline-flex; align-items: center; gap: 8px; min-height: var(--control); cursor: pointer; }
@@ -848,7 +888,7 @@ label:has(input:checked) > .theme-preview { border-color: var(--accent); box-sha
 @container (min-width: 720px) {
   .branch-row, .data-rows > li { grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(0, 1fr) auto; }
   .row-chips:empty { display: flex; }
-  .settings-card:not(.settings-general) { grid-template-columns: minmax(0, 260px) minmax(0, 480px); column-gap: 48px; }
+  .settings-card:not(.settings-general, .branch-rules) { grid-template-columns: minmax(0, 260px) minmax(0, 480px); column-gap: 48px; }
   .settings-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
   .settings-general .settings-row { grid-template-columns: minmax(0, 260px) minmax(0, 480px); gap: 8px 48px; padding-block: 20px; }
   .settings-general .settings-row:first-child { padding-top: 0; }

@@ -30,6 +30,7 @@ it('asks for a branch name again with the new token after the session rotated',a
     const path=String(url);
     if(path.endsWith('/me'))return Response.json({user:{id:'user'},csrf_token:'rotated'});
     if(path.endsWith('/workspaces/workspace/repositories'))return Response.json({items:[repo],next_cursor:null});
+    if(path.endsWith('/branch-rules'))return Response.json({code:'service_unavailable',message:'Service unavailable'},{status:503});
     if(path.includes('/remote-branches'))return Response.json({items:[{name:'main',sha:'abc',protected:false}],next_cursor:null});
     if(path.endsWith('/branch-suggestions')){
       const token=new Headers(options?.headers).get('X-CSRF-Token');tokens.push(token);

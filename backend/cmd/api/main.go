@@ -14,6 +14,7 @@ import (
 	"refline/backend/internal/ai"
 	"refline/backend/internal/auth"
 	"refline/backend/internal/branch"
+	"refline/backend/internal/branchrule"
 	"refline/backend/internal/config"
 	"refline/backend/internal/database"
 	"refline/backend/internal/github"
@@ -102,6 +103,7 @@ func run(logger *slog.Logger) error {
 	}
 	branch.NewService(pool, repositories, namingProvider, aiConfig.Model, aiConfig.DailyLimit, logger).WithGlobalLimit(aiConfig.GlobalDailyLimit).Register(router, requireMembership)
 	branch.NewCreationService(pool, repositories, api, logger).WithSharedLimit(sharedLimit).Register(router, requireMembership)
+	branchrule.NewService(pool, repositories, api, logger).Register(router, requireMembership)
 	notifications := notify.NewService(pool, cipher, notify.NewSender(nil), logger).WithSharedLimit(sharedLimit)
 	notifications.Register(router, requireMembership)
 	merges := branch.NewMergeService(pool, repositories, api, logger).WithSharedLimit(sharedLimit).WithNotifications(notifications)

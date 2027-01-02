@@ -24,6 +24,10 @@ erDiagram
     tasks ||--o{ branch_suggestions : generates
     tasks ||--o{ branches : links
     repositories ||--o{ branches : contains
+    repositories ||--o| repository_branch_settings : has
+    repositories ||--o{ branch_rules : limits
+    branch_rules ||--o{ branch_rule_people : names
+    workspace_members ||--o{ branch_rule_people : receives
     workspaces ||--o{ activity_logs : records
 ```
 
@@ -47,6 +51,9 @@ All entity `id` fields below are UUID v7 primary keys unless noted. Tenant table
 | task_assignees | workspace_id, task_id, user_id, assigned_at | Composite PK (task_id, user_id); same-workspace active membership required when assigning. |
 | branch_suggestions | id, workspace_id, task_id, repository_id, base_branch, branch_name, model, created_by, created_at | Validated suggested name; no raw AI response or credentials. Repository is in task workspace. |
 | branches | id, workspace_id, task_id, repository_id, base_branch, base_sha, branch_name, idempotency_key, request_fingerprint, status, created_by, attempted_at, remote_sha, error_code, deleted_at, deleted_sha, restoring, has_commits, commits_checked_at, merged_at, work_sha, created_at, updated_at | Unique (repository_id, branch_name) among branches that are not deleted or that are being restored; unique (workspace_id, idempotency_key); evidence of remote result and safe error code. |
+| repository_branch_settings | repository_id, workspace_id, version, updated_at | One row per repository with saved branch rules. The version refuses a save that started from older rules. Without a row every Owner, Admin and Member has all rights. |
+| branch_rules | id, workspace_id, repository_id, branch_name nullable, base_role, merge_role, delete_role | Unique (repository_id, branch_name), also for the one row without a name, which covers all other branches. Roles are owner, admin, member or none. |
+| branch_rule_people | workspace_id, rule_id, action, user_id, created_at | Composite PK (rule_id, action, user_id); action is base, merge or delete; same-workspace membership required. A row counts only if it is not older than the person's `joined_at`. When `workspace_members.removed_at` is set, a trigger deletes the person's rows and raises `version` for the affected repositories. |
 | activity_logs | id, workspace_id, actor_id nullable, action, resource_type, resource_id, outcome, metadata jsonb, created_at | Append-only application records; actor may be null for verified system events; redacted allowlisted metadata. |
 | ai_requests | id, workspace_id, task_id, actor_id, model, quota_date, status, started_at, completed_at | Durable quota reservation and safe outcome (reserved, success, failed, unknown). Enforce workspace/day limits with a transaction-locked counter or equivalent atomic reservation. No prompt/credential storage. |
 | github_webhook_deliveries | id, delivery_id, event_type, status, received_at, processed_at | Unique delivery_id; persist verified event processing state to support replay protection. Provider delivery IDs are external strings. |
@@ -135,6 +142,7 @@ The [design](superpowers/specs/2026-12-23-merge-through-pull-requests-design.md)
 | 00024 | `tasks.deleted_at` | Time of a permanent deletion, allowed only on an archived task. No task endpoint returns the task again. Its row stays for its branches, pull requests and AI requests. |
 | 00025 | `branches`, `branch_suggestions`, `workspaces` | Names accept capital letters and dots, which the API allows only in a task ID. The default template becomes `{type}/{task_id}-{slug}`, also for workspaces that used `{type}/{slug}`. |
 | 00026 | `workspace_members.role_customized` | Marks non-owner roles set explicitly in Refline or through an accepted invitation so GitHub synchronization keeps them while repository access remains. Cleared on removal and when a legacy workspace opts into GitHub management. |
+| 00027 | `repository_branch_settings`, `branch_rules`, `branch_rule_people` | Who can use a branch as a base, merge into it and delete it. |
 | 00020 | `branch_actions` | Also accepts `restore`, which needs `expected_sha`. |
 
 Migrations 00012 and 00015 only add objects. Rolling one back deletes the history stored in its tables. Migration 00016 changes no existing data. Rolling it back turns `merged` tasks into `in_progress` and deletes the stored CI states.
@@ -152,6 +160,8 @@ Applying it again after a rollback does not bring the `restore` actions back. Re
 Migration 00024 changes no existing data. Rolling it back drops the column, so deleted tasks are in the archive again.
 
 Rolling back migration 00025 stops with an error while a branch or suggestion has a capital letter or dot in its name. It changes no names. Templates with `{task_id}` go back to one that the previous release accepts.
+
+Migration 00027 only adds tables. Rolling it back deletes all branch rules, so every Owner, Admin and Member with push access can again create from, merge into and delete every branch.
 
 ## Open decisions
 

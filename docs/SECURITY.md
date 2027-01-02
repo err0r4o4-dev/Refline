@@ -16,18 +16,23 @@ All repository-scoped operations also require the necessary GitHub access.
 | Create/edit/archive/restore tasks | Yes | Yes | Yes | No |
 | Permanently delete an archived task | Yes | Yes | No | No |
 | Generate/manual-edit branch names | Yes | Yes | Yes | No |
-| Create branch | Yes | Yes | Yes | No |
-| Open a pull request, merge | Yes | Yes | Yes | No |
-| Delete a branch | Yes | Yes | Yes | No |
+| Create branch | Yes† | Yes† | Yes† | No |
+| Open a pull request | Yes | Yes | Yes | No |
+| Merge | Yes† | Yes† | Yes† | No |
+| Delete a branch | Yes† | Yes† | Yes† | No |
 | Restore a deleted branch, also one that someone else deleted | Yes | Yes | Yes | No |
 | Manage Discord and Slack notifications | Yes | Yes | No | No |
 | Invite/revoke pending invitations | Yes | Yes | No | No |
 | Manage members | Yes | Yes* | No | No |
 | Connect/disconnect repositories | Yes | Yes | No | No |
 | Update workspace settings | Yes | Yes | No | No |
+| Read branch rules | Yes | Yes | Yes | Yes |
+| Change branch rules | Yes | No | No | No |
 | Archive workspace | Yes | No | No | No |
 
 *Admins manage Member and Viewer roles only. Owners manage Admin, Member and Viewer roles. No endpoint can remove or promote an owner by ordinary role editing. Workspace hard deletion and owner transfer are deferred pending separate designs.
+
+†The branch rules of the repository can take this right from a role, the Owner included, or give it to named people. See [Branch rules](#branch-rules).
 
 ## Authentication
 
@@ -95,6 +100,23 @@ Implemented in Phase 10. The [design](superpowers/specs/2026-12-23-merge-through
 - Encrypt webhook URLs, never return them after saving and never log them. Escape message text so that it cannot mention people or channels.
 - Tell Owner/Admin that a notification exposes repository, branch and task names to everyone in the channel.
 
+## Branch rules
+
+The [design](superpowers/specs/2027-01-02-release-and-branch-rules-design.md) holds the full rules. Independent review is required before production use.
+
+- The API enforces the rules. The texts and disabled buttons in the browser are only hints.
+- Only the Owner saves rules. A save names the version it started from, and an older version is refused.
+- Check the right before any request to GitHub that changes something. Check it again in the transaction that reserves the action, under the workspace lock that a save of the rules also takes. An action reserved before a rule changed still finishes.
+- A rule only takes rights away from a role that could act before, or names people with such a role. Workspace role, repository access, push access and GitHub's own rules are still checked. A Viewer never has a right, also when named.
+- A named right ends with the membership, however it ends. The database then also raises the version of the rules, so a save from a page that still shows the person is refused. Someone who joins again has to be named again.
+- Restoring a branch and opening a pull request have no rule.
+
+Limits of enforcement:
+
+- The rules do not apply on GitHub. Anyone with push access can still push, merge and delete there, unless a GitHub rule prevents it. Merges made on GitHub are recorded as before.
+- The rules belong to one workspace. If the same GitHub repository is connected in another workspace, the rules there apply to branches created there.
+- The settings show whether GitHub reports a rule for a branch, but not whether that rule blocks direct changes. Never call a branch fully protected.
+
 ## Secrets and logs
 
 - Keep OAuth secrets, GitHub App private keys, webhook secrets, session secrets, database URLs and 9Router credentials server-side.
@@ -120,6 +142,7 @@ Use TLS and suitable cookie configuration. Configure Cloudflare DNS initially an
 | Merge and deletion | Moved head, moved base, conflict, blocked merge, lost response, double click, merge against delete, commits added after merge, base or default branch, unmerged commits without the typed name, missed merge, branch that disappears or returns, reused name |
 | Restore | Uncertain or different commit, commit gone, branch present at the same or another commit, name used by another branch before or during the restore, lost response, simultaneous restores, revoked push access, pull requests of another branch with the name |
 | CI after a merge | Forged or unrelated event, other installation or workspace, repeated and simultaneous events, incomplete reading, manual move during a check, token scope, no key or token in logs and errors |
+| Branch rules | Each role and named people for each action, Viewer and former member who are named, a save from before someone left, changes by anyone but the Owner, stale save, people and repositories of another workspace, a rule that changes while a merge runs |
 | Notifications | Lookalike hosts, redirects, mention injection, duplicate events, URL absent from responses and logs |
 | AI | Malformed output, invalid branch name, timeout, quota enforcement and manual fallback |
 | Logs | No credential/session/token exposure, safe error envelopes |

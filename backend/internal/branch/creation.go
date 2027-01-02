@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"refline/backend/internal/activity"
 	"refline/backend/internal/apperr"
+	"refline/backend/internal/branchrule"
 	"refline/backend/internal/database/sqlc"
 	"refline/backend/internal/middleware"
 	"refline/backend/internal/repository"
@@ -157,7 +158,7 @@ func (s *CreationService) existing(ctx context.Context, actor, taskID uuid.UUID,
 // Create claims a single durable attempt before the create-only provider call.
 // The bool reports whether this request reserved the operation.
 func (s *CreationService) Create(ctx context.Context, actor, taskID, key uuid.UUID, input CreateInput) (Operation, bool, error) {
-	if key == uuid.Nil || input.RepositoryID.Version() != 7 || !validBase(input.BaseBranch) || !validBase(input.BranchName) || len(input.BranchName) > 128 || (input.SuggestionID != nil && input.SuggestionID.Version() != 7) {
+	if key == uuid.Nil || input.RepositoryID.Version() != 7 || !branchrule.ValidBranchName(input.BaseBranch) || !branchrule.ValidBranchName(input.BranchName) || len(input.BranchName) > 128 || (input.SuggestionID != nil && input.SuggestionID.Version() != 7) {
 		return Operation{}, false, apperr.ErrInvalid
 	}
 	ctx = repository.WithLookupMemo(ctx)
@@ -195,6 +196,9 @@ func (s *CreationService) Create(ctx context.Context, actor, taskID, key uuid.UU
 	}
 	target, err := s.access.BranchTarget(ctx, actor, row.WorkspaceID, input.RepositoryID, true)
 	if err != nil {
+		return Operation{}, false, err
+	}
+	if err := branchrule.Check(ctx, s.q, row.WorkspaceID, input.RepositoryID, actor, input.BaseBranch, branchrule.Base); err != nil {
 		return Operation{}, false, err
 	}
 	proofs := map[uuid.UUID]repository.Proof{row.RepositoryID: primaryProof, input.RepositoryID: target.Proof}
@@ -283,6 +287,10 @@ func (s *CreationService) reserve(ctx context.Context, actor uuid.UUID, task sql
 	q := s.q.WithTx(tx)
 	space, err := lockContext(ctx, q, actor, task, proofs)
 	if err != nil {
+		return sqlc.Branch{}, false, err
+	}
+	// The rules can have changed since the first check. The lock keeps them as they are now.
+	if err := branchrule.Check(ctx, q, task.WorkspaceID, input.RepositoryID, actor, input.BaseBranch, branchrule.Base); err != nil {
 		return sqlc.Branch{}, false, err
 	}
 	if validTaskName(space.TaskPrefix, task, input.BranchName) != nil {

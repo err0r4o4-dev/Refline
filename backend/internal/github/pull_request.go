@@ -261,6 +261,33 @@ func (a *API) BranchProtected(ctx context.Context, token, owner, repo, branch st
 	return found.GetProtected(), nil
 }
 
+// BranchRuleState reports whether a branch protection or a ruleset covers the branch: "none", "present" or "missing"
+// for a branch that does not exist. It does not say what the rule forbids.
+func (a *API) BranchRuleState(ctx context.Context, token, owner, repo, branch string) (string, error) {
+	client, err := a.as(token)
+	if err != nil {
+		return "", err
+	}
+	found, response, err := client.Repositories.GetBranch(ctx, owner, repo, branch, 0)
+	// The library reports the status of this call only in the response.
+	if err != nil && response != nil && response.StatusCode == http.StatusNotFound {
+		return "missing", nil
+	}
+	if err != nil {
+		return "", failure(err)
+	}
+	if found.GetProtected() {
+		return "present", nil
+	}
+	for _, err := range client.Repositories.ListRulesForBranchIter(ctx, owner, repo, branch, &gh.ListOptions{PerPage: 1}) {
+		if err != nil {
+			return "", failure(err)
+		}
+		return "present", nil
+	}
+	return "none", nil
+}
+
 // ContainsCommit reports whether the history of head has the commit.
 func (a *API) ContainsCommit(ctx context.Context, token, owner, repo, head, sha string) (bool, error) {
 	client, err := a.as(token)

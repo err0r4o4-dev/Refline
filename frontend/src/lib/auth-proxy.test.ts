@@ -261,3 +261,16 @@ it('forwards branch deletion, restoring and the notification settings of known p
   for(const [method,path] of [['DELETE',`branches/${id}/delete`],['GET',`branches/${id}/restore`],['POST',base],['GET',`${base}/discord`],['PUT',`${base}/teams`]])expect(await send(method,path)).toBeGreaterThanOrEqual(400);
   expect(fetcher).toHaveBeenCalledTimes(9);
 });
+
+it('forwards the branch rules of a repository as GET and PUT only',async()=>{
+  const path='repositories/019abc00-0000-7000-8000-000000000002/branch-rules';
+  const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response('{}',{status:200,headers:{'content-type':'application/json'}}));
+  const send=async(method:string,query='')=>(await forwardBrowserAPI(new Request(`http://localhost:3100/api/v1/${path}${query}`,{method,...(method==='PUT'?{body:'{}',headers:{'X-CSRF-Token':'fixture-csrf'}}:{})}),path.split('/'),origin,fetcher)).status;
+  expect(await send('GET','?github=true')).toBe(200);
+  expect(String(fetcher.mock.calls[0][0])).toBe(`${origin}/api/v1/${path}?github=true`);
+  expect(await send('PUT')).toBe(200);
+  expect(new Headers(fetcher.mock.calls[1][1]?.headers).get('x-csrf-token')).toBe('fixture-csrf');
+  expect(await send('DELETE')).toBe(405);
+  expect(await send('POST')).toBe(405);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});

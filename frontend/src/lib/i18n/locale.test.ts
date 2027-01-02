@@ -52,7 +52,7 @@ function apiMessages() {
   for(const file of readdirSync(root,{recursive:true,encoding:'utf8'})){
     if(!file.endsWith('.go')||file.endsWith('_test.go'))continue;
     for(const line of readFileSync(new URL(file.replaceAll('\\','/'),root),'utf8').split('\n')){
-      const call=/\b(?:Error|writeError)\(w, (?!r \*)/.test(line)&&!line.includes('conflict.Code, conflict.Message');
+      const call=/\b(?:Error|writeError)\(w, (?!r \*)/.test(line)&&!/(?:conflict|denied)\.Code, (?:conflict|denied)\.Message/.test(line);
       const text=(call?/"[a-z_]+", "([^"]+)"\)/:/Code: "[a-z_]+", Message: "([^"]+)"/).exec(line)?.[1];
       // A message built at run time cannot be checked here, so it has to be a fixed string.
       if(call&&!text)throw new Error(`No fixed error message in ${file}: ${line.trim()}`);

@@ -51,7 +51,8 @@ export function mergeArt(state:'loading'|'unresolved'|'none'|'open'|'merged'|'ag
   }
 }
 
-export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,onDone,onDelete,onChanged,onDismiss}:{branch:BranchOperation;task:Task;remaining:number;canWrite:boolean;profile:Profile;onProfile:(profile:Profile)=>void;onDone:()=>void;onDelete:(branch:BranchOperation)=>void;onChanged:()=>Promise<void>;onDismiss:()=>void}) {
+// denied is the reason why a branch rule forbids this merge. Opening a pull request has no rule.
+export function MergeDialog({branch,task,remaining,canWrite,denied,profile,onProfile,onDone,onDelete,onChanged,onDismiss}:{branch:BranchOperation;task:Task;remaining:number;canWrite:boolean;denied?:string;profile:Profile;onProfile:(profile:Profile)=>void;onDone:()=>void;onDelete:(branch:BranchOperation)=>void;onChanged:()=>Promise<void>;onDismiss:()=>void}) {
   const t=useT();
   const client=useQueryClient();
   const path=`branches/${branch.id}/merge`;
@@ -103,6 +104,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
   }
   const starting=!!checks&&(checks.state==='none'||(checks.state==='unavailable'&&!checks.denied)||(recent&&checks.state==='passed'))&&settledHead!==head;
   const canOpen=canWrite&&(state==='none'||state==='again')&&view?.mergeability==='none'&&!!view.head_sha&&view.changes?.total_commits!==0;
+  const canMerge=canWrite&&state==='open'&&!denied;
   const prBody=editedPrBody??draftChangeMessage(task,current,view?.changes);
   const mergeTitle=editedMergeTitle??draftMergeTitle(task,current,view?.pull_request_title,pull?.number);
   const mergeMessage=editedMergeMessage??draftChangeMessage(task,current,view?.changes);
@@ -206,6 +208,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         }
       }
       pause(reason);
+      if(reason instanceof APIError&&reason.code==='branch_rule_denied')void client.invalidateQueries({queryKey:['branch-rules',profile.user.id]});
       setError(explain(reason));
     }finally{pending.current=false;setBusy(null);}
   }
@@ -236,7 +239,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         {local&&isSafeName(base)&&<><p className="item-meta">{t('merge.conflictLocal')}</p><pre className="branch-command"><code>{`${local}\ngit merge origin/${base}`}</code></pre></>}
       </div>}
       {view.changes&&view.changes.total_commits>0&&<Changes changes={view.changes}/>}
-      {checks&&<CheckResults checks={checks} canMerge={canWrite&&view.mergeability==='clean'&&!!view.methods.length} waiting={opened&&starting&&checks.state==='none'}/>}
+      {checks&&<CheckResults checks={checks} canMerge={canMerge&&view.mergeability==='clean'&&!!view.methods.length} waiting={opened&&starting&&checks.state==='none'}/>}
       {checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
       {canOpen&&<form id="open-pull-request" className="merge-fields" onSubmit={event=>{event.preventDefault();if(title.trim()&&prBody.trim())void submit({path:'pull-request',body:{title:title.trim(),body:prBody.trim()}});}}>
         <div className="merge-field">
@@ -248,9 +251,9 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
           <textarea id="pull-request-body" value={prBody} rows={6} maxLength={4000} disabled={!!busy} onChange={event=>setEditedPrBody(event.target.value)}/>
         </div>
       </form>}
-      {canWrite&&state==='open'&&!!view.methods.length&&<fieldset id="merge-method" role="radiogroup" aria-labelledby="merge-method-label" disabled={!!busy}><legend id="merge-method-label">{t('merge.method')}</legend>
+      {canMerge&&!!view.methods.length&&<fieldset id="merge-method" role="radiogroup" aria-labelledby="merge-method-label" disabled={!!busy}><legend id="merge-method-label">{t('merge.method')}</legend>
         <div className="option-list">{view.methods.map(value=><label key={value}><input type="radio" name="merge-method" value={value} checked={value===method} aria-labelledby={`merge-method-${value}`} aria-describedby={`merge-method-${value}-hint`} onChange={()=>setChosen(value)}/><span id={`merge-method-${value}`}>{t(methodKeys[value])}</span><small id={`merge-method-${value}-hint`}>{t(methodHints[value])}</small></label>)}</div></fieldset>}
-      {canWrite&&state==='open'&&needsMergeMessage&&<div className="merge-fields">
+      {canMerge&&needsMergeMessage&&<div className="merge-fields">
         <div className="merge-field">
           <label htmlFor="merge-commit-title">{t('merge.commitTitle')}</label>
           <input id="merge-commit-title" value={mergeTitle} maxLength={256} disabled={!!busy} autoComplete="off" onChange={event=>setEditedMergeTitle(event.target.value)}/>
@@ -260,8 +263,9 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
           <textarea id="merge-commit-message" value={mergeMessage} rows={6} maxLength={4000} disabled={!!busy} onChange={event=>setEditedMergeMessage(event.target.value)}/>
         </div>
       </div>}
-      {canWrite&&state==='open'&&method==='rebase'&&<p className="item-meta">{t('merge.rebaseNoMessage')}</p>}
-      {canWrite&&state==='open'&&!view.methods.length&&<p className="item-meta">{t('merge.noMethods')}</p>}
+      {canMerge&&method==='rebase'&&<p className="item-meta">{t('merge.rebaseNoMessage')}</p>}
+      {canMerge&&!view.methods.length&&<p className="item-meta">{t('merge.noMethods')}</p>}
+      {canWrite&&denied&&(canOpen||state==='open')&&<p id="merge-denied" className="detail-note">{denied}</p>}
       <RequestError error={error??pollError??(query.error&&explain(query.error))} onRetry={!busy&&!query.isFetching&&[error,pollError,query.error].some(limited)?()=>void reload():undefined}/>
       {mayNeedApproval(error??pollError??query.error)&&!checksDenied&&<AppApproval branch={current} userId={profile.user.id}/>}
       <div className="dialog-actions">
@@ -269,7 +273,7 @@ export function MergeDialog({branch,task,remaining,canWrite,profile,onProfile,on
         {state==='unresolved'&&<button type="button" className="secondary-button" disabled={query.isFetching} onClick={()=>void reload()}>{query.isFetching&&spinner}{t('branchOp.check')}</button>}
         {canWrite&&state!=='merged'&&<button type="button" className="secondary-button" disabled={!!busy} onClick={onDismiss}>{t(canOpen||state==='open'?'common.cancel':'common.close')}</button>}
         {canOpen&&<button type="submit" form="open-pull-request" className="primary-button" aria-busy={!!busy} disabled={!!busy||!title.trim()||!prBody.trim()}>{busy&&spinner}{t(busy?'merge.opening':'merge.open')}</button>}
-        {canWrite&&state==='open'&&<button type="button" className="primary-button" aria-busy={!!busy} disabled={!!busy||query.isFetching||view.mergeability!=='clean'||!method||!mergeMessageReady} onClick={()=>{if(method&&mergeMessageReady)void submit({path:'merge',body:method==='rebase'?{method,head_sha:view.head_sha}:{method,head_sha:view.head_sha,commit_title:mergeTitle.trim(),commit_message:mergeMessage.trim()}});}}>{busy&&spinner}{busy?t('merge.merging'):t('merge.confirm',{base})}</button>}
+        {canWrite&&state==='open'&&<button type="button" className="primary-button" aria-busy={!!busy} aria-describedby={denied?'merge-denied':undefined} disabled={!!busy||!!denied||query.isFetching||view.mergeability!=='clean'||!method||!mergeMessageReady} onClick={()=>{if(method&&mergeMessageReady)void submit({path:'merge',body:method==='rebase'?{method,head_sha:view.head_sha}:{method,head_sha:view.head_sha,commit_title:mergeTitle.trim(),commit_message:mergeMessage.trim()}});}}>{busy&&spinner}{busy?t('merge.merging'):t('merge.confirm',{base})}</button>}
         {canWrite&&state==='merged'&&!current.deleted_at&&<button type="button" className="secondary-button" data-tone="danger" onClick={()=>onDelete(current)}><Icon name="trash"/>{t('deleteBranch.action')}</button>}
         {canWrite&&state==='merged'&&task.status!=='done'&&task.merge_checks!=='waiting'&&<button type="button" className="primary-button" onClick={onDone}><Icon name="check"/>{t('merge.moveDone')}</button>}
       </div>
