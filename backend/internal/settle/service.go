@@ -97,7 +97,7 @@ func (s *Service) evaluate(ctx context.Context, workspace, id uuid.UUID, first f
 			return false, err
 		}
 	}
-	// The first step skips a locked branch. From here on, nobody can store a merge until the move is done.
+	// The first step skips a locked branch, and this waits for it. From here on, nobody can store a merge until the move is done.
 	key := sqlc.LockTaskBranchesParams{WorkspaceID: workspace, TaskID: id}
 	if err := q.LockTaskBranches(ctx, key); err != nil {
 		return false, err

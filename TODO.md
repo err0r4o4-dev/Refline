@@ -350,7 +350,8 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
   - [x] Approve the design, including its proposed items (approved by the user on 2027-01-02)
   - [x] Migration 00028, API and frontend in English and Thai, with the local gates, foundation smoke and domain E2E (2027-01-02)
   - [x] Independent review (2027-01-02): no critical finding. Two important and the minor findings were fixed, except those below
-  - [ ] Independent review of the lock order in `internal/settle`, which changed after that review
+  - [x] Independent review of the lock order in `internal/settle` (2027-01-02): the order is sound. A merge that was stored while an open page read the branch could be undone, and a repository event could deadlock with a move. Both are fixed
+  - [ ] Left from that review, older than this change: a sign-out during a token refresh can delay a merge by some seconds, because `LockSessionUser` uses `FOR UPDATE`
   - [ ] Left from the review: ask less often when only merged branches wait, and tests for one repository in two workspaces and for a real deletion and restore
   - [ ] Release in the order migration 00028, API, frontend
   - [ ] Subscribe the GitHub App to `Push` events

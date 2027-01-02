@@ -19,7 +19,7 @@
 - Each merge moves its task back at most once.
 - The push handler makes no GitHub request and needs no token.
 - Fallback: every 15 minutes, for 14 days after the merge, within the existing limit of five branches per request. Branches that are not merged go first.
-- Lock order: a transaction that changes a task locks the workspace first and skips locked branches. A webhook transaction locks branches and never the workspace.
+- Lock order: a transaction that changes a task locks the workspace first. Its first step skips a locked branch, and it then locks all branches of the task before it reads the merges (changed after the review). A webhook transaction locks branches and never the workspace.
 - UI text in English and Thai. Both themes, keyboard, reduced motion, and 360, 390 and 1280 pixels.
 
 ## Review Focus

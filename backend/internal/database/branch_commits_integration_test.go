@@ -383,6 +383,27 @@ func TestBranchCommitsDisposable(t *testing.T) {
 		}
 	})
 
+	t.Run("a pull request that is merged during the check is not undone", func(t *testing.T) {
+		id := working(t)
+		land(id)
+		look(t)
+		push(id)
+		due(id, "301 seconds")
+		commits.set(func() {
+			commits.hook = func() {
+				f.merged(t, id)
+				f.moves(t)
+			}
+		})
+		if look(t) {
+			t.Fatal("the commits of the merged pull request count as new")
+		}
+		f.status(t, id, "merged")
+		if f.count("SELECT count(*) FROM activity_logs WHERE resource_id=$1 AND action='task.reopened'", f.taskOf(id)) != 0 {
+			t.Fatal("the task was moved back")
+		}
+	})
+
 	t.Run("a task waits for its other branches", func(t *testing.T) {
 		id := working(t)
 		other := f.branch(t)

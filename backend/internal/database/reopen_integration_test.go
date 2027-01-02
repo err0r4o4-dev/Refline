@@ -269,6 +269,35 @@ func TestReopenDisposable(t *testing.T) {
 		f.status(t, id, "in_progress")
 	})
 
+	t.Run("a change of the repository does not wait for a running move", func(t *testing.T) {
+		id := finished(t)
+		move, err := f.pool.Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer move.Rollback(f.ctx)
+		// The activity of a move keeps the repository from being deleted until the transaction ends.
+		if _, err := move.Exec(f.ctx, "SELECT 1 FROM repositories WHERE id=(SELECT repository_id FROM branches WHERE id=$1) FOR KEY SHARE", id); err != nil {
+			t.Fatal(err)
+		}
+		change, err := f.pool.Begin(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer change.Rollback(f.ctx)
+		if _, err := change.Exec(f.ctx, "SET LOCAL lock_timeout='500ms'"); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := sqlc.New(change).SetInstallationRepositoriesState(f.ctx, sqlc.SetInstallationRepositoriesStateParams{GithubInstallationID: 11, GithubRepoIds: []int64{101}, FromState: "active", ToState: "unavailable"})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("changed %d repositories, %v", len(rows), err)
+		}
+		// A task or branch that is being created still waits for the change.
+		if _, err := move.Exec(f.ctx, "SELECT 1 FROM repositories WHERE id=$1 FOR SHARE NOWAIT", rows[0].ID); err == nil {
+			t.Fatal("the change does not hold the repository")
+		}
+	})
+
 	t.Run("a deletion before the move changes nothing", func(t *testing.T) {
 		id := finished(t)
 		mark(t, id)

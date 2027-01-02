@@ -302,7 +302,7 @@ const setInstallationRepositoriesState = `-- name: SetInstallationRepositoriesSt
 WITH locked AS (
     SELECT r.id FROM repositories r JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
     WHERE i.github_installation_id = $2 AND r.github_repo_id = ANY($3::bigint[])
-      AND r.state = $4::text ORDER BY r.id FOR UPDATE OF r
+      AND r.state = $4::text ORDER BY r.id FOR NO KEY UPDATE OF r
 )
 UPDATE repositories r SET state = $1::text, updated_at = now() FROM locked WHERE r.id = locked.id
 RETURNING r.id, r.workspace_id, r.owner_name, r.repo_name
@@ -322,6 +322,7 @@ type SetInstallationRepositoriesStateRow struct {
 	RepoName    string
 }
 
+// The lock excludes LockTaskRepository but not foreign-key checks, so a transaction that records activity does not wait.
 func (q *Queries) SetInstallationRepositoriesState(ctx context.Context, arg SetInstallationRepositoriesStateParams) ([]SetInstallationRepositoriesStateRow, error) {
 	rows, err := q.db.Query(ctx, setInstallationRepositoriesState,
 		arg.ToState,

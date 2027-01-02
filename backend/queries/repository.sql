@@ -73,10 +73,11 @@ JOIN repositories r ON r.workspace_id = changed.workspace_id AND r.installation_
 WHERE r.state = 'active' ORDER BY r.id;
 
 -- name: SetInstallationRepositoriesState :many
+-- The lock excludes LockTaskRepository but not foreign-key checks, so a transaction that records activity does not wait.
 WITH locked AS (
     SELECT r.id FROM repositories r JOIN github_installations i ON i.workspace_id = r.workspace_id AND i.id = r.installation_id
     WHERE i.github_installation_id = sqlc.arg(github_installation_id) AND r.github_repo_id = ANY(sqlc.arg(github_repo_ids)::bigint[])
-      AND r.state = sqlc.arg(from_state)::text ORDER BY r.id FOR UPDATE OF r
+      AND r.state = sqlc.arg(from_state)::text ORDER BY r.id FOR NO KEY UPDATE OF r
 )
 UPDATE repositories r SET state = sqlc.arg(to_state)::text, updated_at = now() FROM locked WHERE r.id = locked.id
 RETURNING r.id, r.workspace_id, r.owner_name, r.repo_name;
