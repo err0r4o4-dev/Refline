@@ -122,6 +122,17 @@ it('closes the details of the other view',async()=>{
   expect(details()).toBeNull();
 });
 
+it('opens the archive for a link to an archived task, also beyond the loaded page',async()=>{
+  const linked=stored('z',7);
+  show({linked});
+  await screen.findByRole('button',{name:/^Open REF-003/});
+  expect(screen.getByRole('button',{name:'Archived'}).getAttribute('aria-pressed')).toBe('true');
+  expect(within(details()!).getByRole('button',{name:'Restore REF-007'})).toBeTruthy();
+  press('Board');
+  await screen.findByRole('button',{name:/^Open REF-009/});
+  expect(details()).toBeNull();
+});
+
 it('shows read-only details with the branch history',async()=>{
   await openArchive();
   fireEvent.click(opener('REF-003'));

@@ -316,6 +316,12 @@ Selected by the user on 2026-12-24. Add each feature to the [PRD](docs/PRD.md) w
   - [x] Migration 00026 (`workspace_members.role_customized`), API, Members UI in English and Thai, OpenAPI contract, Go and frontend gates, `foundation-smoke.ps1` (`TestHybridMemberManagementDisposable`), and `domain-e2e.ps1` (158 validated exchanges, 56/56 OpenAPI operations)
   - [ ] Verify live GitHub collaborator invitation and removal on a real repository
   - [ ] Release in the order migration 00026, API, frontend
+- [ ] Open the task or page of an Activity event (extends R10). See the [design](docs/superpowers/specs/2027-01-02-activity-links-design.md) and the [plan](docs/superpowers/plans/2027-01-02-activity-links.md)
+  - [x] Approve approach A and the destinations (approved by the user on 2027-01-02)
+  - [x] The API returns `task_id`, and the feed, the Settings and Members tabs and the Archived view open from a link
+  - [x] Pass the Go unit tests and the frontend gates, and check the links in a browser with synthetic data
+  - [ ] Pass foundation smoke and domain E2E, which also run `testActivityTasks` (the local Docker engine did not respond on 2027-01-02)
+  - [ ] Release the API before the frontend
 - [ ] Keep the board search and filters in the URL, so that a filtered view can be shared and survives a reload (extends R06). See the [design](docs/superpowers/specs/2026-12-25-board-filters-in-url-design.md) and the [plan](docs/superpowers/plans/2026-12-25-board-filters-in-url.md)
   - [x] The API, the database and the frontend accept a board or My Tasks page as the sign-in destination
   - [x] The URL holds the search and filters

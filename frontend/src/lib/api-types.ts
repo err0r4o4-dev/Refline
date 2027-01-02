@@ -1364,6 +1364,8 @@ export interface components {
             action: string;
             resource_type: string;
             resource_id: string | null;
+            /** @description The task to open for a task or branch event. Null for other events, for a deleted task, and when the user cannot read the repository the task is in now. */
+            task_id: string | null;
             /** @enum {string} */
             outcome: "success" | "failure" | "pending";
             /** @description Action-specific, redacted and allowlisted metadata. */

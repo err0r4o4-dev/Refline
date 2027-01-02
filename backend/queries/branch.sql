@@ -63,6 +63,6 @@ AND (sqlc.narg(after_id)::uuid IS NULL OR b.id < sqlc.narg(after_id)::uuid)
 ORDER BY b.id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: BranchActivityRepositories :many
-SELECT b.id, t.repository_id AS primary_repository_id FROM branches b
+SELECT b.id, t.repository_id AS primary_repository_id, t.id AS task_id, (t.deleted_at IS NOT NULL)::boolean AS task_deleted FROM branches b
 JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id
 WHERE b.workspace_id = sqlc.arg(workspace_id) AND b.id = ANY(sqlc.arg(branch_ids)::uuid[]);

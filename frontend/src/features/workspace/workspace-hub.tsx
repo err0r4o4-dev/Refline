@@ -21,14 +21,14 @@ import { useTaskFilters } from '../tasks/use-task-filters';
 import { useAccount } from './account-header';
 import { useKeptFocus } from './keep-focus';
 import { recordOpened } from './last-opened';
-import type { Section } from './sections';
+import type { Section,SettingsTab } from './sections';
 import { SettingsPanel } from './settings-panel';
 import { useSidebarChoice } from './use-sidebar-choice';
 import { WorkspaceNav } from './workspace-nav';
 import { WorkspaceSwitcher } from './workspace-switcher';
 import { WorkspaceMembers } from './workspace-members';
 
-export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initialCollapsed=false}:{initialProfile:Profile;id:string;section:Section;taskId?:string;settingsTab?:'integrations';initialCollapsed?:boolean}) {
+export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,membersTab,initialCollapsed=false}:{initialProfile:Profile;id:string;section:Section;taskId?:string;settingsTab?:SettingsTab;membersTab?:'invites';initialCollapsed?:boolean}) {
   const t=useT();
   const [profile,setProfile]=useState(initialProfile);
   const [collapsed,setCollapsed]=useSidebarChoice(initialCollapsed);
@@ -56,7 +56,8 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initi
   const options=extra?[...repositories.items,extra]:repositories.items;
   const selectedRepository=options.find(item=>item.id===requestedRepository)??options.find(item=>item.state==='active')??options[0];
   const repository=selectedRepository?.id??'';
-  const selecting=repositories.isPending||(tasks&&!!taskId&&linkedTask.isPending)||requestedDetail.isFetching&&!listedRepository&&!extra;
+  // A cached copy can be older than the archiving of the task, and the panel chooses its view only once.
+  const selecting=repositories.isPending||(tasks&&!!taskId&&(linkedTask.isPending||linkedTask.isFetching&&!linkedTask.isFetchedAfterMount))||requestedDetail.isFetching&&!listedRepository&&!extra;
   function selectRepository(id:string){setRepositoryChosen(true);changeFilters({},id);}
   const nav={id,workspace:workspace.data,section,profile,account,repository,workspaces:<WorkspaceSwitcher items={workspaceList.items} current={workspace.data} id={id} section={section}>
     {workspace.data&&(tasks||section==='overview'||section==='activity')&&<WorkspaceMembers workspaceId={id} profile={profile}/>}
@@ -86,7 +87,7 @@ export function WorkspaceHub({initialProfile,id,section,taskId,settingsTab,initi
             {section==='overview'&&<OverviewPanel {...props}/>}
             {section==='branches'&&<BranchesPanel {...props} repository={selectedRepository}/>}
             {section==='settings'&&<SettingsPanel key={settingsTab} {...props} account={account} initialTab={settingsTab}/>}
-            {section==='members'&&<MembersPanel {...props}/>}
+            {section==='members'&&<MembersPanel key={membersTab} {...props} initialTab={membersTab}/>}
             {section==='activity'&&<ActivityPanel {...props}/>}
           </div>)}
       </main>

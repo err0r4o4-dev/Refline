@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { Avatar } from '@/components/avatar';
 import { Icon,type IconName } from '@/components/icon';
 import { intlLocale,translate,type Locale,type Translate } from '@/lib/i18n/locale';
@@ -19,6 +20,21 @@ export function activityNode({action,outcome}:Activity):'merge'|'branch'|'failed
   if(outcome!=='success')return null;
   if(action==='branch.merged')return 'merge';
   return action==='branch.created'?'branch':null;
+}
+
+// Where an event leads. Without a resource the user cannot read it, and a removed member or a label has no page.
+export function activityHref({workspace_id,action,resource_type,resource_id,task_id}:Activity):string|null {
+  const base=`/workspaces/${encodeURIComponent(workspace_id)}`;
+  if(task_id)return `${base}/board?task=${encodeURIComponent(task_id)}`;
+  if(!resource_id||action==='member.removed')return null;
+  switch(resource_type){
+    case 'repository':return `${base}/settings?tab=${action==='branch_rules.updated'?'rules':'integrations'}`;
+    case 'notification':return `${base}/settings?tab=notifications`;
+    case 'workspace':return `${base}/settings?tab=general`;
+    case 'member':return `${base}/members`;
+    case 'invitation':return `${base}/members?tab=invites`;
+    default:return null;
+  }
 }
 
 function details({metadata}:Activity,t:Translate):string[] {
@@ -50,7 +66,8 @@ export function ActivityItem({item,members,timeline=false,compactAt}:{item:Activ
   const compact=compactAt!==undefined;
   const context=details(item,t);
   const outcome=item.outcome!=='success'?<span className="chip" data-outcome={item.outcome}>{t(outcomes[item.outcome])}</span>:null;
-  return <li className="activity-item" data-node={timeline?activityNode(item)??undefined:undefined} data-compact={compact||undefined}>
+  const href=activityHref(item);
+  const content=<>
     {item.actor_id?<Avatar id={item.actor_id} name={actor} imageUrl={user?.avatar_url}/>:<span className="avatar" aria-hidden="true"><Icon name={icons[item.resource_type]??'activity'}/></span>}
     <div>
       <p title={compact&&context.length?context.join(' · '):undefined}>
@@ -60,5 +77,9 @@ export function ActivityItem({item,members,timeline=false,compactAt}:{item:Activ
       {!compact&&<p className="activity-details">{context.map(value=><span className="chip" key={value}>{value}</span>)}{outcome}</p>}
     </div>
     <time dateTime={item.created_at} title={compact?`${dayFormat(locale).format(created)}, ${timeFormat(locale).format(created)}`:undefined}>{compact?timeAgo(created.getTime(),compactAt,locale):timeFormat(locale).format(created)}</time>
+    {href&&<Icon name="arrowRight"/>}
+  </>;
+  return <li className="activity-item" data-node={timeline?activityNode(item)??undefined:undefined} data-compact={compact||undefined}>
+    {href?<Link className="activity-row" href={href}>{content}</Link>:<div className="activity-row">{content}</div>}
   </li>;
 }

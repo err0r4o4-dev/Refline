@@ -5,6 +5,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -263,6 +264,7 @@ func TestTaskManagementDisposable(t *testing.T) {
 	testArchivedTasks(f, fresh(owner), fresh(viewer), fresh(member), space.ID, repo.ID, destination.ID)
 	testRestore(f, fresh(owner), fresh(viewer), fresh(member), fresh(outside), space.ID, repo.ID, destination.ID)
 	testDelete(f, fresh(owner), fresh(viewer), fresh(member), fresh(outside), space.ID, repo.ID, destination.ID)
+	testActivityTasks(f, fresh(owner), fresh(viewer), fresh(member), fresh(outside), space.ID, repo.ID, destination.ID)
 	testInactiveRepository(f, owner, member, space.ID, repo.ID, destination.ID)
 	// An operation already reserved before archival can finish, but its outcome stays private.
 	archiveSpace := decode[workspace.Workspace](t, outside.call("POST", "workspaces", `{"name":"Archive in-flight","slug":"archive-in-flight"}`, 201))
@@ -903,5 +905,82 @@ func testDelete(f fixture04, owner, viewer, member, outside client, space, repo,
 	remove(owner, secret, secret.Version, 204, "")
 	if next := create(repo); next.TaskNumber <= secret.TaskNumber {
 		f.t.Fatalf("task number %d was used again", next.TaskNumber)
+	}
+}
+
+// testActivityTasks checks which task and branch events name a task to open.
+func testActivityTasks(f fixture04, owner, viewer, member, outside client, space, repo, hidden uuid.UUID) {
+	f.t.Helper()
+	base := "workspaces/" + space.String()
+	create := func(title string) task.Task {
+		f.t.Helper()
+		item := decode[task.Task](f.t, owner.call("POST", base+"/tasks", fmt.Sprintf(`{"repository_id":"%s","task_type":"fix","title":"%s"}`, repo, title), 201))
+		branchID := uuid.Must(uuid.NewV7())
+		f.exec("INSERT INTO branches(id,workspace_id,task_id,repository_id,created_by,base_branch,base_sha,branch_name,status,error_code,idempotency_key,request_fingerprint) VALUES($1,$2,$3,$4,$5,'main',repeat('a',40),$6,'failed','fixture',uuidv7(),decode(repeat('00',32),'hex'))", branchID, space, item.ID, repo, owner.id, "fix/"+title)
+		f.exec("INSERT INTO activity_logs(id,workspace_id,action,resource_type,resource_id,repository_id,outcome,metadata) VALUES(uuidv7(),$1,'branch.failed','branch',$2,$3,'failure',jsonb_build_object('branch_name',$4::text))", space, branchID, repo, "fix/"+title)
+		return item
+	}
+	archive := func(item task.Task) {
+		f.t.Helper()
+		owner.call("DELETE", fmt.Sprintf("tasks/%s?version=%d", item.ID, item.Version), "", 204)
+	}
+	active, archived, deleted, moved := create("link-active"), create("link-archived"), create("link-deleted"), create("link-moved")
+	archive(archived)
+	archive(deleted)
+	owner.call("POST", "tasks/"+deleted.ID.String()+"/delete", fmt.Sprintf(`{"version":%d}`, deleted.Version+1), 204)
+	owner.call("PATCH", "tasks/"+moved.ID.String(), fmt.Sprintf(`{"version":%d,"repository_id":"%s"}`, moved.Version, hidden), 200)
+
+	for name, reader := range map[string]struct {
+		client
+		readsHidden bool
+	}{"owner": {owner, true}, "member": {member, false}} {
+		tasks, branches := map[uuid.UUID]int{}, map[string]int{}
+		for _, item := range decode[activity.Page](f.t, reader.call("GET", base+"/activity?limit=100", "", 200)).Items {
+			if item.ResourceType != "task" && item.ResourceType != "branch" {
+				if item.TaskID != nil {
+					f.t.Fatalf("%s: %s names a task", name, item.Action)
+				}
+				continue
+			}
+			if item.ResourceID == nil {
+				if item.TaskID != nil {
+					f.t.Fatalf("%s: a redacted event names a task", name)
+				}
+				continue
+			}
+			var metadata map[string]string
+			if err := json.Unmarshal(item.Metadata, &metadata); err != nil {
+				f.t.Fatal(err)
+			}
+			for _, want := range []struct {
+				task  task.Task
+				title string
+				open  bool
+			}{{active, "link-active", true}, {archived, "link-archived", true}, {deleted, "link-deleted", false}, {moved, "link-moved", reader.readsHidden}} {
+				switch {
+				case item.ResourceType == "task" && *item.ResourceID == want.task.ID:
+					tasks[want.task.ID]++
+				case item.ResourceType == "branch" && metadata["branch_name"] == "fix/"+want.title:
+					branches[want.title]++
+				default:
+					continue
+				}
+				if (item.TaskID != nil) != want.open || want.open && *item.TaskID != want.task.ID {
+					f.t.Fatalf("%s: %s of %s names task %v, want open=%t", name, item.Action, want.title, item.TaskID, want.open)
+				}
+			}
+		}
+		for _, item := range []task.Task{active, archived, deleted, moved} {
+			if tasks[item.ID] == 0 {
+				f.t.Fatalf("%s: no event of task %s", name, item.ID)
+			}
+		}
+		wantMoved := 0
+		if reader.readsHidden {
+			wantMoved = 1
+		}
+		if branches["link-active"] != 1 || branches["link-archived"] != 1 || branches["link-deleted"] != 1 || branches["link-moved"] != wantMoved {
+			f.t.Fatalf("%s: branch events %v", name, branches)
+		}
 	}
 }

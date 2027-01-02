@@ -19,14 +19,14 @@ import { InviteDialog } from './invite-dialog';
 import { formatDate,roleKeys } from './labels';
 import { WorkspaceInvitations } from './workspace-invitations';
 
-export function MembersPanel(props:PanelProps) {
+export function MembersPanel({initialTab,...props}:PanelProps&{initialTab?:'invites'}) {
   const {workspaceId,role,profile,onProfile,githubManaged}=props;
   const t=useT();
   const {locale}=useLocale();
   const client=useQueryClient();
   const manager=role==='owner'||role==='admin';
   const roles:InvitedRole[]=role==='owner'?['admin','member','viewer']:['member','viewer'];
-  const [tab,setTab]=useState<'members'|'invites'>('members');
+  const [tab,setTab]=useState<'members'|'invites'>(initialTab??'members');
   const [search,setSearch]=useState('');
   const [roleFilter,setRoleFilter]=useState('');
   const [inviting,setInviting]=useState(false);

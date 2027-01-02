@@ -4,10 +4,10 @@ import { resolve } from 'node:path';
 import { cleanup,render,screen } from '@testing-library/react';
 import { afterEach,expect,it } from 'vitest';
 import type { Activity } from '../auth/api';
-import { ActivityItem,activityNode } from './activity-feed';
+import { ActivityItem,activityHref,activityNode } from './activity-feed';
 
 afterEach(cleanup);
-const item=(action:string,metadata:Activity['metadata']={}):Activity=>({id:'1',workspace_id:'space',actor_id:null,action,resource_type:action.split('.')[0],resource_id:null,outcome:'success',metadata,created_at:'2026-12-24T00:00:00Z'});
+const item=(action:string,metadata:Activity['metadata']={}):Activity=>({id:'1',workspace_id:'space',actor_id:null,action,resource_type:action.split('.')[0],resource_id:null,task_id:null,outcome:'success',metadata,created_at:'2026-12-24T00:00:00Z'});
 
 it.each([
   ['branch.merged','success','merge'],['branch.created','success','branch'],
@@ -19,6 +19,30 @@ it.each([
   ['branch.unknown','pending',null],['task.merged','success',null],
 ] as const)('marks %s with outcome %s as %s',(action,outcome,node)=>{
   expect(activityNode({...item(action),outcome})).toBe(node);
+});
+
+const settings=(tab:string)=>`/workspaces/space/settings?tab=${tab}`;
+const readable=(action:string,more:Partial<Activity>={})=>({...item(action),resource_id:'thing',...more});
+
+it.each([
+  ['task.updated',{task_id:'t-1'},'/workspaces/space/board?task=t-1'],['task.deleted',{},null],
+  ['branch.merged',{task_id:'t-2'},'/workspaces/space/board?task=t-2'],['branch.created',{},null],
+  ['branch_rules.updated',{resource_type:'repository'},settings('rules')],
+  ['repository.connected',{},settings('integrations')],['repository.connected',{resource_id:null},null],
+  ['notification.saved',{},settings('notifications')],['workspace.updated',{},settings('general')],
+  ['member.joined',{},'/workspaces/space/members'],['member.role_changed',{},'/workspaces/space/members'],['member.removed',{},null],
+  ['invitation.created',{},'/workspaces/space/members?tab=invites'],['label.created',{},null],['future.event',{},null],
+] as [string,Partial<Activity>,string|null][])('links %s with %o to %s',(action,more,href)=>{
+  expect(activityHref(readable(action,more))).toBe(href);
+});
+
+it('makes the whole event a link only when it has a destination',()=>{
+  const {rerender}=render(<ActivityItem item={readable('branch.merged',{task_id:'t-2',metadata:{branch_name:'fix/001-login'}})} members={[]}/>);
+  const link=screen.getByRole('link',{name:/merged.*fix\/001-login/});
+  expect(link.getAttribute('href')).toBe('/workspaces/space/board?task=t-2');
+  rerender(<ActivityItem item={readable('branch.merged',{metadata:{branch_name:'fix/001-login'}})} members={[]}/>);
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.getByText('fix/001-login')).toBeTruthy();
 });
 
 it('names a workspace change and shows the old and new value',()=>{

@@ -51,6 +51,7 @@ function mount(section:Section='board',role='owner',taskId?:string,repoItems:unk
     if(url===`workspaces/${id}/branches`){operationQueries.push(query??'');return page([{...operation,id:'branch-1',task_id:'task-1',branch_name:'fix/001-first',status:'failed',pull_request:null},{...operation,id:'branch-2',task_id:'task-2',branch_name:'fix/002-second',status:'created',pull_request:{number:7,state:'merged',head_sha:'sha',html_url:null,merged_at:null,merged_by:null}}]);}
     if(url===`workspaces/${id}/members`)return page([{workspace_id:id,role:'owner',user:profile.user,joined_at:'2026-12-20T00:00:00Z'}]);
     if(url===`workspaces/${id}/tasks`){taskQueries.push(query??'');return page(new URLSearchParams(query).get('repository_id')==='repo-2'?[third]:[first,second]);}
+    if(url.endsWith('/branch-rules')){const right={role:'member',people:[],allowed:true},rights={base:right,merge:right,delete:right};return Response.json({version:1,editable:true,default:rights,branches:[{name:'main',github:'none',...rights}]});}
     if(url==='tasks/task-9')return Response.json({...first,id:'task-9',display_id:'REF-009',title:'Old task'});
     return page([]);
   }));
@@ -486,6 +487,33 @@ it('offers reconnection of a disconnected legacy association beside an active re
 
 it('redirects the former repositories route to settings integrations',async()=>{
   await expect(WorkspaceSection({params:Promise.resolve({workspaceId:id,section:'repositories'}),searchParams:Promise.resolve({})})).rejects.toThrow(`/workspaces/${id}/settings?tab=integrations`);
+});
+
+it.each([['general','General'],['integrations','Integrations'],['rules','Branch rules'],['notifications','Notifications'],['profile','Profile'],['unknown','General']])('opens the settings tab %s from the URL',async(tab,name)=>{
+  mount('settings');cleanup();
+  vi.mocked(loadProfile).mockResolvedValue(profile);
+  const page=await WorkspaceSection({params:Promise.resolve({workspaceId:id,section:'settings'}),searchParams:Promise.resolve({tab})});
+  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{page}</QueryClientProvider>);
+  expect((await screen.findByRole('tab',{name})).getAttribute('aria-selected')).toBe('true');
+});
+
+it.each([['invites','Invitations'],['unknown','Members']])('opens the members tab %s from the URL',async(tab,name)=>{
+  mount('members');cleanup();
+  vi.mocked(loadProfile).mockResolvedValue(profile);
+  const page=await WorkspaceSection({params:Promise.resolve({workspaceId:id,section:'members'}),searchParams:Promise.resolve({tab})});
+  render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{page}</QueryClientProvider>);
+  expect((await screen.findByRole('tab',{name:new RegExp(`^${name}`)})).getAttribute('aria-selected')).toBe('true');
+});
+
+it('opens the archive when a linked task was archived after it was cached',async()=>{
+  mount('board','owner','task-1');cleanup();
+  const answer=vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async(path,options)=>String(path).endsWith('/tasks/task-1')?Response.json({...first,archived_at:'2026-12-21T00:00:00Z'}):answer(path,options));
+  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+  client.setQueryData(['tasks',profile.user.id,id,'linked','task-1'],first,{updatedAt:0});
+  render(<QueryClientProvider client={client}><WorkspaceHub initialProfile={profile} id={id} section="board" taskId="task-1"/></QueryClientProvider>);
+  expect((await screen.findByRole('button',{name:'Archived'})).getAttribute('aria-pressed')).toBe('true');
+  expect(await screen.findByRole('button',{name:'Restore REF-001'})).toBeTruthy();
 });
 
 it('hides invitations from members without the manager role',async()=>{

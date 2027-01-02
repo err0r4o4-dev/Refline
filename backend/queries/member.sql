@@ -128,3 +128,8 @@ FROM activity_logs WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.arg(include_invitations)::boolean OR resource_type <> 'invitation')
   AND (sqlc.narg(before_id)::uuid IS NULL OR id < sqlc.narg(before_id)::uuid)
 ORDER BY id DESC LIMIT sqlc.arg(page_limit);
+
+-- name: ActivityTasks :many
+-- A deleted task cannot be opened any more, so it is left out.
+SELECT id, repository_id FROM tasks
+WHERE workspace_id = sqlc.arg(workspace_id) AND id = ANY(sqlc.arg(task_ids)::uuid[]) AND deleted_at IS NULL;

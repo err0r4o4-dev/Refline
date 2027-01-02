@@ -5489,6 +5489,19 @@
               }
             ]
           },
+          "task_id": {
+            "description": "The task to open for a task or branch event. Null for other events, for a deleted task, and when the user cannot read the repository the task is in now.",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "Internal UUID v7."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "outcome": {
             "type": "string",
             "enum": [
@@ -5514,6 +5527,7 @@
           "action",
           "resource_type",
           "resource_id",
+          "task_id",
           "outcome",
           "metadata",
           "created_at"

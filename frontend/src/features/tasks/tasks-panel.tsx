@@ -51,7 +51,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   const writable=role!=='viewer',canDelete=role==='owner'||role==='admin';
   const overlay=useSyncExternalStore(subscribeDetail,mobileDetail,serverDetail);
   const client=useQueryClient();
-  const [view,setView]=useState<View>(mine?'list':'board');
+  const [view,setView]=useState<View>(props.linkedTask?.archived_at?'archived':mine?'list':'board');
   const [sort,setSort]=useState<Sort>(mine?'due_date':'newest');
   const [mobileStatus,setMobileStatus]=useState<Status>('todo');
   const [filtersOpen,setFiltersOpen]=useState(false);
@@ -111,7 +111,7 @@ export function TasksPanel(props:PanelProps&{mine:boolean;filters:TaskFilters;on
   const dialogOpen=!!(editor||confirming||archiving||removing||relocating||naming||merging||deleting||recovering);
   const path=`workspaces/${workspaceId}/tasks?${query}`;
   const listKey=[...key,query.toString()];
-  const linked=props.linkedTask?.id===selected&&!props.linkedTask.archived_at?props.linkedTask:undefined;
+  const linked=props.linkedTask?.id===selected&&!!props.linkedTask.archived_at===inArchive?props.linkedTask:undefined;
   // On narrow screens the details are a dialog too. A selected task that is not listed shows none.
   const covered=overlay&&!!(linked??client.getQueryData<{pages:{items:Task[]}[]}>(listKey)?.pages.some(page=>page.items.some(task=>task.id===selected)));
   // Other people's changes wait until the user has finished.

@@ -13,7 +13,7 @@ import (
 )
 
 const branchActivityRepositories = `-- name: BranchActivityRepositories :many
-SELECT b.id, t.repository_id AS primary_repository_id FROM branches b
+SELECT b.id, t.repository_id AS primary_repository_id, t.id AS task_id, (t.deleted_at IS NOT NULL)::boolean AS task_deleted FROM branches b
 JOIN tasks t ON t.workspace_id = b.workspace_id AND t.id = b.task_id
 WHERE b.workspace_id = $1 AND b.id = ANY($2::uuid[])
 `
@@ -26,6 +26,8 @@ type BranchActivityRepositoriesParams struct {
 type BranchActivityRepositoriesRow struct {
 	ID                  uuid.UUID
 	PrimaryRepositoryID uuid.UUID
+	TaskID              uuid.UUID
+	TaskDeleted         bool
 }
 
 func (q *Queries) BranchActivityRepositories(ctx context.Context, arg BranchActivityRepositoriesParams) ([]BranchActivityRepositoriesRow, error) {
@@ -37,7 +39,12 @@ func (q *Queries) BranchActivityRepositories(ctx context.Context, arg BranchActi
 	var items []BranchActivityRepositoriesRow
 	for rows.Next() {
 		var i BranchActivityRepositoriesRow
-		if err := rows.Scan(&i.ID, &i.PrimaryRepositoryID); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.PrimaryRepositoryID,
+			&i.TaskID,
+			&i.TaskDeleted,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -58,6 +58,8 @@ func Record(ctx context.Context, q *sqlc.Queries, entry Entry) error {
 	})
 }
 
+// Item is an event as the actor may see it. TaskID is the task to open for a task or branch event, and nil when
+// the actor cannot open one.
 type Item struct {
 	ID           uuid.UUID       `json:"id"`
 	WorkspaceID  uuid.UUID       `json:"workspace_id"`
@@ -65,6 +67,7 @@ type Item struct {
 	Action       string          `json:"action"`
 	ResourceType string          `json:"resource_type"`
 	ResourceID   *uuid.UUID      `json:"resource_id"`
+	TaskID       *uuid.UUID      `json:"task_id"`
 	Outcome      string          `json:"outcome"`
 	Metadata     json.RawMessage `json:"metadata"`
 	CreatedAt    time.Time       `json:"created_at"`
@@ -129,9 +132,15 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 		page.NextCursor = &next
 	}
 	var repositories []uuid.UUID
-	var branchIDs []uuid.UUID
+	var branchIDs, taskIDs []uuid.UUID
 	branchRepositories := map[uuid.UUID]bool{}
 	seen := map[uuid.UUID]bool{}
+	check := func(id uuid.UUID) {
+		if !seen[id] {
+			seen[id] = true
+			repositories = append(repositories, id)
+		}
+	}
 	for _, row := range rows {
 		if row.ResourceType == "branch" {
 			if row.ResourceID.Valid {
@@ -142,9 +151,23 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 			}
 			continue
 		}
-		if id := uuid.UUID(row.RepositoryID.Bytes); row.RepositoryID.Valid && !seen[id] {
-			seen[id] = true
-			repositories = append(repositories, id)
+		if row.ResourceType == "task" && row.ResourceID.Valid {
+			taskIDs = append(taskIDs, uuid.UUID(row.ResourceID.Bytes))
+		}
+		if row.RepositoryID.Valid {
+			check(uuid.UUID(row.RepositoryID.Bytes))
+		}
+	}
+	// A task can have moved since its event, so the repository it is in now must be readable too.
+	taskRepositories := map[uuid.UUID]uuid.UUID{}
+	if len(taskIDs) > 0 {
+		tasks, err := s.queries.ActivityTasks(ctx, sqlc.ActivityTasksParams{WorkspaceID: workspace, TaskIds: taskIDs})
+		if err != nil {
+			return Page{}, err
+		}
+		for _, task := range tasks {
+			taskRepositories[task.ID] = task.RepositoryID
+			check(task.RepositoryID)
 		}
 	}
 	branchRepos, err := s.queries.BranchActivityRepositories(ctx, sqlc.BranchActivityRepositoriesParams{WorkspaceID: workspace, BranchIds: branchIDs})
@@ -175,8 +198,12 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 		return Page{}, err
 	}
 	primaryAccess := map[uuid.UUID]bool{}
+	branchTasks := map[uuid.UUID]*uuid.UUID{}
 	for _, branch := range currentBranches {
 		primaryAccess[branch.ID] = branchReadable[branch.PrimaryRepositoryID]
+		if !branch.TaskDeleted {
+			branchTasks[branch.ID] = &branch.TaskID
+		}
 	}
 	for _, row := range rows {
 		if !manager && row.ResourceType == "invitation" {
@@ -195,6 +222,10 @@ func (s *Service) List(ctx context.Context, actor, workspace uuid.UUID, limit in
 				continue
 			}
 			item.ResourceID, item.Metadata = nil, json.RawMessage("{}")
+		} else if row.ResourceType == "branch" {
+			item.TaskID = branchTasks[uuid.UUID(row.ResourceID.Bytes)]
+		} else if source, found := taskRepositories[uuid.UUID(row.ResourceID.Bytes)]; row.ResourceType == "task" && found && readable[source] {
+			item.TaskID = item.ResourceID
 		}
 		page.Items = append(page.Items, item)
 	}

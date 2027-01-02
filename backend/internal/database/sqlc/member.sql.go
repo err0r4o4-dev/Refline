@@ -13,6 +13,42 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activityTasks = `-- name: ActivityTasks :many
+SELECT id, repository_id FROM tasks
+WHERE workspace_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL
+`
+
+type ActivityTasksParams struct {
+	WorkspaceID uuid.UUID
+	TaskIds     []uuid.UUID
+}
+
+type ActivityTasksRow struct {
+	ID           uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+// A deleted task cannot be opened any more, so it is left out.
+func (q *Queries) ActivityTasks(ctx context.Context, arg ActivityTasksParams) ([]ActivityTasksRow, error) {
+	rows, err := q.db.Query(ctx, activityTasks, arg.WorkspaceID, arg.TaskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ActivityTasksRow
+	for rows.Next() {
+		var i ActivityTasksRow
+		if err := rows.Scan(&i.ID, &i.RepositoryID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const addMember = `-- name: AddMember :execrows
 INSERT INTO workspace_members (workspace_id, user_id, role, role_customized) VALUES ($1, $2, $3, true)
 ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = EXCLUDED.role, role_customized = true, joined_at = now(), removed_at = NULL

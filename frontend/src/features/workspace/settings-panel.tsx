@@ -15,12 +15,12 @@ import type { Account } from './account-header';
 import { BranchRulesSettings } from './branch-rules-settings';
 import { templateExample } from './branch-template';
 import { NotificationSettings } from './notification-settings';
+import type { SettingsTab } from './sections';
 import { useWorkspaceSettings } from './use-workspace-settings';
 
-type SettingsTab='general'|'integrations'|'rules'|'notifications'|'profile';
 type Props=PanelProps&{account:Account};
 
-export function SettingsPanel(props:Props&{initialTab?:'integrations'}) {
+export function SettingsPanel(props:Props&{initialTab?:SettingsTab}) {
   const t=useT();
   const [tab,setTab]=useState<SettingsTab>(props.initialTab??'general');
   const tabs=[{id:'general',label:t('settings.general'),icon:'sliders'},{id:'integrations',label:t('settings.integrations'),icon:'link'},{id:'rules',label:t('settings.branchRules'),icon:'branch'},{id:'notifications',label:t('settings.notifications'),icon:'bell'},{id:'profile',label:t('settings.profile'),icon:'user'}] as const;
